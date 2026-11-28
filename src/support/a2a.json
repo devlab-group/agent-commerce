@@ -143,7 +143,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-EXECUTION-MODE-001-jsonrpc]",
@@ -151,7 +151,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-EXECUTION-MODE-002-jsonrpc]",
@@ -159,7 +159,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-001a-jsonrpc]",
@@ -167,7 +167,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-003-jsonrpc]",
@@ -175,7 +175,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-002a-jsonrpc]",
@@ -184,7 +184,7 @@
           "message": "Multi-turn conversational continuation is not supported",
           "reason": "The adapter refuses the client contextId with -32004, as the requirement asks, but the requirement sets no expected error and the runner fails on any error. Its sample input also sends a text part.",
           "spec": "A2A 1.0.1 §3.4.1",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/202; fix proposed in https://github.com/a2aproject/a2a-tck/pull/203"
         },
         {
           "test": "tests.compatibility.core_operations.test_transport_behavior.TestJsonRpcFormat::test_response_validates_jsonrpc_envelope",
@@ -192,7 +192,7 @@
           "outcome": "failed",
           "message": "Text parts are not supported",
           "reason": "The test sends a text part, and the Agent Card declares only application/json input",
-          "upstream": "Report drafted, not filed"
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
         },
         {
           "test": "tests.compatibility.core_operations.test_artifacts.TestTextArtifact::test_task_has_text_artifact[jsonrpc]",
@@ -200,7 +200,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_artifacts.TestFileArtifact::test_task_has_file_artifact[jsonrpc]",
@@ -208,7 +208,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_artifacts.TestFileUrlArtifact::test_task_has_file_url_artifact[jsonrpc]",
@@ -216,7 +216,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_artifacts.TestDataArtifact::test_task_has_data_artifact[jsonrpc]",
@@ -224,7 +224,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_artifacts.TestMessageResponse::test_returns_message_with_text_part[jsonrpc]",
@@ -232,7 +232,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_history.TestHistoryLengthLimit::test_get_task_history_does_not_exceed_limit[jsonrpc]",
@@ -240,7 +240,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestGetTask::test_get_task_returns_current_state[jsonrpc]",
@@ -248,7 +248,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestCancelTask::test_cancel_task_returns_updated_state[jsonrpc]",
@@ -256,7 +256,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestCancelTask::test_cancel_terminal_task_returns_error[jsonrpc]",
@@ -264,7 +264,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_send_message_to_terminal_task[jsonrpc]",
@@ -272,7 +272,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_infer_context_from_task[jsonrpc]",
@@ -280,7 +280,7 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_reject_mismatching_context[jsonrpc]",
@@ -288,14 +288,14 @@
           "outcome": "skipped",
           "message": "send_message failed: Text parts are not supported",
           "reason": "The test creates its task with a text part, which the adapter refuses",
-          "upstream": "Report drafted, not filed"
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
         },
         {
           "test": "tests.compatibility.core_operations.test_data_model.TestSendMessageResponseSchema::test_response_validates_against_schema",
           "outcome": "skipped",
           "message": "No successful send_message responses",
           "reason": "Every message in the run sends a text part, which leaves no successful response to check",
-          "upstream": "Report drafted, not filed"
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
         },
         {
           "test": "tests.compatibility.core_operations.test_data_model.TestCamelCaseFieldNames::test_no_snake_case_keys",
@@ -303,7 +303,7 @@
           "outcome": "skipped",
           "message": "No successful send_message responses",
           "reason": "Every message in the run sends a text part, which leaves no successful response to check",
-          "upstream": "Report drafted, not filed"
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
         },
         {
           "test": "tests.compatibility.core_operations.test_data_model.TestEnumSerialization::test_enum_values_are_strings",
@@ -311,7 +311,7 @@
           "outcome": "skipped",
           "message": "No successful send_message responses",
           "reason": "Every message in the run sends a text part, which leaves no successful response to check",
-          "upstream": "Report drafted, not filed"
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
         },
         {
           "test": "tests.compatibility.core_operations.test_data_model.TestTimestampFormat::test_timestamps_are_iso8601_utc",
@@ -319,7 +319,7 @@
           "outcome": "skipped",
           "message": "No successful send_message responses",
           "reason": "Every message in the run sends a text part, which leaves no successful response to check",
-          "upstream": "Report drafted, not filed"
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
         }
       ],
       "skipClasses": [
