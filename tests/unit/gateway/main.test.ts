@@ -327,6 +327,33 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
     }
   }, 30_000);
 
+  it('scores with Sharp Labs from integrations, publishing the capability but never the key', async () => {
+    const dir = tempDir();
+    const key = 'sk_test_main_fixture_not_a_real_key';
+    // Use a placeholder loopback URL for this startup and discovery test
+    const sharpLabs = { enabled: true, apiKey: key, url: 'http://127.0.0.1:1' };
+    const gateway = startMain(dir, { ...baseConfig(dir), integrations: { sharpLabs } });
+    try {
+      await gateway.printed('"gateway listening"');
+
+      const discovery = await fetch(`${gateway.url()}/.well-known/agent-commerce`);
+      const text = await discovery.text();
+      const body = JSON.parse(text) as {
+        paymentProviders: { name: string; capabilities: string[] }[];
+      };
+      expect(
+        body.paymentProviders.find((provider) => provider.name === 'x402')?.capabilities,
+      ).toContain('sharp-labs');
+      expect(text + gateway.output.stdout + gateway.output.stderr).not.toContain(key);
+
+      gateway.child.kill('SIGTERM');
+      expect(await gateway.exited).toBe(0);
+    } finally {
+      gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('wires every protocol, both rails and AP2, reports each in /ready, and exits 0 on SIGINT', async () => {
     const dir = tempDir();
     const gateway = startMain(dir, fullConfig(dir));

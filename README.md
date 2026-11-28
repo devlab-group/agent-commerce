@@ -328,6 +328,10 @@ UCP is planned and has no implementation.
 mandate before a paid resource settles; the gateway does not issue the mandate
 or its Checkout Receipt.
 
+The experimental Sharp Labs integration is off by default. When enabled, it
+records advisory scores for eligible x402 EIP-3009 payments. See
+[Sharp Labs](docs/integrations/sharp-labs.md).
+
 The experimental entries above are disabled by default and cover documented
 subsets:
 [ACP](docs/protocols/acp.md), [AP2](docs/protocols/ap2.md#not-implemented),
@@ -349,7 +353,8 @@ This includes MPP, ACP, AP2, the
 [a2a-x402 extension](docs/protocols/a2a.md#x402-extension), ERC-8409 quotes, the
 [public resource URL](docs/configuration.md#public-resource-url) and
 [Bazaar metadata](docs/configuration.md#bazaar-metadata) in payment
-challenges, and these interfaces:
+challenges, [Sharp Labs payment scoring](docs/configuration.md#integrationssharplabs),
+and these interfaces:
 
 - `agent-commerce import openapi`.
 - `agent-commerce export mcp-registry`, `doctor --registry` and the
@@ -361,6 +366,9 @@ challenges, and these interfaces:
 - `PaymentContext.protocol` and `AdapterHealthComponent.undetermined` (added
   in 2.8.0), and the `./testing` entry.
 - `TaskRecord` and the task storage methods on `ReceiptStore`, added in 2.9.0.
+- Sharp Labs options in `X402ProviderOptions.sharpLabs`, the
+  `X402PaymentProvider.scorer` hook and `GatewayConfig.integrations`
+  (added in 2.10.0).
 
 A profile moves from experimental to supported only when it meets the
 [promotion criteria](docs/protocols.md#promotion-criteria).
@@ -728,9 +736,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 mainnet, Solana devnet and Solana mainnet, receipts, doctor, deterministic
 demo, the A2A v1.0.1 adapter, the experimental ACP `2026-04-17` checkout adapter,
 experimental AP2 v0.2.0 mandate verification, experimental MPP `charge`
-payments, experimental OpenAPI import, experimental retries after a lost
-response, and experimental discovery metadata for x402 Bazaar and MCP Registry
-listings.
+payments, and experimental features for OpenAPI import, lost-response retries,
+Sharp Labs scoring of x402 payments, and discovery metadata for x402 Bazaar
+and MCP Registry listings.
 
 **Next** - a `doctor` GitHub Action · UCP ·
 autonomous-mode AP2 (open mandates, agent key binding, constraint evaluation) ·
@@ -748,6 +756,7 @@ they are added to a release.
 | [Payment flow](docs/payment-flow.md)           | the paid round trip and failure paths       |
 | [Protocols](docs/protocols.md)                 | supported and unsupported protocol features |
 | [AP2](docs/protocols/ap2.md)                   | mandate verification and the trust model    |
+| [Sharp Labs](docs/integrations/sharp-labs.md)  | advisory payment scoring (experimental)     |
 | [Configuration](docs/configuration.md)         | `config.yaml` reference                     |
 | [Deployment](deploy/docs/deploy.md)            | container image and platform templates      |
 | [Storage](docs/storage.md)                     | upgrade, backup, restore and shutdown       |

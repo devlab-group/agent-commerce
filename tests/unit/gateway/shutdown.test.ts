@@ -1,8 +1,15 @@
 import * as http from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 import { NOOP_LOGGER } from '../../../src/core';
+import type { PaymentScorer } from '../../../src/core/execution/pipeline/context';
 import { createGateway } from '../../../src/gateway/server';
-import { createFakeHttpAdapter, createFakeStore, makeGatewayConfig } from './helpers';
+import {
+  createFakeHttpAdapter,
+  createFakePaymentProvider,
+  createFakeProtocolAdapter,
+  createFakeStore,
+  makeGatewayConfig,
+} from './helpers';
 
 // Keep the socket open after reading the response to exercise idle cleanup
 function get(url: string, agent: http.Agent): Promise<number> {
@@ -73,5 +80,36 @@ describe('gateway.close()', () => {
     } finally {
       agent.destroy();
     }
+  });
+
+  it('closes payment scorers after adapters stop, which lets background tasks still report', async () => {
+    const order: string[] = [];
+    const scorer: PaymentScorer = {
+      name: 'fake-scorer',
+      score: async () => undefined,
+      observe: () => {},
+      close: async () => {
+        order.push('scorer');
+      },
+    };
+    // Expose the scorer on the provider the same way x402 does
+    const provider = { ...createFakePaymentProvider(), scorer };
+    const gateway = await createGateway({
+      config: makeGatewayConfig(),
+      store: createFakeStore(),
+      paymentProviders: [provider],
+      protocolAdapters: [
+        createFakeProtocolAdapter({
+          stop: async () => {
+            order.push('stop');
+          },
+        }),
+      ],
+      logger: NOOP_LOGGER,
+    });
+
+    await gateway.close();
+
+    expect(order).toEqual(['stop', 'scorer']);
   });
 });

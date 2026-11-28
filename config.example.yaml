@@ -274,3 +274,19 @@ payments:
 #     payments: [x402]
 #     authorization:
 #       required: [ap2]
+
+# ---------------------------------------------------------------------------
+# Sharp Labs payment scoring - experimental, off by default.
+#
+# Requires payments.x402 with an EIP-3009 offer. Before settlement, Sharp Labs
+# receives the signed authorization and payment terms for eligible payments.
+# The payment.verified event records the advisory score. The gateway sends
+# outcome reports in the background and keeps resource input out of both calls.
+#
+# Full reference: docs/configuration.md#integrationssharplabs
+# ---------------------------------------------------------------------------
+# integrations:
+#   sharpLabs:
+#     enabled: true
+#     apiKey: ${SHARP_API_KEY}
+#     timeoutMs: 500     # default; must stay below maxTimeoutSeconds

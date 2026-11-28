@@ -80,6 +80,16 @@ describe('support records', () => {
     ]);
   });
 
+  it("refuses a tagged gap that does not start with its feature's title", () => {
+    expect(
+      schemaIssues((a2a) => {
+        a2a.gaps.push({ requirement: '§3.1: something', state: 'open', feature: 'x402-extension' });
+      }),
+    ).toEqual([
+      'gap "§3.1: something" is tagged "x402-extension" but does not cite its spec: start it with "A2A x402 extension"',
+    ]);
+  });
+
   it('refuses conformance evidence on a feature without a spec', () => {
     expect(
       schemaIssues((a2a) => {
@@ -170,6 +180,13 @@ const X402_MATRIX: Record<string, Record<string, unknown>> = {
     publicResourceUrl: true,
     bazaar: { enabled: true },
   },
+  'Base Sepolia, Sharp Labs scoring': {
+    network: 'eip155:84532',
+    rpcUrl: 'https://base-sepolia.example',
+    payTo: MERCHANT,
+    facilitator: REMOTE,
+    integrations: { sharpLabs: { enabled: true, apiKey: 'sk_test_matrix_not_a_real_key' } },
+  },
   'Base mainnet': {
     network: 'eip155:8453',
     rpcUrl: 'https://base-mainnet.example',
@@ -180,7 +197,11 @@ const X402_MATRIX: Record<string, Record<string, unknown>> = {
   },
 };
 
-async function x402Descriptor(x402: Record<string, unknown>): Promise<AdapterDescriptor> {
+// Put `integrations` at the top level and the remaining settings under `payments.x402`
+async function x402Descriptor({
+  integrations,
+  ...x402
+}: Record<string, unknown>): Promise<AdapterDescriptor> {
   const config = parseConfig(
     {
       version: 1,
@@ -198,10 +219,15 @@ async function x402Descriptor(x402: Record<string, unknown>): Promise<AdapterDes
         },
       },
       payments: { x402: { enabled: true, maxTimeoutSeconds: 120, ...x402 } },
+      ...(integrations !== undefined ? { integrations } : {}),
     },
     {},
   );
-  const [provider] = await createConfiguredPaymentProviders(config.payments, NOOP_LOGGER);
+  const [provider] = await createConfiguredPaymentProviders(
+    config.payments,
+    NOOP_LOGGER,
+    config.integrations,
+  );
   if (provider === undefined) throw new Error('no x402 provider was built');
   return provider.descriptor;
 }
@@ -370,6 +396,14 @@ describe('drift between the records, package.json and the docs', () => {
       [stale('docs/protocols/acp.md', 'exclusions', 'src/support/acp.json')],
     ],
     [
+      'an exclusion tagged with a feature that has its own docs page',
+      {
+        records: (records) =>
+          void record(records, 'x402').exclusions.push({ name: 'retries', feature: 'sharp-labs' }),
+      },
+      [stale('docs/integrations/sharp-labs.md', 'exclusions:sharp-labs', 'src/support/x402.json')],
+    ],
+    [
       'an experimental profile recorded as supported',
       {
         records: (records) => {
@@ -462,6 +496,7 @@ describe('drift between the records, package.json and the docs', () => {
       },
       [
         'src/support/a2a.json: feature "x402-extension" supported, but criterion 1: upstream does not declare the pinned revision stable (spec.stable)',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         ...stillCalledExperimental('A2A x402 extension', 'a2a'),
@@ -476,15 +511,16 @@ describe('drift between the records, package.json and the docs', () => {
           if (extension.spec !== undefined) extension.spec.stable = true;
           delete extension.conformance;
           record(records, 'a2a').gaps.push({
-            requirement: '§9.9: something',
+            requirement: 'A2A x402 extension §9.9: something',
             state: 'open',
             feature: 'x402-extension',
           });
         },
       },
       [
-        'src/support/a2a.json: feature "x402-extension" supported, but criterion 2: the gap "§9.9: something" is open',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 2: the gap "A2A x402 extension §9.9: something" is open',
         'src/support/a2a.json: feature "x402-extension" supported, but criterion 3: no conformance evidence',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         stale('docs/protocols/a2a.md', 'pins', 'src/support/a2a.json and package.json'),
@@ -496,13 +532,31 @@ describe('drift between the records, package.json and the docs', () => {
       {
         records: (records) => {
           record(records, 'a2a').gaps.push({
-            requirement: '§9.9: something',
+            requirement: 'A2A x402 extension §9.9: something',
             state: 'open',
             feature: 'x402-extension',
           });
         },
       },
       [],
+    ],
+    [
+      'a supported feature whose own docs do not exist',
+      {
+        records: (records) => {
+          const extension = feature(records, 'a2a', 'x402-extension');
+          extension.status = 'supported';
+          if (extension.spec !== undefined) extension.spec.stable = true;
+          extension.docs = ['docs/protocols/a2a-x402.md'];
+        },
+      },
+      [
+        'src/support/a2a.json: cites docs/protocols/a2a-x402.md, which does not exist',
+        stale('README.md', 'matrix', ALL),
+        stale('docs/protocols.md', 'matrix', ALL),
+        stale('docs/protocols/a2a.md', 'pins', 'src/support/a2a.json and package.json'),
+        ...stillCalledExperimental('A2A x402 extension', 'a2a'),
+      ],
     ],
     [
       'a supported feature with its own spec in a profile supported before the criteria',
@@ -514,6 +568,7 @@ describe('drift between the records, package.json and the docs', () => {
       [
         'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 1: upstream does not declare the pinned revision stable (spec.stable)',
         'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 3: no conformance evidence',
+        'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         ...stillCalledExperimental('ERC-8409', 'x402'),
@@ -536,6 +591,7 @@ describe('drift between the records, package.json and the docs', () => {
       },
       [
         'src/support/mpp.json: feature "mpp-extension" supported inside an experimental record',
+        'src/support/mpp.json: feature "mpp-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         stale('docs/protocols/mpp.md', 'pins', 'src/support/mpp.json and package.json'),

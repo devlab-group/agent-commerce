@@ -6,6 +6,7 @@ import { A2A_MAX_RETAINED_TASKS, A2A_TASK_RETENTION_HOURS } from '../../protocol
 import { publicEndpointUrl } from '../../protocols/http';
 import { normalizeAcp, validateAcpCheckoutMapping } from './acp';
 import { normalizeAp2, validateLegacyStoresIsolated } from './ap2';
+import { normalizeIntegrations } from './integrations';
 import { normalizeMpp } from './mpp';
 import { isHttpUrl, type RawConfig, SUPPORTED_CONFIG_VERSION } from './raw';
 import { normalizeResource, servingRailOf } from './resources';
@@ -70,6 +71,8 @@ export function normalize(raw: RawConfig): GatewayConfig {
 
   const ap2 = normalizeAp2(raw.authorization?.ap2);
   validateLegacyStoresIsolated(ap2, protocols.acp, raw.storage.receipts.path);
+
+  const integrations = normalizeIntegrations(raw.integrations, x402);
 
   const resources = Object.entries(raw.resources).map(([id, entry]) =>
     normalizeResource(id, entry, protocols, x402Settings, mpp, ap2),
@@ -158,6 +161,7 @@ export function normalize(raw: RawConfig): GatewayConfig {
       ...(mppWithFlows !== undefined ? { mpp: mppWithFlows } : {}),
     },
     ...(ap2 !== undefined ? { authorization: { ap2 } } : {}),
+    ...(integrations !== undefined ? { integrations } : {}),
   };
 }
 

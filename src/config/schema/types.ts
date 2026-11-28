@@ -6,6 +6,7 @@ import type { X402FacilitatorConfig } from '../../payments/x402/guardrails';
 import type { CustomNetworks } from '../../payments/x402/networks';
 import type { X402PaymentFlow } from '../../payments/x402/payment-flow';
 import type { X402ProviderOptions } from '../../payments/x402/provider/types';
+import type { SharpLabsOptions } from '../../payments/x402/sharp-labs/options';
 import type { AcpCheckoutOperation } from '../../protocols/acp/constants';
 
 /** Optional ACP discovery metadata. Absent fields are omitted from the document */
@@ -149,6 +150,11 @@ export interface GatewayConfig {
   };
   /** Absent when no `authorization:` block is configured */
   readonly authorization?: { readonly ap2: Ap2AuthorizationConfig };
+  /** Enabled integrations from the normalized config */
+  readonly integrations?: {
+    /** Experimental. Normalization includes these settings with defaults when scoring is enabled */
+    readonly sharpLabs?: Required<SharpLabsOptions>;
+  };
 }
 
 /** `protocols.a2a` after normalization */

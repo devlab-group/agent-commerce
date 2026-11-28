@@ -1,9 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatConfigError, runValidate } from '../../../src/cli/commands/validate';
 import { CommerceError } from '../../../src/core';
+import { validRawConfig } from '../config/fixtures';
 import { createCapturingIo, makeGatewayConfig } from './fixtures';
 
 describe('formatConfigError', () => {
@@ -490,5 +491,47 @@ payments:
         expect(printed).not.toContain(secret);
       }
     });
+  });
+});
+
+describe('runValidate: integrations.sharpLabs', () => {
+  const KEY = 'sk_test_validate_fixture_not_a_real_key';
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'agent-commerce-validate-sharp-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Write the shared fixture as JSON for the YAML config loader
+  async function validate(sharpLabs: Record<string, unknown>) {
+    const configPath = join(dir, 'config.yaml');
+    writeFileSync(configPath, JSON.stringify({ ...validRawConfig(), integrations: { sharpLabs } }));
+    const io = createCapturingIo();
+    const code = await runValidate({ configPath }, io);
+    return { code, out: io.out.join('\n'), err: io.err.join('\n') };
+  }
+
+  it.each([
+    ['enabled', { enabled: true, apiKey: KEY }, 'on'],
+    ['disabled', { enabled: false, apiKey: KEY }, 'off'],
+  ])('reports Sharp Labs %s, never printing the key', async (_label, sharpLabs, state) => {
+    const { code, out, err } = await validate(sharpLabs);
+
+    expect(code).toBe(0);
+    expect(out).toContain(`integrations: sharpLabs=${state}`);
+    expect(out + err).not.toContain(KEY);
+  });
+
+  it('names a refused setting without printing the key', async () => {
+    const { code, out, err } = await validate({ enabled: true, apiKey: KEY, timeoutMs: 0 });
+
+    expect(code).toBe(1);
+    expect(err).toContain('CONFIG_INVALID');
+    expect(err).toContain('integrations.sharpLabs.timeoutMs');
+    expect(out + err).not.toContain(KEY);
   });
 });

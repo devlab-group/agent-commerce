@@ -455,6 +455,22 @@ const Ap2Schema = z
 // when AP2 is enabled, and names the missing piece.
 const AuthorizationSchema = z.object({ ap2: Ap2Schema.optional() }).strict();
 
+// Reject unknown advisory integrations and settings
+const IntegrationsSchema = z
+  .object({
+    // Experimental advisory scoring of x402 EIP-3009 payments
+    sharpLabs: z
+      .object({
+        enabled: BooleanOrString,
+        apiKey: z.string().optional(),
+        timeoutMs: NumberOrString.optional(),
+        url: z.string().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const RawConfigSchema = z
   .object({
     version: z.literal(SUPPORTED_CONFIG_VERSION),
@@ -465,6 +481,7 @@ export const RawConfigSchema = z
     resources: ResourcesMapSchema,
     payments: PaymentsSchema,
     authorization: AuthorizationSchema.optional(),
+    integrations: IntegrationsSchema.optional(),
   })
   .strict();
 

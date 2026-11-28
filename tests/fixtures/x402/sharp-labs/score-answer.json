@@ -1,0 +1,46 @@
+{
+  "decision_id": "dec_2ad56704d93646b880731415",
+  "score": 66,
+  "decision": "review",
+  "reason_codes": ["agent_unregistered", "edge_verification_absent", "risk_signal_coverage_thin"],
+  "identity": {
+    "basis": "none",
+    "confidence": 0.05,
+    "verified": false
+  },
+  "mandate": {
+    "status": "not_provided",
+    "assurance": null,
+    "read": null,
+    "reason_codes": [],
+    "statement": "No mandate came with this payment."
+  },
+  "consumer_instruction": {
+    "verdict": "absent",
+    "basis": "not_presented",
+    "breaches": [],
+    "reason_codes": ["consumer_instruction_absent"],
+    "statement": "No consumer instruction was presented with this transaction. Nothing was checked against one."
+  },
+  "coverage_pct": 0,
+  "missing_signals": [
+    "agent_identity",
+    "edge_verification",
+    "agent_history",
+    "agent_reputation",
+    "counterparty_trust",
+    "velocity_baseline"
+  ],
+  "agent": {
+    "followed_by": "wallet",
+    "platform": null
+  },
+  "rail": "stablecoin",
+  "advisory": true,
+  "payment": {
+    "status": "verified",
+    "payer": "0xcb1372eda9c4015cfdc6f7891bc744e5cb778881",
+    "payer_kind": "eoa",
+    "reason_codes": ["PAYMENT_SIGNATURE_VERIFIED"]
+  }
+}

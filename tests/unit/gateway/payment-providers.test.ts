@@ -48,6 +48,15 @@ const MAINNET_MPP: Mpp = {
   allowUnauthenticatedFacilitator: true,
 };
 
+// Use Base Sepolia for the scoring fixture because the provider rejects mainnet
+const SEPOLIA_X402: X402 = {
+  ...MAINNET_X402,
+  network: 'eip155:84532',
+  rpcUrl: 'https://base-sepolia.example/rpc',
+  asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  assetName: 'USDC',
+};
+
 async function names(payments: Payments): Promise<string[]> {
   return (await createConfiguredPaymentProviders(payments, NOOP_LOGGER)).map(
     (provider) => provider.name,
@@ -202,5 +211,30 @@ describe('createConfiguredPaymentProviders', () => {
     expect(envelope.extensions['erc-8409']?.info.quotes).toEqual([
       expect.objectContaining({ quote: expect.objectContaining({ issuer }) }),
     ]);
+  });
+
+  it('gives Sharp Labs to the x402 provider only, keeping the key out of every descriptor', async () => {
+    const key = 'sk_test_providers_fixture_not_a_real_key';
+    const sharpLabs = { apiKey: key, timeoutMs: 500, url: 'https://api.trust.sharp-labs.com' };
+    const providers = await createConfiguredPaymentProviders(
+      { x402: SEPOLIA_X402, mpp: MAINNET_MPP },
+      NOOP_LOGGER,
+      { sharpLabs },
+    );
+    const [x402, mpp] = providers as [X402PaymentProvider, X402PaymentProvider];
+    const [plain] = (await createConfiguredPaymentProviders(
+      { x402: MAINNET_X402 },
+      NOOP_LOGGER,
+    )) as [X402PaymentProvider];
+
+    expect(x402.descriptor.capabilities).toContain('sharp-labs');
+    expect(x402.scorer?.name).toBe('sharp-labs');
+    expect(mpp.name).toBe('mpp');
+    expect(mpp.descriptor.capabilities).not.toContain('sharp-labs');
+    expect(mpp.scorer).toBeUndefined();
+    expect(plain.descriptor.capabilities).not.toContain('sharp-labs');
+    expect(plain.scorer).toBeUndefined();
+    expect(JSON.stringify(providers.map((provider) => provider.descriptor))).not.toContain(key);
+    await x402.scorer?.close();
   });
 });

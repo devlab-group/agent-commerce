@@ -45,7 +45,11 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
 
   const { core: logger } = createGatewayLogger({ name: config.merchant.id });
 
-  const paymentProviders = await createConfiguredPaymentProviders(config.payments, logger);
+  const paymentProviders = await createConfiguredPaymentProviders(
+    config.payments,
+    logger,
+    config.integrations,
+  );
   const ap2 = config.authorization?.ap2;
   const ap2Module = ap2?.enabled
     ? await importOptionalPeer('authorization.ap2', () => import('../authorization/ap2'))

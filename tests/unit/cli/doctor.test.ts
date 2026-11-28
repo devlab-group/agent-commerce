@@ -2131,3 +2131,90 @@ describe('runDoctor: AP2', () => {
     }
   });
 });
+
+describe('runDoctor: Sharp Labs', () => {
+  const NAME = 'Integrations (Sharp Labs)';
+  const KEY = 'sk_test_doctor_fixture_not_a_real_key';
+  const SHARP = { apiKey: KEY, timeoutMs: 500, url: 'https://proxy.example/tenant-secret' };
+  // Model discovery with an x402 descriptor or an empty provider list
+  const published = (capabilities: readonly string[] | undefined) => ({
+    ...wellKnownBody(),
+    paymentProviders: capabilities === undefined ? [] : [{ name: 'x402', capabilities }],
+  });
+  const doctor = (sharpLabs: typeof SHARP | undefined, body?: unknown) =>
+    runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        // Omit the body to simulate an unreachable gateway
+        fetchImpl:
+          body === undefined
+            ? createFakeFetch({})
+            : healthyFetch({ [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(body) }),
+        loadConfig: async () =>
+          makeGatewayConfig({
+            payments: { x402: X402_CONFIG },
+            ...(sharpLabs !== undefined ? { integrations: { sharpLabs } } : {}),
+          }),
+        createStore: () => makeFakeReceiptStore(),
+      },
+    );
+  const sharpCheck = async (...args: Parameters<typeof doctor>) =>
+    (await doctor(...args)).checks.find((check) => check.name === NAME);
+
+  it('passes when config and the gateway agree, naming the origin and timeout but not the key or path', async () => {
+    const report = await doctor(SHARP, published(['exact-evm', 'sharp-labs']));
+
+    expect(report.checks.find((check) => check.name === NAME)).toEqual({
+      name: NAME,
+      status: 'PASS',
+      detail:
+        'Sharp Labs payment scoring (experimental) - origin=https://proxy.example, timeoutMs=500',
+    });
+    expect(JSON.stringify(report)).not.toContain(KEY);
+    expect(JSON.stringify(report)).not.toContain('tenant-secret');
+  });
+
+  it.each([
+    ['without the capability', published(['exact-evm'])],
+    ['without an x402 provider', published(undefined)],
+  ])(
+    'fails with the restart hint when only local config enables it and the gateway runs %s',
+    async (_label, body) => {
+      const check = await sharpCheck(SHARP, body);
+      expect(check?.status).toBe('FAIL');
+      // Check the shared restart hint because `chain:deploy` is repo-specific
+      expect(check?.detail).toContain(
+        `Local config enables integrations.sharpLabs, but the gateway at ${GATEWAY} does not publish the sharp-labs capability; the gateway may be running against an older deployment - restart it`,
+      );
+    },
+  );
+
+  it('fails when only the gateway publishes the capability', async () => {
+    const check = await sharpCheck(undefined, published(['exact-evm', 'sharp-labs']));
+    expect(check?.status).toBe('FAIL');
+    expect(check?.detail).toContain(
+      `The gateway at ${GATEWAY} publishes the sharp-labs capability, but local config does not enable integrations.sharpLabs; the gateway may be running against an older deployment - restart it`,
+    );
+  });
+
+  it('reports INFO, marked undetermined, when the gateway is unreachable', async () => {
+    const report = await doctor(SHARP);
+
+    expect(report.checks.find((check) => check.name === NAME)).toEqual({
+      name: NAME,
+      status: 'INFO',
+      detail:
+        'Sharp Labs payment scoring enabled (experimental) - origin=https://proxy.example, timeoutMs=500; whether the gateway runs it could not be read',
+      undetermined: 'unreachable',
+    });
+    expect(JSON.stringify(report)).not.toContain(KEY);
+  });
+
+  it.each([
+    ['the gateway is unreachable', undefined],
+    ['the gateway publishes no sharp-labs capability', published(['exact-evm'])],
+    ['discovery lists no payment providers', wellKnownBody()],
+  ])('adds no check when local config leaves it off and %s', async (_label, body) => {
+    expect(await sharpCheck(undefined, body)).toBeUndefined();
+  });
+});

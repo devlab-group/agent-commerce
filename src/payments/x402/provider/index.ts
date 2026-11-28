@@ -15,6 +15,7 @@ import { CommerceError, NOOP_LOGGER, systemClock } from '../../../core';
 import { descriptorStatus, exclusionNames } from '../../../support/claims';
 import record from '../../../support/x402.json' with { type: 'json' };
 import { PACKAGE_VERSION } from '../../../version';
+import { createSharpLabs } from '../sharp-labs';
 import { createBazaarForwarding } from './bazaar-forwarding';
 import { DEFAULT_IDS, DEFAULT_MAX_TIMEOUT_SECONDS, X402_VERSION } from './constants';
 import {
@@ -89,6 +90,17 @@ export function createX402PaymentProvider(
       })
     : undefined;
 
+  const scorer = options.sharpLabs
+    ? createSharpLabs(options.sharpLabs, {
+        offers,
+        offersFor,
+        deploymentMode,
+        maxTimeoutSeconds,
+        clock,
+        logger,
+      })
+    : undefined;
+
   const evmOffers = offers.filter((offer): offer is EvmOffer => offer.family === 'evm');
   const hasSvm = offers.some((offer) => offer.family === 'svm');
   const hasNear = offers.some((offer) => offer.family === 'near');
@@ -116,6 +128,7 @@ export function createX402PaymentProvider(
       ...(quotes ? ['erc-8409-quotes'] : []),
       ...(options.resourceUrls !== undefined ? ['public-resource-url'] : []),
       ...(options.resourceBazaar !== undefined ? ['bazaar'] : []),
+      ...(scorer ? ['sharp-labs'] : []),
     ],
     status: descriptorStatus(record),
     unsupported: exclusionNames(record),
@@ -184,6 +197,7 @@ export function createX402PaymentProvider(
           },
         }
       : {}),
+    ...(scorer ? { scorer } : {}),
   };
 }
 

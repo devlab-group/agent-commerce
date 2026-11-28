@@ -9,8 +9,11 @@
  * Reject fields sent under both names to avoid choosing between their values.
  *
  * Ignore unknown parameters after checking for name collisions (section 5.7).
- * Treat `null` as absent in the request and configuration parameters read here;
- * message fields are validated separately.
+ * Treat `null` as absent in the request and configuration parameters read here.
+ * Convert known `Role` and `TaskState` numbers to their names. Before message
+ * validation, omit null values for `taskId`, `contextId`, `referenceTaskIds`
+ * and all part fields. Omit empty strings for `taskId`, `contextId` and part
+ * `mediaType` as well.
  */
 import { CommerceError } from '../../core';
 import { isRecord } from '../../core/is-record';
@@ -59,6 +62,50 @@ function jsonNames(value: Record<string, unknown>, where: string): Record<string
 function read(params: Record<string, unknown>, key: string): unknown {
   const value = params[key];
   return value === null ? undefined : value;
+}
+
+// Convert known enum numbers to names and pass other values through for validation
+function enumName(value: unknown, names: readonly string[]): unknown {
+  return typeof value === 'number' && Number.isInteger(value) ? (names[value] ?? value) : value;
+}
+
+// Proto `Role` names, indexed by enum number
+const ROLES: readonly string[] = ['ROLE_UNSPECIFIED', 'ROLE_USER', 'ROLE_AGENT'];
+
+// Omit the selected fields when their values match a default
+function withoutDefaults(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  defaults: readonly unknown[] = [null, ''],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, field]) => !keys.includes(key) || !defaults.includes(field),
+    ),
+  );
+}
+
+function readMessageFields(message: Record<string, unknown>): Record<string, unknown> {
+  const named = withoutDefaults(
+    withoutDefaults(jsonNames(message, 'The message'), ['taskId', 'contextId']),
+    ['referenceTaskIds'],
+    [null],
+  );
+  if ('role' in named) named['role'] = enumName(named['role'], ROLES);
+  const parts = named['parts'];
+  return Array.isArray(parts)
+    ? {
+        ...named,
+        parts: parts.map((part) => {
+          if (!isRecord(part)) return part;
+          const fields = jsonNames(part, 'A message part');
+          // ProtoJSON treats null as unset even for fields in the content oneof
+          return withoutDefaults(withoutDefaults(fields, Object.keys(fields), [null]), [
+            'mediaType',
+          ]);
+        }),
+      }
+    : named;
 }
 
 function checkTenant(params: Record<string, unknown>): void {
@@ -125,16 +172,7 @@ export interface SendMessageParams {
 export function readSendMessageParams(raw: Record<string, unknown>): SendMessageParams {
   const params = jsonNames(raw, 'The request');
   const message = params['message'];
-  if (isRecord(message)) {
-    const named = jsonNames(message, 'The message');
-    const parts = named['parts'];
-    params['message'] = Array.isArray(parts)
-      ? {
-          ...named,
-          parts: parts.map((part) => (isRecord(part) ? jsonNames(part, 'A message part') : part)),
-        }
-      : named;
-  }
+  if (isRecord(message)) params['message'] = readMessageFields(message);
   checkTenant(params);
   checkMetadata(params);
 
@@ -210,8 +248,9 @@ export function readCancelTaskParams(raw: Record<string, unknown>): CancelTaskPa
   return { id: readTaskId(params) };
 }
 
-// Accepted proto `TaskState` names; treat `TASK_STATE_UNSPECIFIED` as no filter
+// Proto `TaskState` names indexed by number, with 0 for no status filter
 const TASK_STATES: readonly string[] = [
+  'TASK_STATE_UNSPECIFIED',
   'TASK_STATE_SUBMITTED',
   'TASK_STATE_WORKING',
   'TASK_STATE_COMPLETED',
@@ -274,13 +313,11 @@ export function readListTasksParams(raw: Record<string, unknown>): ListTasksPara
   if (contextId !== undefined && typeof contextId !== 'string') {
     throw invalid('"contextId" must be a string.');
   }
-  const status = read(params, 'status');
-  if (
-    status !== undefined &&
-    status !== 'TASK_STATE_UNSPECIFIED' &&
-    !(typeof status === 'string' && TASK_STATES.includes(status))
-  ) {
-    throw invalid('"status" must be a TaskState name, such as "TASK_STATE_COMPLETED".');
+  const status = enumName(read(params, 'status'), TASK_STATES);
+  if (status !== undefined && !(typeof status === 'string' && TASK_STATES.includes(status))) {
+    throw invalid(
+      '"status" must be a TaskState name, such as "TASK_STATE_COMPLETED", or its number.',
+    );
   }
   const pageSize =
     readInteger(read(params, 'pageSize'), 'pageSize', 1, A2A_LIST_PAGE_SIZE.max) ??

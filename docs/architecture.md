@@ -150,6 +150,10 @@ A resource requiring authorization adds `authorization.verified` (or
 types are the same whatever the method, so reading the audit trail never
 requires knowing what AP2 is.
 
+Sharp Labs scoring adds the advisory result to the existing `payment.verified`
+event as `data.score`. See
+[Sharp Labs](integrations/sharp-labs.md).
+
 ## Adapter isolation
 
 An adapter that fails to start is marked unhealthy without stopping other
