@@ -81,21 +81,26 @@ names. Keys within `data` and `metadata` values stay unchanged, preserving
 merchant input and extension metadata. Sending both names for a field returns
 `-32602`. Integer parameters accept JSON numbers or decimal integer strings.
 
-| Parameter                                      | Accepted                                                                              | Otherwise |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------- | --------- |
-| `tenant`                                       | absent or `""`                                                                        | `-32004`  |
-| `configuration.acceptedOutputModes`            | absent, empty, or a list that includes `application/json`, `application/*` or `*/*`   | `-32005`  |
-| `configuration.taskPushNotificationConfig`     | absent                                                                                | `-32003`  |
-| `configuration.historyLength`, `historyLength` | absent or an integer from 0 to 2,147,483,647; ignored because no task history is kept | `-32602`  |
-| `configuration.returnImmediately`              | absent or a boolean; see [Background tasks](#background-tasks)                        | `-32602`  |
-| `metadata` on `SendMessage` and `CancelTask`   | absent or an object; ignored                                                          | `-32602`  |
-| `id` on `GetTask` and `CancelTask`             | a non-empty string                                                                    | `-32602`  |
-| `contextId` on `ListTasks`                     | absent or a string; absent, `null` and `""` list nothing                              | `-32602`  |
-| `status` on `ListTasks`                        | absent or a `TaskState` name; `TASK_STATE_UNSPECIFIED` filters nothing                | `-32602`  |
-| `pageSize` on `ListTasks`                      | absent (50) or an integer from 1 to 100                                               | `-32602`  |
-| `pageToken` on `ListTasks`                     | absent, `""`, or a valid base64url cursor; use `nextPageToken` to continue            | `-32602`  |
-| `statusTimestampAfter` on `ListTasks`          | absent or a UTC timestamp such as `2026-01-01T00:00:00.000Z`                          | `-32602`  |
-| `includeArtifacts` on `ListTasks`              | absent or a boolean                                                                   | `-32602`  |
+For a message's `role`, send `ROLE_USER` or its numeric value, `1`. The adapter
+treats `null` and `""` as absent for the message's `taskId` and `contextId`
+and for a part's `mediaType`. It also treats `null` as absent for
+`referenceTaskIds`.
+
+| Parameter                                      | Accepted                                                                                                  | Otherwise |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------- |
+| `tenant`                                       | absent or `""`                                                                                            | `-32004`  |
+| `configuration.acceptedOutputModes`            | absent, empty, or a list that includes `application/json`, `application/*` or `*/*`                       | `-32005`  |
+| `configuration.taskPushNotificationConfig`     | absent                                                                                                    | `-32003`  |
+| `configuration.historyLength`, `historyLength` | absent or an integer from 0 to 2,147,483,647; ignored because no task history is kept                     | `-32602`  |
+| `configuration.returnImmediately`              | absent or a boolean; see [Background tasks](#background-tasks)                                            | `-32602`  |
+| `metadata` on `SendMessage` and `CancelTask`   | absent or an object; ignored                                                                              | `-32602`  |
+| `id` on `GetTask` and `CancelTask`             | a non-empty string                                                                                        | `-32602`  |
+| `contextId` on `ListTasks`                     | absent or a string; absent, `null` and `""` list nothing                                                  | `-32602`  |
+| `status` on `ListTasks`                        | absent or a `TaskState` name or its JSON number. `TASK_STATE_UNSPECIFIED` (`0`) disables status filtering | `-32602`  |
+| `pageSize` on `ListTasks`                      | absent (50) or an integer from 1 to 100                                                                   | `-32602`  |
+| `pageToken` on `ListTasks`                     | absent, `""`, or a valid base64url cursor; use `nextPageToken` to continue                                | `-32602`  |
+| `statusTimestampAfter` on `ListTasks`          | absent or a UTC timestamp such as `2026-01-01T00:00:00.000Z`                                              | `-32602`  |
+| `includeArtifacts` on `ListTasks`              | absent or a boolean                                                                                       | `-32602`  |
 
 ## x402 extension
 

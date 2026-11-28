@@ -17,7 +17,10 @@ afterAll(async () => {
 });
 
 interface JsonRpcResponse {
-  readonly result?: { task?: { status?: { state?: string } } };
+  readonly result?: {
+    task?: { id?: string; contextId?: string; status?: { state?: string } };
+    tasks?: readonly { id?: string }[];
+  };
   readonly error?: { code: number; message: string };
 }
 
@@ -109,6 +112,8 @@ describe('task operation parameters', () => {
     ['ListTasks', 'a non-empty tenant', { tenant: 'acme' }, -32004],
     ['ListTasks', 'a contextId that is not a string', { contextId: 5 }, -32602],
     ['ListTasks', 'an unknown status', { status: 'TASK_STATE_DONE' }, -32602],
+    ['ListTasks', 'a status number past the enum', { status: 9 }, -32602],
+    ['ListTasks', 'a status number sent as a string', { status: '3' }, -32602],
     ['ListTasks', 'a pageSize of 0', { pageSize: 0 }, -32602],
     ['ListTasks', 'a pageSize of 101', { pageSize: 101 }, -32602],
     ['ListTasks', 'a pageToken it never issued', { pageToken: 'not-a-token' }, -32602],
@@ -127,6 +132,40 @@ describe('task operation parameters', () => {
     ['ListTasks', 'a negative historyLength', { historyLength: -1 }, -32602],
   ])('%s refuses %s', async (method, _label, params, code) => {
     await expectRefused(method, params, code);
+  });
+});
+
+describe('ProtoJSON enum numbers and default values', () => {
+  it('runs a message with role 1 and an empty taskId, contextId, referenceTaskIds and mediaType', async () => {
+    const before = running.backendCalls();
+    const body = await post('SendMessage', {
+      message: {
+        role: 1,
+        messageId: 'msg-defaults',
+        taskId: '',
+        context_id: null,
+        referenceTaskIds: null,
+        parts: [{ ...PART, mediaType: '' }],
+      },
+    });
+    expect(body.result?.task?.status?.state, JSON.stringify(body)).toBe('TASK_STATE_COMPLETED');
+    expect(running.backendCalls()).toBe(before + 1);
+  });
+
+  it('filters ListTasks by a TaskState number, with 0 filtering nothing', async () => {
+    const sent = await post('SendMessage', { message: { ...MESSAGE, messageId: 'msg-list' } });
+    const { id, contextId } = sent.result?.task ?? {};
+    const listed = async (status: number) =>
+      (await post('ListTasks', { contextId, status })).result?.tasks?.map((task) => task.id);
+    expect(await listed(3)).toEqual([id]);
+    expect(await listed(4)).toEqual([]);
+    expect(await listed(0)).toEqual([id]);
+  });
+
+  it('refuses role 2, ROLE_AGENT, before reading the named task', async () => {
+    expect(
+      await expectRefused('SendMessage', { message: { ...ON_TASK, role: 2 } }, -32602),
+    ).toContain('ROLE_AGENT');
   });
 });
 

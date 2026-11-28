@@ -90,6 +90,18 @@ describe('readListTasksParams', () => {
     expect(refusal(() => readListTasksParams({ statusTimestampAfter }))).toBe('INPUT_INVALID');
   });
 
+  it.each([
+    [0, undefined],
+    [3, 'TASK_STATE_COMPLETED'],
+    [8, 'TASK_STATE_AUTH_REQUIRED'],
+  ])('reads status %s as its TaskState name', (status, expected) => {
+    expect(readListTasksParams({ status }).status).toBe(expected);
+  });
+
+  it.each([9, -1, 1.5, '3'])('refuses status %s', (status) => {
+    expect(refusal(() => readListTasksParams({ status }))).toBe('INPUT_INVALID');
+  });
+
   it('accepts pageSize 1 and refuses 101, as a number or a string', () => {
     expect(readListTasksParams({ pageSize: 1 }).pageSize).toBe(1);
     expect(readListTasksParams({ pageSize: '1' }).pageSize).toBe(1);
@@ -152,6 +164,51 @@ describe('readSendMessageParams', () => {
     ['a part that is not an object', { parts: [7] }, { parts: [7] }],
   ])('passes on %s for the message check to refuse', (_label, message, expected) => {
     expect(readSendMessageParams({ message }).params).toEqual({ message: expected });
+  });
+
+  it('reads an enum number as its role name, and leaves other roles to the message check', () => {
+    const role = (value: unknown) =>
+      (readSendMessageParams({ message: { role: value } }).params['message'] as { role: unknown })
+        .role;
+    expect(role(1)).toBe('ROLE_USER');
+    expect(role(2)).toBe('ROLE_AGENT');
+    expect(role(0)).toBe('ROLE_UNSPECIFIED');
+    expect(role(3)).toBe(3);
+    expect(role(1.5)).toBe(1.5);
+    expect(role('user')).toBe('user');
+  });
+
+  it('treats null and "" ids, a null referenceTaskIds and an empty mediaType as unset', () => {
+    const { params } = readSendMessageParams({
+      message: {
+        role: 'ROLE_USER',
+        task_id: '',
+        contextId: null,
+        referenceTaskIds: null,
+        parts: [
+          { data: {}, media_type: '' },
+          { data: {}, mediaType: null },
+        ],
+        metadata: { taskId: '' },
+      },
+    });
+    expect(params).toEqual({
+      message: { role: 'ROLE_USER', parts: [{ data: {} }, { data: {} }], metadata: { taskId: '' } },
+    });
+  });
+
+  it('keeps set ids, an empty referenceTaskIds list and a "" referenceTaskIds', () => {
+    const message = {
+      role: 'ROLE_USER',
+      taskId: 't',
+      contextId: 'c',
+      referenceTaskIds: [],
+      parts: [{ data: {}, mediaType: 'application/json' }],
+    };
+    expect(readSendMessageParams({ message }).params).toEqual({ message });
+    expect(readSendMessageParams({ message: { referenceTaskIds: '' } }).params['message']).toEqual({
+      referenceTaskIds: '',
+    });
   });
 
   it('renames the message and its parts, and leaves data and metadata values alone', () => {
