@@ -14,12 +14,14 @@ waits up to `timeoutMs` before continuing with settlement or the backend
 call. It skips scoring for missing or refused proofs, replays, redeliveries
 and Permit2, Solana, NEAR or MPP payments.
 
-Sharp enables the stablecoin rail per organization and limits scoring to
-tokens in its registry. The registry snapshot from 2026-11-28 listed only
-Base Sepolia USDC. An unlisted token can return HTTP 422 `unknown_asset`,
-so scoring still adds a round trip for that payment. The sandbox can also
-return HTTP 422 for amounts above `2^53 - 1` base units. That amount is
-about 9 billion USDC or 0.009 tokens for an asset with 18 decimals.
+Sharp enables the stablecoin rail per organization and scores tokens from
+its registry. The API 2.6.0 integration targets Base Sepolia USDC, the only
+token listed in the 2026-11-28 registry snapshot. The config loader and the
+x402 provider reject scoring on mainnet rails before any signed authorization
+can go to Sharp. A score request for an unlisted testnet token still makes
+a round trip and can return HTTP 422 `unknown_asset`. The sandbox can also
+return HTTP 422 for amounts above `2^53 - 1` base units, roughly 9 billion
+USDC or 0.009 tokens for an asset with 18 decimals.
 
 The request includes the exact base-unit amount, currency, network, asset,
 `payTo` and the signed authorization with its signature. It uses the
@@ -113,6 +115,7 @@ following exclusions in `unsupported` regardless of the scoring setting.
 
 - `blocking or holding a payment on its Sharp Labs score`
 - `Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments`
+- `Sharp Labs scoring on mainnet`: The Sharp Trust API 2.6.0 integration targets Base Sepolia USDC. Both config loading and x402 provider construction reject scoring on mainnet rails.
 - `other scoring vendors and per-resource scoring`
 - `Sharp Labs score retries`
 - `Sharp Labs outcome reports for reconcile or a manual resolve`: Report these to Sharp Labs with the transaction id as `psp_reference`.

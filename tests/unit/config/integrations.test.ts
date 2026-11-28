@@ -101,6 +101,12 @@ describe('integrations.sharpLabs', () => {
   it.each([
     ['no apiKey', { enabled: true }, undefined, 'integrations.sharpLabs.apiKey'],
     ['a blank apiKey', enabled({ apiKey: '   ' }), undefined, 'integrations.sharpLabs.apiKey'],
+    [
+      'an apiKey with a CRLF line ending',
+      enabled({ apiKey: `${KEY}\r` }),
+      undefined,
+      'integrations.sharpLabs.apiKey',
+    ],
     ['a timeout of 0', enabled({ timeoutMs: 0 }), undefined, 'integrations.sharpLabs.timeoutMs'],
     [
       'a timeout at maxTimeoutSeconds',
@@ -140,6 +146,17 @@ describe('integrations.sharpLabs', () => {
         allowUnauthenticatedFacilitator: true,
       },
       'integrations.sharpLabs.url',
+    ],
+    [
+      'a mainnet rail',
+      enabled(),
+      baseSepolia({
+        network: 'eip155:8453',
+        rpcUrl: 'https://base-mainnet.example',
+        allowMainnet: true,
+        allowUnauthenticatedFacilitator: true,
+      }),
+      'integrations.sharpLabs',
     ],
     ['x402 disabled', enabled(), baseSepolia({ enabled: false }), 'integrations.sharpLabs.enabled'],
     [

@@ -1,4 +1,5 @@
 // Config loading and provider construction share these checks without loading payment peers
+import { validateHeaderValue } from 'node:http';
 import { CommerceError } from '../../../core';
 import { unsafeServiceUrl } from '../guardrails';
 import type { DeploymentMode } from '../networks';
@@ -43,6 +44,15 @@ export function checkSharpLabsOptions(
   if (typeof options.apiKey !== 'string' || options.apiKey.trim() === '') {
     throw invalid('apiKey', 'is blank');
   }
+  try {
+    validateHeaderValue('authorization', options.apiKey);
+  } catch {
+    // A stray carriage return from a CRLF file can make Node reject the header
+    throw invalid(
+      'apiKey',
+      'contains a character an HTTP header cannot carry, such as a line break',
+    );
+  }
   const url = options.url ?? SHARP_LABS_URL;
   // Use the origin in diagnostics because a proxy path may contain a credential
   const problem = unsafeServiceUrl(url, rail.deploymentMode);
@@ -66,6 +76,14 @@ export function checkSharpLabsOptions(
     throw invalid(
       'timeoutMs',
       `must be an integer from 1 to ${ceiling - 1}, below maxTimeoutSeconds (got ${timeoutMs})`,
+    );
+  }
+  // Keep mainnet payment authorizations out of the scoring API
+  if (rail.deploymentMode === 'mainnet') {
+    throw new CommerceError(
+      'CONFIG_INVALID',
+      `${at} is set on a mainnet x402 rail, but Sharp Trust API 2.6.0 scores only USDC on Base Sepolia`,
+      { details: { path: at } },
     );
   }
   if (!rail.scoresAnOffer) {

@@ -657,6 +657,7 @@ describe('options', () => {
 
   it.each([
     ['a blank key', { apiKey: '  ' }, {}],
+    ['a key with a line break', { apiKey: `${KEY}\n` }, {}],
     ['plain HTTP to a public host', { url: 'http://sharp.example.com' }, {}],
     ['a query string', { url: 'https://proxy.example.com/tenant-secret?token=abc' }, {}],
     ['another scheme', { url: 'ftp://proxy.example.com/tenant-secret' }, {}],
@@ -683,6 +684,28 @@ describe('options', () => {
       expect(refusal.message).not.toContain('tenant-secret');
     },
   );
+
+  it('refuses a mainnet rail, where Sharp Labs scores no payment', () => {
+    expect(() =>
+      makeProvider(
+        { url: 'https://sharp.example' },
+        {
+          network: 'eip155:8453',
+          rpcUrl: 'https://base-mainnet.example',
+          asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+          assetName: 'USD Coin',
+          facilitator: {
+            mode: 'remote',
+            url: 'https://facilitator.example',
+            auth: { type: 'none' },
+          },
+          allowMainnet: true,
+          allowUnauthenticatedFacilitator: true,
+          resourceOffers: {},
+        },
+      ),
+    ).toThrow(/^x402 provider: sharpLabs is set on a mainnet x402 rail/);
+  });
 
   it('accepts a timeout just below maxTimeoutSeconds', () => {
     expect(() => makeProvider({ timeoutMs: 29_999 }, { maxTimeoutSeconds: 30 })).not.toThrow();

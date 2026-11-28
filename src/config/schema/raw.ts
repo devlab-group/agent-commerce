@@ -455,7 +455,7 @@ const Ap2Schema = z
 // when AP2 is enabled, and names the missing piece.
 const AuthorizationSchema = z.object({ ap2: Ap2Schema.optional() }).strict();
 
-// Optional advisory services. Reject unknown integration names and settings.
+// Reject unknown advisory integrations and settings
 const IntegrationsSchema = z
   .object({
     // Experimental advisory scoring of x402 EIP-3009 payments

@@ -830,11 +830,14 @@ with `CONFIG_INVALID`.
 
 - Enable `payments.x402` with at least one EVM EIP-3009 offer on the rail or
   on a resource.
-- Supply a nonblank `apiKey`.
+- Set the x402 rail to a testnet or local network. The Sharp Trust API 2.6.0
+  integration targets Base Sepolia USDC.
+- Supply a nonblank `apiKey` that Node.js accepts in an HTTP header. Remove
+  any line breaks, including a stray `\r` from a CRLF environment file.
 - Use an integer `timeoutMs` of at least 1 and less than
   `payments.x402.maxTimeoutSeconds` × 1000.
-- Use an HTTPS `url` without a query string or fragment. Off mainnet, HTTP
-  is allowed for hostnames that look local or private.
+- Use an HTTPS `url` without a query string or fragment. The gateway accepts
+  HTTP on testnet and local rails when the hostname looks local or private.
 
 Errors name the setting, omit the key and show only the URL's origin. Library
 users pass `apiKey`, `timeoutMs` and `url` in the `sharpLabs` option to

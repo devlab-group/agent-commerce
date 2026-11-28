@@ -183,6 +183,7 @@
         "per-resource quote toggles",
         "blocking or holding a payment on its Sharp Labs score",
         "Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments",
+        "Sharp Labs scoring on mainnet",
         "other scoring vendors and per-resource scoring",
         "Sharp Labs score retries",
         "Sharp Labs outcome reports for reconcile or a manual resolve",
