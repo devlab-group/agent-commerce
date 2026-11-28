@@ -1,12 +1,14 @@
 // Provider options, the offers resolved from them, and the state the modules share
 import type { Network } from '@x402/core/types';
 import type { Clock, IdGenerator, Logger, PaymentProvider } from '../../../core';
+import type { PaymentScorer } from '../../../core/execution/pipeline/context';
 import type { createLocalPublicClient } from '../chain';
 import type { FacilitatorBinding } from '../facilitator';
 import type { X402FacilitatorConfig } from '../guardrails';
 import type { CustomNetworks, DeploymentMode, X402Network } from '../networks';
 import type { X402AssetTransferMethod } from '../options';
 import type { X402PaymentFlow } from '../payment-flow';
+import type { SharpLabsOptions } from '../sharp-labs';
 import type { BazaarExtension, BazaarSurface } from './bazaar';
 import type { QuoteIssuer } from './quote';
 
@@ -71,6 +73,13 @@ export interface X402ProviderOptions extends X402OfferOptions {
    * Never use a merchant's or buyer's wallet key.
    */
   readonly quote?: { readonly signerPrivateKey: string };
+  /**
+   * Experimental. The scorer requests an advisory score for eligible verified
+   * EIP-3009 payments before settlement. It sends Sharp Labs the payer, amount,
+   * asset, network, `payTo`, transaction ID and signed authorization, then
+   * reports outcomes for successfully scored payments in the background.
+   */
+  readonly sharpLabs?: SharpLabsOptions;
   readonly logger?: Logger;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
@@ -88,6 +97,8 @@ export interface X402PaymentProvider extends PaymentProvider {
     readonly requestScheme: string;
     readonly extension: string;
   };
+  /** Experimental. When configured, `createGateway` registers this scorer with the pipeline */
+  readonly scorer?: PaymentScorer;
 }
 
 /** Settlement network, token and merchant payee for one offer */

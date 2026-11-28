@@ -211,45 +211,48 @@ export function resolveX402Deployment(input: X402DeploymentInput): X402Deploymen
 }
 
 /**
- * A facilitator sees every payment authorization this gateway handles. Plain
- * HTTP puts those on the wire in the clear and lets anyone in the path rewrite
- * a settlement result, so it is allowed only to a local or private host, and
- * never on a mainnet.
+ * Return the first problem with a facilitator or scoring URL, or `undefined`
+ * if it passes these checks. Plain HTTP exposes payment authorizations and
+ * lets intermediaries alter responses. Allow it only off mainnet and for
+ * hostnames that look local or private. Reject queries and fragments because
+ * both clients append routes to the base URL.
  */
-function assertFacilitatorUrlIsSafe(url: string, mode: DeploymentMode, at: string): void {
+export function unsafeServiceUrl(
+  url: string,
+  mode: DeploymentMode,
+): 'unparseable' | 'query' | 'scheme' | 'plain-http' | undefined {
   let parsed: URL;
   try {
     parsed = new URL(url);
-  } catch (cause) {
+  } catch {
+    return 'unparseable';
+  }
+  // Check the original URL to catch empty queries and fragments too
+  if (/[?#]/.test(url)) return 'query';
+  if (parsed.protocol === 'https:') return undefined;
+  if (parsed.protocol !== 'http:') return 'scheme';
+  return mode !== 'mainnet' && isLikelyLocalOrPrivateHost(parsed.hostname)
+    ? undefined
+    : 'plain-http';
+}
+
+function assertFacilitatorUrlIsSafe(url: string, mode: DeploymentMode, at: string): void {
+  const problem = unsafeServiceUrl(url, mode);
+  if (problem === undefined) return;
+  if (problem === 'unparseable') {
     throw new CommerceError('CONFIG_INVALID', `${at}: facilitator.url is not a valid URL`, {
-      cause,
       details: { path: `${at}.facilitator.url` },
     });
   }
-  // The SDK appends `/verify` to the URL string, which would land the route
-  // inside a query or fragment. The raw test also catches an empty `?` or `#`.
-  if (/[?#]/.test(url)) {
-    throw invalid(
-      `${at}: facilitator ${describeOrigin(url)} has a query string or fragment in facilitator.url. The x402 client appends its routes to the URL, so they would land inside it. Remove it; send a credential with facilitator.auth instead.`,
-      `${at}.facilitator.url`,
-    );
-  }
-
-  if (parsed.protocol === 'https:') return;
-  if (parsed.protocol !== 'http:') {
-    throw invalid(
-      `${at}: facilitator ${describeOrigin(url)} must be reached over https (or http on a local/private host); got "${parsed.protocol}//"`,
-      `${at}.facilitator.url`,
-    );
-  }
-  if (mode !== 'mainnet' && isLikelyLocalOrPrivateHost(parsed.hostname)) return;
-
   // The origin, never the whole URL: the path can carry a tenant or an API
   // key, and this message reaches `validate`, `doctor`, startup output and CI logs
-  throw invalid(
-    `${at}: facilitator ${describeOrigin(url)} is reached over plain HTTP. Payment authorizations and settlement results would travel unencrypted. Use https, or point at a local/private host on a non-mainnet deployment.`,
-    `${at}.facilitator.url`,
-  );
+  const origin = describeOrigin(url);
+  const messages = {
+    query: `${at}: facilitator ${origin} has a query string or fragment in facilitator.url. The x402 client appends its routes to the URL, so they would land inside it. Remove it; send a credential with facilitator.auth instead.`,
+    scheme: `${at}: facilitator ${origin} must be reached over https (or http on a local/private host); got "${new URL(url).protocol}//"`,
+    'plain-http': `${at}: facilitator ${origin} is reached over plain HTTP. Payment authorizations and settlement results would travel unencrypted. Use https, or point at a local/private host on a non-mainnet deployment.`,
+  };
+  throw invalid(messages[problem], `${at}.facilitator.url`);
 }
 
 /** The facilitator URL that `auth.type: cdp` signs its JWTs for */

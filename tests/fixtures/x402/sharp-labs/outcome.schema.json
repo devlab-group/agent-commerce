@@ -1,0 +1,66 @@
+{
+  "$comment": "An outcome report the Sharp Labs module sends to Sharp Trust POST /v1/outcomes. Field rules follow Sharp's OutcomeEvent in API 2.6.0, narrowed to the kinds and fields the module sends; approved accompanies authorization only.",
+  "type": "object",
+  "required": [
+    "kind",
+    "source_event_id",
+    "occurred_at",
+    "decision_id",
+    "psp_reference",
+    "amount_minor",
+    "currency"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": ["authorization", "settlement", "settlement_uncertain", "paid_not_delivered"]
+    },
+    "source_event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "decision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "psp_reference": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approved": {
+      "const": true
+    },
+    "amount_minor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "minLength": 3
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "authorization"
+      }
+    }
+  },
+  "then": {
+    "required": ["approved"],
+    "properties": {
+      "approved": {
+        "const": true
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "approved": false
+    }
+  }
+}
