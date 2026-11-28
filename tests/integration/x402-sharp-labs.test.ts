@@ -123,7 +123,7 @@ afterEach(async () => {
 });
 
 interface StartOptions {
-  // Allow extra time by default so slow runners are less likely to trigger timeouts
+  // Give slow test runners extra time by default
   readonly timeoutMs?: number;
   readonly paymentFlow?: 'authorization' | 'upfront';
 }
@@ -420,12 +420,7 @@ describe('Sharp Labs scoring over the gateway', () => {
       'backend fails',
       ['authorization', 'settlement', 'paid_not_delivered'],
     ],
-    [
-      'an authorization-flow payment whose backend failed',
-      'authorization',
-      'backend fails',
-      ['authorization'],
-    ],
+    ['an authorization-flow payment whose backend failed', 'authorization', 'backend fails', []],
     [
       'a settlement that throws',
       'authorization',

@@ -457,18 +457,15 @@ describe('outcome reports', () => {
     [
       'an authorization-flow payment whose backend failed',
       [event('backend.failed'), event('payment.rejected', { reason: 'backend-failed' })],
-      ['authorization'],
+      [],
     ],
     [
       'a settlement with an unknown outcome',
       [event('payment.rejected', { reason: 'settlement-uncertain' })],
       ['authorization', 'settlement_uncertain'],
     ],
-    [
-      'a refused settlement',
-      [event('payment.rejected', { reason: 'transaction_reverted' })],
-      ['authorization'],
-    ],
+    ['a refused settlement', [event('payment.rejected', { reason: 'transaction_reverted' })], []],
+    ['a payment never settled', [event('payment.verified')], []],
     [
       'events after the flow ended',
       [event('payment.settled'), event('resource.delivered'), event('payment.settled')],
@@ -533,12 +530,13 @@ describe('outcome reports', () => {
     expect(arrivals).toEqual([false, true]);
   });
 
-  it('returns the score without waiting for a hanging outcome endpoint, and close waits for it', async () => {
+  it('close waits for a hanging outcome endpoint', async () => {
     const provider = makeProvider();
     const scorer = scorerOf(provider);
     sharp.respond('/v1/outcomes', () => {});
 
     expect(await scorer.score(await paymentFor(provider))).toMatchObject({ outcome: 'scored' });
+    scorer.observe(event('payment.settled'));
     await vi.waitFor(() => expect(outcomeKinds()).toEqual(['authorization']));
     let closed = false;
     const closing = scorer.close().then(() => {
@@ -576,10 +574,12 @@ describe('outcome reports', () => {
     for (let i = 0; i <= MAX_TRACKED; i += 1) tracker.scored(`txn-${i}`, scored, AT);
 
     const settled = (id: string) =>
-      tracker.observe({ ...event('payment.settled'), transactionId: id })?.kind;
-    expect(settled('txn-0')).toBeUndefined();
-    expect(settled('txn-1')).toBe('settlement');
-    expect(settled(`txn-${MAX_TRACKED}`)).toBe('settlement');
+      tracker
+        .observe({ ...event('payment.settled'), transactionId: id })
+        .map((report) => report.kind);
+    expect(settled('txn-0')).toEqual([]);
+    expect(settled('txn-1')).toEqual(['authorization', 'settlement']);
+    expect(settled(`txn-${MAX_TRACKED}`)).toEqual(['authorization', 'settlement']);
   });
 });
 

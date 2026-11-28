@@ -28,15 +28,20 @@ export interface Scored {
 export const MAX_TRACKED = 10_000;
 
 export interface OutcomeTracker {
-  /** Tracks a scored payment and returns its `authorization` report */
-  scored(transactionId: string, scored: Scored, at: string): Report;
-  /** Return a report when the event warrants one. Stop tracking on a terminal event */
-  observe(event: CommerceEvent): Report | undefined;
+  /** Track a payment and save the score's timestamp for its authorization report */
+  scored(transactionId: string, scored: Scored, at: string): void;
+  /** Return reports in send order and remove the payment on a terminal event */
+  observe(event: CommerceEvent): readonly Report[];
 }
 
-// Tracking lives in memory, so a crash loses pending reports
+/**
+ * An `authorization` report reserves budget in Sharp (`budgetEffect: reserve`).
+ * Wait for settlement to succeed or become uncertain before reporting it.
+ * API 2.6.0 has no report kind to close that reservation if settlement fails
+ * definitively or never starts. A crash clears the in-memory tracking state.
+ */
 export function createOutcomeTracker(): OutcomeTracker {
-  const tracked = new Map<string, Scored & { settled: boolean }>();
+  const tracked = new Map<string, Scored & { scoredAt: string; settled: boolean }>();
 
   function report(transactionId: string, scored: Scored, kind: OutcomeKind, at: string): Report {
     const key = `${transactionId}:${kind}`;
@@ -64,31 +69,31 @@ export function createOutcomeTracker(): OutcomeTracker {
         const oldest = tracked.keys().next().value;
         if (oldest !== undefined) tracked.delete(oldest);
       }
-      tracked.set(transactionId, { ...scored, settled: false });
-      return report(transactionId, scored, 'authorization', at);
+      tracked.set(transactionId, { ...scored, scoredAt: at, settled: false });
     },
     observe(event) {
       const id = event.transactionId;
       const entry = id === undefined ? undefined : tracked.get(id);
-      if (id === undefined || entry === undefined) return undefined;
+      if (id === undefined || entry === undefined) return [];
+      const authorized = () => report(id, entry, 'authorization', entry.scoredAt);
       switch (event.type) {
         case 'payment.settled':
-          // Keep the entry so an upfront payment can report a later backend failure
+          // Keep tracking in case an upfront payment's backend call fails later
           entry.settled = true;
-          return report(id, entry, 'settlement', event.at);
+          return [authorized(), report(id, entry, 'settlement', event.at)];
         case 'payment.rejected':
           tracked.delete(id);
           return event.data?.['reason'] === 'settlement-uncertain'
-            ? report(id, entry, 'settlement_uncertain', event.at)
-            : undefined;
+            ? [authorized(), report(id, entry, 'settlement_uncertain', event.at)]
+            : [];
         case 'backend.failed':
           tracked.delete(id);
-          return entry.settled ? report(id, entry, 'paid_not_delivered', event.at) : undefined;
+          return entry.settled ? [report(id, entry, 'paid_not_delivered', event.at)] : [];
         case 'resource.delivered':
           tracked.delete(id);
-          return undefined;
+          return [];
         default:
-          return undefined;
+          return [];
       }
     },
   };

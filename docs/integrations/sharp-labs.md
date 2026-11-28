@@ -49,23 +49,27 @@ request and response bodies from these fields.
 
 ## Outcome reports
 
-After a successful score, the gateway sends `POST /v1/outcomes` reports
-in the background for that `decisionId`.
+After a successful score, the gateway tracks the payment by transaction ID.
+It sends reports to `POST /v1/outcomes` in the background.
 
-| When                                                  | `kind`                                |
-| ----------------------------------------------------- | ------------------------------------- |
-| A valid score arrives                                 | `authorization` with `approved: true` |
-| `payment.settled`                                     | `settlement`                          |
-| `payment.rejected` with reason `settlement-uncertain` | `settlement_uncertain`                |
-| `backend.failed` after settlement, under `upfront`    | `paid_not_delivered`                  |
+| When                                                 | `kind`                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------ |
+| `payment.settled`                                    | `authorization` with `approved: true`, then `settlement`           |
+| `payment.rejected` with reason `settlement-uncertain` | `authorization` with `approved: true`, then `settlement_uncertain` |
+| `backend.failed` after settlement in `upfront` flow  | `paid_not_delivered`                                               |
 
-Delivery, backend failure before settlement and other refusals end tracking
-without a further report. `approved: true` means the gateway proceeded with
-the payment and is independent of the score.
+Delivery, backend failure and payment rejection end tracking. An
+`authorization` report reserves budget in Sharp (`budgetEffect: reserve`).
+The gateway waits for a successful or uncertain settlement before sending
+it because API 2.6.0 has no report kind to close the reservation when
+settlement is skipped or fails definitively. `approved: true` means the
+gateway proceeded with the payment regardless of the score.
 
 Each report includes the decision ID, transaction ID as `psp_reference`,
-amount and currency from the score request, and timestamp. Both
-`source_event_id` and `Idempotency-Key` use `<transactionId>:<kind>`.
+amount and currency from the score request, and a timestamp. The
+`authorization` report uses the time the gateway recorded the score. Other
+reports use the triggering event's timestamp. Both `source_event_id` and
+`Idempotency-Key` use `<transactionId>:<kind>`.
 
 The gateway sends reports in order for each payment. Each request has a
 5-second timeout. Reports live in memory and get one delivery attempt, so

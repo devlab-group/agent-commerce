@@ -2,7 +2,8 @@
  * Experimental scoring for eligible x402 EIP-3009 payments using Sharp Trust
  * API 2.6.0. The payment waits for one advisory `POST /v2/score` after
  * verification and before settlement. For successful scores, the scorer
- * sends reports to `/v1/outcomes` in the background.
+ * sends reports to `/v1/outcomes` in the background once settlement succeeds
+ * or its outcome is uncertain.
  */
 import type { Clock, CommerceEvent, Logger } from '../../../core';
 import type { PaymentScorer } from '../../../core/execution/pipeline/context';
@@ -84,22 +85,19 @@ export function createSharpLabs(options: SharpLabsOptions, ctx: SharpLabsContext
         return entry;
       }
       logScore(undefined);
-      send(
-        tracker.scored(
-          input.transactionId,
-          {
-            decisionId: entry.decisionId,
-            amountMinor: request.amountMinor,
-            currency: request.currency,
-          },
-          ctx.clock.nowIso(),
-        ),
+      tracker.scored(
+        input.transactionId,
+        {
+          decisionId: entry.decisionId,
+          amountMinor: request.amountMinor,
+          currency: request.currency,
+        },
+        ctx.clock.nowIso(),
       );
       return entry;
     },
     observe(event: CommerceEvent) {
-      const report = tracker.observe(event);
-      if (report !== undefined) send(report);
+      for (const report of tracker.observe(event)) send(report);
     },
     close() {
       closing ??= Promise.all([...inFlight]).then(() => transport.close());
