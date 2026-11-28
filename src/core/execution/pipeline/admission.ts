@@ -338,7 +338,7 @@ export function createPaymentAdmission(
     }
   };
 
-  // Catch score hook failures here so they cannot strand the reserved attempt
+  // Keep the reserved payment attempt moving when the scorer throws
   async function scorePayment(
     scorer: PaymentScorer | undefined,
     input: PaymentScoreInput,

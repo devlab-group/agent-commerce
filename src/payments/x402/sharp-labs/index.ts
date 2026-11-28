@@ -100,7 +100,11 @@ export function createSharpLabs(options: SharpLabsOptions, ctx: SharpLabsContext
       for (const report of tracker.observe(event)) send(report);
     },
     close() {
-      closing ??= Promise.all([...inFlight]).then(() => transport.close());
+      closing ??= (async () => {
+        // Drain any reports queued while waiting for the first batch
+        while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+        transport.close();
+      })();
       return closing;
     },
   };

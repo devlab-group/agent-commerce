@@ -552,6 +552,28 @@ describe('outcome reports', () => {
     await expect(scorer.close()).resolves.toBeUndefined();
   });
 
+  it('close also waits for reports queued while closing', async () => {
+    const provider = makeProvider();
+    const scorer = scorerOf(provider);
+    let release = () => {};
+    sharp.respond('/v1/outcomes', (request, res) => {
+      const answer = () => json(201, { outcomeId: 'out_1' })(request, res);
+      if (request.body['kind'] === 'authorization') release = answer;
+      else answer();
+    });
+    await scorer.score(await paymentFor(provider));
+    scorer.observe(event('payment.settled'));
+    await vi.waitFor(() => expect(outcomeKinds()).toEqual(['authorization']));
+
+    const closing = scorer.close();
+    // Simulate a backend failure from an A2A task still running during shutdown
+    scorer.observe(event('backend.failed'));
+    release();
+    await closing;
+
+    expect(outcomeKinds()).toEqual(['authorization', 'settlement', 'paid_not_delivered']);
+  });
+
   it('logs a failing outcome endpoint and changes nothing for the payment', async () => {
     const provider = makeProvider();
     const scorer = scorerOf(provider);

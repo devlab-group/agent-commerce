@@ -58,7 +58,7 @@ function setup(
 ) {
   const order: string[] = [];
   const inputs: PaymentScoreInput[] = [];
-  // The scorer advances the test clock so the recorded duration is deterministic
+  // Advance the test clock in the scorer to record a predictable duration
   let now = 0;
   const clock: Clock = {
     now: () => new Date('2026-01-01T00:00:00.000Z'),

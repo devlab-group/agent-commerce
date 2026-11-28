@@ -52,11 +52,11 @@ request and response bodies from these fields.
 After a successful score, the gateway tracks the payment by transaction ID.
 It sends reports to `POST /v1/outcomes` in the background.
 
-| When                                                 | `kind`                                                             |
-| ---------------------------------------------------- | ------------------------------------------------------------------ |
-| `payment.settled`                                    | `authorization` with `approved: true`, then `settlement`           |
+| When                                                  | `kind`                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------ |
+| `payment.settled`                                     | `authorization` with `approved: true`, then `settlement`           |
 | `payment.rejected` with reason `settlement-uncertain` | `authorization` with `approved: true`, then `settlement_uncertain` |
-| `backend.failed` after settlement in `upfront` flow  | `paid_not_delivered`                                               |
+| `backend.failed` after settlement in `upfront` flow   | `paid_not_delivered`                                               |
 
 Delivery, backend failure and payment rejection end tracking. An
 `authorization` report reserves budget in Sharp (`budgetEffect: reserve`).
@@ -72,11 +72,11 @@ reports use the triggering event's timestamp. Both `source_event_id` and
 `Idempotency-Key` use `<transactionId>:<kind>`.
 
 The gateway sends reports in order for each payment. Each request has a
-5-second timeout. Reports live in memory and get one delivery attempt, so
-a crash, forced stop or failed request can lose them. A normal shutdown
-waits for pending reports. The gateway tracks up to 10,000 scored payments
-at once. At capacity it drops the oldest entry and stops producing further
-reports for that payment.
+5-second timeout. Reports live in memory and get one delivery attempt: a
+crash, forced stop or failed request can lose them. On normal shutdown, the
+gateway lets A2A background tasks finish before draining queued reports.
+The gateway tracks up to 10,000 scored payments at once. At capacity it
+drops the oldest entry and stops producing reports for that payment.
 
 ## ACP checkouts
 

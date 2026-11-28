@@ -279,7 +279,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
       } finally {
         clearInterval(sweep);
       }
-      // Wait for scorer work after HTTP requests drain and before stopping adapters
+      await stopAdapters(adapterRuntimes, logger);
+      // A2A background tasks can still queue reports while adapters stop
       await Promise.all(
         scorers.map((scorer) =>
           scorer.close().catch((error: unknown) => {
@@ -290,7 +291,6 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
           }),
         ),
       );
-      await stopAdapters(adapterRuntimes, logger);
     },
     server,
   };
