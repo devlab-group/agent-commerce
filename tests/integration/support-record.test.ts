@@ -180,6 +180,13 @@ const X402_MATRIX: Record<string, Record<string, unknown>> = {
     publicResourceUrl: true,
     bazaar: { enabled: true },
   },
+  'Base Sepolia, Sharp Labs scoring': {
+    network: 'eip155:84532',
+    rpcUrl: 'https://base-sepolia.example',
+    payTo: MERCHANT,
+    facilitator: REMOTE,
+    integrations: { sharpLabs: { enabled: true, apiKey: 'sk_test_matrix_not_a_real_key' } },
+  },
   'Base mainnet': {
     network: 'eip155:8453',
     rpcUrl: 'https://base-mainnet.example',
@@ -190,7 +197,11 @@ const X402_MATRIX: Record<string, Record<string, unknown>> = {
   },
 };
 
-async function x402Descriptor(x402: Record<string, unknown>): Promise<AdapterDescriptor> {
+// Put `integrations` at the top level and the remaining settings under `payments.x402`
+async function x402Descriptor({
+  integrations,
+  ...x402
+}: Record<string, unknown>): Promise<AdapterDescriptor> {
   const config = parseConfig(
     {
       version: 1,
@@ -208,10 +219,15 @@ async function x402Descriptor(x402: Record<string, unknown>): Promise<AdapterDes
         },
       },
       payments: { x402: { enabled: true, maxTimeoutSeconds: 120, ...x402 } },
+      ...(integrations !== undefined ? { integrations } : {}),
     },
     {},
   );
-  const [provider] = await createConfiguredPaymentProviders(config.payments, NOOP_LOGGER);
+  const [provider] = await createConfiguredPaymentProviders(
+    config.payments,
+    NOOP_LOGGER,
+    config.integrations,
+  );
   if (provider === undefined) throw new Error('no x402 provider was built');
   return provider.descriptor;
 }

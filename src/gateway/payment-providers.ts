@@ -29,6 +29,7 @@ function offerOptions(option: X402OptionConfig): X402OfferOptions {
 export async function createConfiguredPaymentProviders(
   payments: GatewayConfig['payments'],
   logger: Logger,
+  integrations?: GatewayConfig['integrations'],
 ): Promise<PaymentProvider[]> {
   const providers: PaymentProvider[] = [];
   const { x402, mpp } = payments;
@@ -70,6 +71,8 @@ export async function createConfiguredPaymentProviders(
         // Pass quote settings only to x402; MPP builds a separate settlement
         // provider without quotes
         ...(x402.quote !== undefined ? { quote: x402.quote } : {}),
+        // Pass Sharp Labs settings only to the x402 provider
+        ...(integrations?.sharpLabs !== undefined ? { sharpLabs: integrations.sharpLabs } : {}),
         logger,
       }),
     );

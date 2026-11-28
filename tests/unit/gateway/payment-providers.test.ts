@@ -203,4 +203,29 @@ describe('createConfiguredPaymentProviders', () => {
       expect.objectContaining({ quote: expect.objectContaining({ issuer }) }),
     ]);
   });
+
+  it('gives Sharp Labs to the x402 provider only, keeping the key out of every descriptor', async () => {
+    const key = 'sk_test_providers_fixture_not_a_real_key';
+    const sharpLabs = { apiKey: key, timeoutMs: 500, url: 'https://api.trust.sharp-labs.com' };
+    const providers = await createConfiguredPaymentProviders(
+      { x402: MAINNET_X402, mpp: MAINNET_MPP },
+      NOOP_LOGGER,
+      { sharpLabs },
+    );
+    const [x402, mpp] = providers as [X402PaymentProvider, X402PaymentProvider];
+    const [plain] = (await createConfiguredPaymentProviders(
+      { x402: MAINNET_X402 },
+      NOOP_LOGGER,
+    )) as [X402PaymentProvider];
+
+    expect(x402.descriptor.capabilities).toContain('sharp-labs');
+    expect(x402.scorer?.name).toBe('sharp-labs');
+    expect(mpp.name).toBe('mpp');
+    expect(mpp.descriptor.capabilities).not.toContain('sharp-labs');
+    expect(mpp.scorer).toBeUndefined();
+    expect(plain.descriptor.capabilities).not.toContain('sharp-labs');
+    expect(plain.scorer).toBeUndefined();
+    expect(JSON.stringify(providers.map((provider) => provider.descriptor))).not.toContain(key);
+    await x402.scorer?.close();
+  });
 });

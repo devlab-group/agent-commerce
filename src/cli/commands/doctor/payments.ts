@@ -32,6 +32,7 @@ import {
 } from './types';
 
 const QUOTE_STATUS = featureStatus(x402Record, 'erc-8409-quotes');
+const SHARP_LABS_STATUS = featureStatus(x402Record, 'sharp-labs');
 
 // The rail's settlement order and how many resources override it
 function describePaymentFlow(
@@ -454,6 +455,62 @@ function quoteCheck(
   };
 }
 
+// Read `sharp-labs` from the x402 descriptor in discovery. A readable list
+// without an x402 provider means scoring is off.
+function liveSharpLabs(body: Record<string, unknown> | undefined): boolean | 'unreadable' {
+  const providers = body?.['paymentProviders'];
+  if (!Array.isArray(providers)) return 'unreadable';
+  const x402 = providers.find((provider) => isRecord(provider) && provider['name'] === 'x402');
+  if (x402 === undefined) return false;
+  const capabilities = isRecord(x402) ? x402['capabilities'] : undefined;
+  return Array.isArray(capabilities) ? capabilities.includes('sharp-labs') : 'unreadable';
+}
+
+// Compare the gateway's advertised scoring capability with local config
+function sharpLabsCheck(
+  local: { readonly url: string; readonly timeoutMs: number } | undefined,
+  body: Record<string, unknown> | undefined,
+  gatewayUrl: string,
+  stale: string,
+  liveCause: Undetermined | undefined,
+): DoctorCheck | undefined {
+  const name = 'Integrations (Sharp Labs)';
+  // Show only the origin because a proxy path can contain a credential or tenant ID
+  const settings =
+    local !== undefined ? `origin=${new URL(local.url).origin}, timeoutMs=${local.timeoutMs}` : '';
+  const live = liveSharpLabs(body);
+  if (live === 'unreadable') {
+    return local !== undefined
+      ? {
+          name,
+          status: 'INFO',
+          detail: `Sharp Labs payment scoring enabled (${SHARP_LABS_STATUS}) - ${settings}; whether the gateway runs it could not be read`,
+          ...undeterminedField(liveCause),
+        }
+      : undefined;
+  }
+  if (local === undefined) {
+    return live
+      ? {
+          name,
+          status: 'FAIL',
+          detail: `The gateway at ${gatewayUrl} publishes the sharp-labs capability, but local config does not enable integrations.sharpLabs${stale}`,
+        }
+      : undefined;
+  }
+  return live
+    ? {
+        name,
+        status: 'PASS',
+        detail: `Sharp Labs payment scoring (${SHARP_LABS_STATUS}) - ${settings}`,
+      }
+    : {
+        name,
+        status: 'FAIL',
+        detail: `Local config enables integrations.sharpLabs, but the gateway at ${gatewayUrl} does not publish the sharp-labs capability${stale}`,
+      };
+}
+
 // x402 and MPP, each compared with what the running gateway reports
 export async function paymentChecks(
   config: GatewayConfig | undefined,
@@ -569,6 +626,16 @@ export async function paymentChecks(
         ),
       );
     }
+  }
+  if (config !== undefined) {
+    const sharp = sharpLabsCheck(
+      config.integrations?.sharpLabs,
+      wellKnown?.ok ? wellKnown.body : undefined,
+      gatewayUrl,
+      stale,
+      liveCause,
+    );
+    if (sharp !== undefined) checks.push(sharp);
   }
   const mpp = config?.payments.mpp;
   if (config === undefined) {

@@ -648,7 +648,7 @@ describe('options', () => {
       })();
 
       expect(refusal.code).toBe('CONFIG_INVALID');
-      expect(refusal.message).toMatch(/^x402 provider: sharpLabs\./);
+      expect(refusal.message).toMatch(/^x402 provider: sharpLabs\b/);
       expect(refusal.message).not.toContain(KEY);
       expect(refusal.message).not.toContain('tenant-secret');
     },
