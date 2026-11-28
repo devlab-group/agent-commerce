@@ -136,7 +136,7 @@ describe('task operation parameters', () => {
 });
 
 describe('ProtoJSON enum numbers and default values', () => {
-  it('runs a message with role 1 and an empty taskId, contextId, referenceTaskIds and mediaType', async () => {
+  it('runs a message with role 1, an empty taskId, contextId, referenceTaskIds and mediaType, and null part fields', async () => {
     const before = running.backendCalls();
     const body = await post('SendMessage', {
       message: {
@@ -145,7 +145,7 @@ describe('ProtoJSON enum numbers and default values', () => {
         taskId: '',
         context_id: null,
         referenceTaskIds: null,
-        parts: [{ ...PART, mediaType: '' }],
+        parts: [{ ...PART, mediaType: '', text: null, url: null }],
       },
     });
     expect(body.result?.task?.status?.state, JSON.stringify(body)).toBe('TASK_STATE_COMPLETED');

@@ -197,6 +197,28 @@ describe('readSendMessageParams', () => {
     });
   });
 
+  it('treats null part fields as unset, leaving a data part', () => {
+    const { params } = readSendMessageParams({
+      message: {
+        parts: [
+          {
+            data: { resource: 'r' },
+            text: null,
+            raw: null,
+            url: null,
+            file: null,
+            filename: null,
+            metadata: null,
+            mediaType: 'application/json',
+          },
+        ],
+      },
+    });
+    expect(params).toEqual({
+      message: { parts: [{ data: { resource: 'r' }, mediaType: 'application/json' }] },
+    });
+  });
+
   it('keeps set ids, an empty referenceTaskIds list and a "" referenceTaskIds', () => {
     const message = {
       role: 'ROLE_USER',

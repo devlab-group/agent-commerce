@@ -11,8 +11,9 @@
  * Ignore unknown parameters after checking for name collisions (section 5.7).
  * Treat `null` as absent in the request and configuration parameters read here.
  * Convert known `Role` and `TaskState` numbers to their names. Before message
- * validation, omit `taskId`, `contextId` and part `mediaType` when set to
- * `null` or `""`. Omit `referenceTaskIds` when set to `null`.
+ * validation, omit null values for `taskId`, `contextId`, `referenceTaskIds`
+ * and all part fields. Omit empty strings for `taskId`, `contextId` and part
+ * `mediaType` as well.
  */
 import { CommerceError } from '../../core';
 import { isRecord } from '../../core/is-record';
@@ -95,9 +96,14 @@ function readMessageFields(message: Record<string, unknown>): Record<string, unk
   return Array.isArray(parts)
     ? {
         ...named,
-        parts: parts.map((part) =>
-          isRecord(part) ? withoutDefaults(jsonNames(part, 'A message part'), ['mediaType']) : part,
-        ),
+        parts: parts.map((part) => {
+          if (!isRecord(part)) return part;
+          const fields = jsonNames(part, 'A message part');
+          // ProtoJSON treats null as unset even for fields in the content oneof
+          return withoutDefaults(withoutDefaults(fields, Object.keys(fields), [null]), [
+            'mediaType',
+          ]);
+        }),
       }
     : named;
 }

@@ -82,9 +82,9 @@ merchant input and extension metadata. Sending both names for a field returns
 `-32602`. Integer parameters accept JSON numbers or decimal integer strings.
 
 For a message's `role`, send `ROLE_USER` or its numeric value, `1`. The adapter
-treats `null` and `""` as absent for the message's `taskId` and `contextId`
-and for a part's `mediaType`. It also treats `null` as absent for
-`referenceTaskIds`.
+treats `null` as absent for `taskId`, `contextId`, `referenceTaskIds` and fields
+on each message part. It also treats `""` as absent for `taskId`, `contextId`
+and a part's `mediaType`.
 
 | Parameter                                      | Accepted                                                                                                  | Otherwise |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------- |
@@ -387,6 +387,7 @@ and the tests that verify the behavior.
 
 - **A2A 1.0.1 §5.7; `ListTasksResponse.tasks`**: A `ListTasks` page with no matching task has an empty `tasks` array. The proto marks `tasks` REQUIRED, and §5.7 requires a REQUIRED array to hold an element, but an empty result has none to return. Tests: `tests/conformance/a2a/tasks.test.ts`.
 - **a2a-x402 v0.1 examples**: The x402 extension uses A2A 1.0 wire forms, such as `TASK_STATE_INPUT_REQUIRED` and `ROLE_USER`, not the A2A 0.3 forms of the v0.1 examples. A payment message with `role: "user"` gets `-32602`, and the task still waits for payment. Tests: `tests/integration/a2a-x402-extension.test.ts`.
+- **a2a-x402 v0.1 §5.1-§5.3**: The gateway uses x402 v2 for the A2A extension. `x402.payment.required` sets `x402Version: 2` and lists each offer's `amount`. Section 5.2 of v0.1 calls that field `maxAmountRequired`. To pay, send a v2 payload with the chosen offer in `accepted`. A v1 payload fails with `invalid_x402_version`. Tests: `tests/integration/a2a-x402-extension.test.ts`.
 
 <!-- support-record:end -->
 

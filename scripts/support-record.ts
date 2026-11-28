@@ -103,8 +103,8 @@ export const SupportRecordSchema = z
         alias: text.optional(),
         role: text.optional(),
         subset: text.optional(),
-        // Evidence for the feature's own spec. CI reads `upstream` from a record's
-        // conformance, so features cannot declare an upstream suite.
+        // Evidence for the feature's spec. CI reads upstream suite settings
+        // from the top-level conformance record.
         conformance: ConformanceSchema.omit({ upstream: true }).optional(),
         // Criterion 4 requires these docs for a supported feature with its own spec
         docs: z.array(text).min(1).optional(),
@@ -199,8 +199,8 @@ export const SupportRecordSchema = z
         });
         continue;
       }
-      // A tag assigns the gap to the feature's promotion checks, so require
-      // its requirement to start with that feature's title
+      // A tagged gap counts toward the feature's promotion checks. Start the
+      // gap's requirement with that feature's title.
       const title = owner.title ?? owner.name;
       if (!gap.requirement.startsWith(`${title} `)) {
         ctx.addIssue({
