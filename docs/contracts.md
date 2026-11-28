@@ -550,12 +550,14 @@ persistence must not fail the commerce flow.
     `sharp-labs` in its descriptor's `capabilities`.
   - `createGateway` registers the scorer with the pipeline, forwards each
     event after the store sink attempts to write it, and closes the scorer
-    after the HTTP server drains.
+    after the HTTP server drains and the adapters stop.
   - Config normalization fills in defaults for an enabled
     `GatewayConfig.integrations.sharpLabs`. `runGateway` passes those settings
     only to the x402 payment provider.
   - Without the option, challenges, facilitator bodies, events and store
     writes are unchanged.
+- Since 2.10.0, the main entry also exports the types `CustomNetworks`,
+  `MppNetwork` and `SharpLabsOptions`, which `GatewayConfig` references.
 
 ### Authorization and AP2
 
