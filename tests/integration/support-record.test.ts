@@ -396,6 +396,14 @@ describe('drift between the records, package.json and the docs', () => {
       [stale('docs/protocols/acp.md', 'exclusions', 'src/support/acp.json')],
     ],
     [
+      'an exclusion tagged with a feature that has its own docs page',
+      {
+        records: (records) =>
+          void record(records, 'x402').exclusions.push({ name: 'retries', feature: 'sharp-labs' }),
+      },
+      [stale('docs/integrations/sharp-labs.md', 'exclusions:sharp-labs', 'src/support/x402.json')],
+    ],
+    [
       'an experimental profile recorded as supported',
       {
         records: (records) => {

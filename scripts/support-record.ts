@@ -546,14 +546,32 @@ export function renderRegions(
     }
     for (const feature of new Set(record.exclusions.flatMap((e) => e.feature ?? []))) {
       const tagged = record.exclusions.filter((exclusion) => exclusion.feature === feature);
-      page.set(`exclusions:${feature}`, { body: block(exclusionList(tagged)), source });
+      // A feature documented on its own page, such as an integration, lists its exclusions there
+      const home = record.features.find((entry) => entry.name === feature)?.docs?.[0];
+      (home === undefined ? page : regionsIn(regions, home)).set(`exclusions:${feature}`, {
+        body: block(exclusionList(tagged)),
+        source,
+      });
     }
     if (record.deviations.length > 0) {
       page.set('deviations', { body: block(deviationList(record)), source });
     }
-    if (page.size > 0) regions.set(`docs/protocols/${record.name}.md`, page);
+    const protocolPage = regionsIn(regions, `docs/protocols/${record.name}.md`);
+    for (const [id, region] of page) protocolPage.set(id, region);
   }
+  for (const [path, page] of regions) if (page.size === 0) regions.delete(path);
   return regions;
+}
+
+function regionsIn(
+  regions: Map<string, Map<string, RenderedRegion>>,
+  path: string,
+): Map<string, RenderedRegion> {
+  const existing = regions.get(path);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, RenderedRegion>();
+  regions.set(path, created);
+  return created;
 }
 
 // Regions in a file

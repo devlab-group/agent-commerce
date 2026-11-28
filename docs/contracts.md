@@ -332,6 +332,11 @@ persistence must not fail the commerce flow.
   - These methods and the type are experimental and may change in a minor
     release.
 
+- Since 2.10.0, the pipeline adds `data.score` to `payment.verified` when
+  experimental Sharp Labs scoring produces an entry. The entry includes
+  `scorer` and `durationMs` alongside the fields listed in
+  [Sharp Labs](integrations/sharp-labs.md#x402-payments).
+
 ### Protocols and gateway
 
 - The x402 provider accepts `X402MultiOfferProviderOptions` with one shared
@@ -537,6 +542,20 @@ persistence must not fail the commerce flow.
     `tasks.maxRetained`.
   - The adapter retains task responses in a supplied store with the complete
     `task_records` group, or in process memory otherwise.
+- Since 2.10.0, experimental `X402ProviderOptions.sharpLabs` accepts an
+  `apiKey` and optional `timeoutMs` and `url` for EIP-3009 scoring.
+  Construction throws `CONFIG_INVALID` with a path under
+  `x402 provider: sharpLabs` if the settings are invalid.
+  - The configured provider exposes `X402PaymentProvider.scorer` and lists
+    `sharp-labs` in its descriptor's `capabilities`.
+  - `createGateway` registers the scorer with the pipeline, forwards each
+    event after the store sink attempts to write it, and closes the scorer
+    after the HTTP server drains.
+  - Config normalization fills in defaults for an enabled
+    `GatewayConfig.integrations.sharpLabs`. `runGateway` passes those settings
+    only to the x402 payment provider.
+  - Without the option, challenges, facilitator bodies, events and store
+    writes are unchanged.
 
 ### Authorization and AP2
 
@@ -755,6 +774,12 @@ export interface X402ProviderOptions extends X402OfferOptions {
   >;
   /** Experimental: signs ERC-8409 quotes for EVM offers with a dedicated key when request data can be canonicalized */
   readonly quote?: { readonly signerPrivateKey: string };
+  /** Experimental: advisory Sharp Labs scoring of EIP-3009 payments */
+  readonly sharpLabs?: {
+    readonly apiKey: string;
+    readonly timeoutMs?: number; // default 500, below maxTimeoutSeconds
+    readonly url?: string; // default 'https://api.trust.sharp-labs.com'
+  };
   readonly logger?: Logger;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
@@ -775,12 +800,19 @@ export interface X402MultiOfferProviderOptions
   readonly offers: readonly X402OfferOptions[];
 }
 
-/** Experimental `quote`: present when the provider signs ERC-8409 quotes */
+/** Experimental `quote` and `scorer`: present when the provider signs ERC-8409 quotes or scores with Sharp Labs */
 export interface X402PaymentProvider extends PaymentProvider {
   readonly quote?: {
     readonly issuer: `0x${string}`;
     readonly requestScheme: string; // 'agent-commerce/request/v1'
     readonly extension: string; // 'erc-8409', the PaymentRequired.extensions key
+  };
+  readonly scorer?: {
+    readonly name: string; // 'sharp-labs', recorded as `scorer`
+    // PaymentScoreInput: { payment, requirement, verification, transactionId, requestId }
+    score(input: PaymentScoreInput): Promise<Readonly<Record<string, unknown>> | undefined>;
+    observe(event: CommerceEvent): void;
+    close(): Promise<void>;
   };
 }
 
@@ -1155,6 +1187,10 @@ export interface GatewayConfig {
   };
   readonly authorization?: {
     readonly ap2: Ap2AuthorizationConfig;
+  };
+  // Experimental; present only when `integrations.sharpLabs.enabled` is true
+  readonly integrations?: {
+    readonly sharpLabs?: { readonly apiKey: string; readonly timeoutMs: number; readonly url: string };
   };
 }
 ```

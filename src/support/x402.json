@@ -59,7 +59,11 @@
     },
     { "name": "public-resource-url", "status": "experimental" },
     { "name": "bazaar", "status": "experimental" },
-    { "name": "sharp-labs", "status": "experimental" }
+    {
+      "name": "sharp-labs",
+      "status": "experimental",
+      "docs": ["docs/integrations/sharp-labs.md"]
+    }
   ],
   "exclusions": [
     { "name": "permit2 gas sponsoring extensions" },
@@ -86,7 +90,33 @@
       "feature": "erc-8409-quotes"
     },
     { "name": "remote quote signers and KMS", "feature": "erc-8409-quotes" },
-    { "name": "per-resource quote toggles", "feature": "erc-8409-quotes" }
+    { "name": "per-resource quote toggles", "feature": "erc-8409-quotes" },
+    { "name": "blocking or holding a payment on its Sharp Labs score", "feature": "sharp-labs" },
+    {
+      "name": "Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments",
+      "feature": "sharp-labs"
+    },
+    { "name": "other scoring vendors and per-resource scoring", "feature": "sharp-labs" },
+    { "name": "Sharp Labs score retries", "feature": "sharp-labs" },
+    {
+      "name": "Sharp Labs outcome reports for reconcile or a manual resolve",
+      "note": "Report these to Sharp Labs with the transaction id as `psp_reference`.",
+      "feature": "sharp-labs"
+    },
+    {
+      "name": "Sharp Labs fulfilment, refund and dispute outcome reports",
+      "feature": "sharp-labs"
+    },
+    {
+      "name": "durable Sharp Labs outcome delivery",
+      "note": "A report lost to a crash, a forced stop or a failed request is not resent.",
+      "feature": "sharp-labs"
+    },
+    {
+      "name": "Sharp Labs scoring of ACP checkouts",
+      "note": "The merchant backend calls Sharp Labs itself.",
+      "feature": "sharp-labs"
+    }
   ],
   "deviations": [],
   "combinations": [

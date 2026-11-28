@@ -1,0 +1,119 @@
+# Sharp Labs
+
+Sharp Labs scoring is experimental and disabled by default. Enable
+[`integrations.sharpLabs`](../configuration.md#integrationssharplabs) to send
+eligible [x402](../protocols/x402.md) EIP-3009 payments to `POST /v2/score` using the stablecoin
+rail in Sharp Trust API 2.6.0. The score is advisory. The gateway continues the
+payment flow after a decline or a scoring failure.
+
+## x402 payments
+
+The gateway requests one score per eligible attempt after payment
+verification, required authorization checks and replay reservation. It
+waits up to `timeoutMs` before continuing with settlement or the backend
+call. It skips scoring for missing or refused proofs, replays, redeliveries
+and Permit2, Solana, NEAR or MPP payments.
+
+Sharp enables the stablecoin rail per organization and limits scoring to
+tokens in its registry. The registry snapshot from 2026-11-28 listed only
+Base Sepolia USDC. An unlisted token can return HTTP 422 `unknown_asset`,
+so scoring still adds a round trip for that payment. The sandbox can also
+return HTTP 422 for amounts above `2^53 - 1` base units. That amount is
+about 9 billion USDC or 0.009 tokens for an asset with 18 decimals.
+
+The request includes the exact base-unit amount, currency, network, asset,
+`payTo` and the signed authorization with its signature. It uses the
+gateway transaction ID as both `psp_reference` and `Idempotency-Key`.
+The scoring request omits resource input. Treat the signed authorization as
+sensitive payment data. See [payment security](../security.md#payment-security).
+
+The gateway writes each score entry to `data.score` on `payment.verified`
+with `scorer: "sharp-labs"` and `durationMs`. Failed requests record
+`outcome: "failed"` and the corresponding `reason`.
+
+| Result                                                       | Recorded                                                                                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP 200 with a valid score, including `fail_open` responses | `outcome: "scored"`, `score`, `decision`, `decisionId`, optional `payment`, `reasonCodes` (up to 20, truncated to 64 characters each) and `failOpen` |
+| No answer within `timeoutMs`                                 | `reason: "timeout"`                                                                                                                                  |
+| Connection, DNS or TLS failure                               | `reason: "network"`                                                                                                                                  |
+| Redirect, left unfollowed                                    | `reason: "redirect"` and `status`                                                                                                                    |
+| Other non-200 status                                         | `reason: "status"`, `status` and `error` if the body provides a string error code                                                                    |
+| Body larger than 64 KiB                                      | `reason: "too-large"`                                                                                                                                |
+| HTTP 200 with an invalid score body                          | `reason: "malformed"`                                                                                                                                |
+| Unexpected error in the scoring hook                         | `reason: "hook-error"`                                                                                                                               |
+
+The scorer logs the first failure and any change in failure at `warn`.
+Consecutive repeats log at `debug`. Diagnostic fields include the URL origin
+and any available status or error code. The scorer omits the API key and
+request and response bodies from these fields.
+
+## Outcome reports
+
+After a successful score, the gateway sends `POST /v1/outcomes` reports
+in the background for that `decisionId`.
+
+| When                                                  | `kind`                                |
+| ----------------------------------------------------- | ------------------------------------- |
+| A valid score arrives                                 | `authorization` with `approved: true` |
+| `payment.settled`                                     | `settlement`                          |
+| `payment.rejected` with reason `settlement-uncertain` | `settlement_uncertain`                |
+| `backend.failed` after settlement, under `upfront`    | `paid_not_delivered`                  |
+
+Delivery, backend failure before settlement and other refusals end tracking
+without a further report. `approved: true` means the gateway proceeded with
+the payment and is independent of the score.
+
+Each report includes the decision ID, transaction ID as `psp_reference`,
+amount and currency from the score request, and timestamp. Both
+`source_event_id` and `Idempotency-Key` use `<transactionId>:<kind>`.
+
+The gateway sends reports in order for each payment. Each request has a
+5-second timeout. Reports live in memory and get one delivery attempt, so
+a crash, forced stop or failed request can lose them. A normal shutdown
+waits for pending reports. The gateway tracks up to 10,000 scored payments
+at once. At capacity it drops the oldest entry and stops producing further
+reports for that payment.
+
+## ACP checkouts
+
+The merchant backend owns scoring and the payment decision for ACP checkout.
+The gateway's scoring applies only to
+[x402 payments](#x402-payments). A backend that uses Sharp Labs for card payments calls
+`POST /v2/score` on the default card rail before charging a
+`completeCheckoutSession` payment. This example uses the merchant's payment
+ID for both `psp_reference` and `Idempotency-Key`.
+
+```http
+POST /v2/score HTTP/1.1
+Host: api.trust.sharp-labs.com
+Authorization: Bearer <Sharp API key>
+Content-Type: application/json
+Idempotency-Key: pay_8Kq2
+
+{"cart": {"total": {"amount_minor": 2599, "currency": "EUR"}}, "psp_reference": "pay_8Kq2"}
+```
+
+Follow Sharp's guidance to keep payment credentials out of the score request.
+Whether a merchant may share a Shared Payment Token depends on its payment
+provider's terms. The backend can report outcomes to `POST /v1/outcomes` or
+connect its payment provider in Sharp's console to send them.
+
+## Exclusions
+
+When scoring is enabled, the x402 descriptor at `/.well-known/agent-commerce`
+advertises `sharp-labs` in `capabilities`. Buyers can use it to tell whether
+eligible signed authorizations go to Sharp Labs. The descriptor lists the
+following exclusions in `unsupported` regardless of the scoring setting.
+
+<!-- support-record:begin exclusions:sharp-labs -->
+
+- `blocking or holding a payment on its Sharp Labs score`
+- `Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments`
+- `other scoring vendors and per-resource scoring`
+- `Sharp Labs score retries`
+- `Sharp Labs outcome reports for reconcile or a manual resolve`: Report these to Sharp Labs with the transaction id as `psp_reference`.
+- `Sharp Labs fulfilment, refund and dispute outcome reports`
+- `durable Sharp Labs outcome delivery`: A report lost to a crash, a forced stop or a failed request is not resent.
+- `Sharp Labs scoring of ACP checkouts`: The merchant backend calls Sharp Labs itself.
+
+<!-- support-record:end -->

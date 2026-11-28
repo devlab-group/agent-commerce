@@ -182,7 +182,15 @@
         "quotes for MPP, Solana or NEAR",
         "signed receipts and the x402 offer-receipt extension",
         "remote quote signers and KMS",
-        "per-resource quote toggles"
+        "per-resource quote toggles",
+        "blocking or holding a payment on its Sharp Labs score",
+        "Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments",
+        "other scoring vendors and per-resource scoring",
+        "Sharp Labs score retries",
+        "Sharp Labs outcome reports for reconcile or a manual resolve",
+        "Sharp Labs fulfilment, refund and dispute outcome reports",
+        "durable Sharp Labs outcome delivery",
+        "Sharp Labs scoring of ACP checkouts"
       ]
     },
     {

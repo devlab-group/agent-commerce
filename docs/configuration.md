@@ -32,6 +32,7 @@ npm run agent-commerce -- validate
 | `resources`        | yes                         | the capabilities you expose   |
 | `payments`         | when a paid resource exists | rail configuration            |
 | `authorization`    | no                          | AP2 mandate verification      |
+| `integrations`     | no                          | optional advisory services    |
 
 ## Resources
 
@@ -801,6 +802,56 @@ On `eip155:8453`, `payments.mpp` uses the same
 `assetName: USD Coin` and `assetVersion: '2'`, a recipient that is not an Anvil
 development address, and either a facilitator credential or
 `allowUnauthenticatedFacilitator: true`.
+
+## Integrations
+
+Use `integrations` for optional advisory services. Configure services that
+payments depend on separately. Facilitators belong under their payment rail,
+and AP2 belongs under `authorization`.
+
+### `integrations.sharpLabs`
+
+Sharp Labs scoring is experimental and disabled by default. The gateway
+requests an advisory score before settling an eligible x402 EIP-3009 payment,
+then reports the outcome if the score succeeds. See the request and event
+details in [Sharp Labs](integrations/sharp-labs.md).
+
+```yaml
+integrations:
+  sharpLabs:
+    enabled: true
+    apiKey: ${SHARP_API_KEY}
+    timeoutMs: 500 # optional; the default
+    # url: https://api.trust.sharp-labs.com # optional; the default
+```
+
+With `enabled: true`, config loading rejects settings that fail these checks
+with `CONFIG_INVALID`.
+
+- Enable `payments.x402` with at least one EVM EIP-3009 offer on the rail or
+  on a resource.
+- Supply a nonblank `apiKey`.
+- Use an integer `timeoutMs` of at least 1 and less than
+  `payments.x402.maxTimeoutSeconds` × 1000.
+- Use an HTTPS `url` without a query string or fragment. Off mainnet, HTTP
+  is allowed for hostnames that look local or private.
+
+Errors name the setting, omit the key and show only the URL's origin. Library
+users pass `apiKey`, `timeoutMs` and `url` in the `sharpLabs` option to
+`createX402PaymentProvider`. The constructor applies the same checks.
+`validate` prints `integrations: sharpLabs=on` or `off`. `doctor` uses the
+running gateway's discovery document to check whether scoring is enabled.
+
+Budget `timeoutMs` for scoring, authorization checks and the round trip. Sharp
+reports a 250 ms default scoring timeout plus 75 ms to check the authorization.
+In Sharp's measurements from Madrid, the round trip added about 100 ms on an
+open connection and 270 ms on a new TLS connection. If you raise your
+organization's scoring timeout, leave room for those other costs.
+
+The gateway sets a 55-second idle timeout on its connection pool, below
+Sharp's reported 60-second limit. Calls spaced farther apart can need a
+new connection. If the score request reaches its deadline, the gateway
+records `timeout` and continues processing the payment.
 
 ## Network and facilitator
 

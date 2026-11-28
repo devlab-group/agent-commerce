@@ -94,6 +94,11 @@ directly; it sends one canonical request through the pipeline. Its bearer token
 is used only for constant-time request authentication and is not written to the
 receipt database, logs or responses.
 
+## Scoring with Sharp Labs
+
+The merchant backend owns scoring and the payment decision for ACP checkout;
+[Sharp Labs](../integrations/sharp-labs.md#acp-checkouts) shows the call.
+
 ## Idempotency
 
 The configured gateway stores claims in the receipt database. To import a

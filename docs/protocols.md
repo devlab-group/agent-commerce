@@ -112,13 +112,13 @@ A2A TCK at MUST level and compares failures and skips with the record.
 - [ACP](protocols/acp.md): headers, checkout operations, the payment boundary,
   idempotency, errors, discovery, and exclusions
 - [x402](protocols/x402.md): the `exact` scheme on EVM, Solana and NEAR,
-  several options, payment flows, the public resource URL, Bazaar metadata,
+  offer configuration, payment flows, the public resource URL, Bazaar metadata
   and mainnet guardrails
 - [MPP](protocols/mpp.md): the pinned drafts, the `charge` profile, payment
   flow, problem documents, and exclusions
 - [AP2](protocols/ap2.md): mandate verification before a paid resource settles
 
-## Adding an integration
+## Adding a protocol or payment rail
 
 See [contributing-adapters.md](contributing-adapters.md). Adapter and provider
 implementations keep protocol-specific logic outside `src/core`; new protocol
