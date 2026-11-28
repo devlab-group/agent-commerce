@@ -80,6 +80,16 @@ describe('support records', () => {
     ]);
   });
 
+  it("refuses a tagged gap that does not start with its feature's title", () => {
+    expect(
+      schemaIssues((a2a) => {
+        a2a.gaps.push({ requirement: '§3.1: something', state: 'open', feature: 'x402-extension' });
+      }),
+    ).toEqual([
+      'gap "§3.1: something" is tagged "x402-extension" but does not cite its spec: start it with "A2A x402 extension"',
+    ]);
+  });
+
   it('refuses conformance evidence on a feature without a spec', () => {
     expect(
       schemaIssues((a2a) => {
@@ -462,6 +472,7 @@ describe('drift between the records, package.json and the docs', () => {
       },
       [
         'src/support/a2a.json: feature "x402-extension" supported, but criterion 1: upstream does not declare the pinned revision stable (spec.stable)',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         ...stillCalledExperimental('A2A x402 extension', 'a2a'),
@@ -476,15 +487,16 @@ describe('drift between the records, package.json and the docs', () => {
           if (extension.spec !== undefined) extension.spec.stable = true;
           delete extension.conformance;
           record(records, 'a2a').gaps.push({
-            requirement: '§9.9: something',
+            requirement: 'A2A x402 extension §9.9: something',
             state: 'open',
             feature: 'x402-extension',
           });
         },
       },
       [
-        'src/support/a2a.json: feature "x402-extension" supported, but criterion 2: the gap "§9.9: something" is open',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 2: the gap "A2A x402 extension §9.9: something" is open',
         'src/support/a2a.json: feature "x402-extension" supported, but criterion 3: no conformance evidence',
+        'src/support/a2a.json: feature "x402-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         stale('docs/protocols/a2a.md', 'pins', 'src/support/a2a.json and package.json'),
@@ -496,13 +508,31 @@ describe('drift between the records, package.json and the docs', () => {
       {
         records: (records) => {
           record(records, 'a2a').gaps.push({
-            requirement: '§9.9: something',
+            requirement: 'A2A x402 extension §9.9: something',
             state: 'open',
             feature: 'x402-extension',
           });
         },
       },
       [],
+    ],
+    [
+      'a supported feature whose own docs do not exist',
+      {
+        records: (records) => {
+          const extension = feature(records, 'a2a', 'x402-extension');
+          extension.status = 'supported';
+          if (extension.spec !== undefined) extension.spec.stable = true;
+          extension.docs = ['docs/protocols/a2a-x402.md'];
+        },
+      },
+      [
+        'src/support/a2a.json: cites docs/protocols/a2a-x402.md, which does not exist',
+        stale('README.md', 'matrix', ALL),
+        stale('docs/protocols.md', 'matrix', ALL),
+        stale('docs/protocols/a2a.md', 'pins', 'src/support/a2a.json and package.json'),
+        ...stillCalledExperimental('A2A x402 extension', 'a2a'),
+      ],
     ],
     [
       'a supported feature with its own spec in a profile supported before the criteria',
@@ -514,6 +544,7 @@ describe('drift between the records, package.json and the docs', () => {
       [
         'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 1: upstream does not declare the pinned revision stable (spec.stable)',
         'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 3: no conformance evidence',
+        'src/support/x402.json: feature "erc-8409-quotes" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         ...stillCalledExperimental('ERC-8409', 'x402'),
@@ -536,6 +567,7 @@ describe('drift between the records, package.json and the docs', () => {
       },
       [
         'src/support/mpp.json: feature "mpp-extension" supported inside an experimental record',
+        'src/support/mpp.json: feature "mpp-extension" supported, but criterion 4: no operational docs',
         stale('README.md', 'matrix', ALL),
         stale('docs/protocols.md', 'matrix', ALL),
         stale('docs/protocols/mpp.md', 'pins', 'src/support/mpp.json and package.json'),

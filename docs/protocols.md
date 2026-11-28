@@ -89,11 +89,14 @@ For other supported profiles, `npm test` fails if `spec.stable` is not `true`,
 a gap is open, `conformance` is missing or `docs` is empty.
 
 A feature with its own pinned revision, such as the A2A x402 extension or
-ERC-8409 quotes, can be supported only if its parent profile is supported
-and it meets the same promotion criteria. Checks use its `spec`,
-`conformance` and tagged gaps, plus the parent record's docs.
-Feature checks apply even inside HTTP, MCP and x402 records. A tagged gap
-affects only the named feature.
+ERC-8409 quotes, needs a supported parent profile and must meet the same
+promotion criteria. Checks use the feature's own `spec`, `conformance`
+and `docs`, along with gaps tagged with its name. These checks also apply
+to features in HTTP, MCP and x402.
+
+A tagged gap counts only toward the named feature. Start its `requirement`
+with the feature's title followed by a space, then cite the relevant section
+of its specification.
 
 A2A is the first profile promoted under these criteria (2.9.0). CI runs the
 A2A TCK at MUST level and compares failures and skips with the record.

@@ -106,6 +106,8 @@ export const SupportRecordSchema = z
         // Evidence for the feature's own spec. CI reads `upstream` from a record's
         // conformance, so features cannot declare an upstream suite.
         conformance: ConformanceSchema.omit({ upstream: true }).optional(),
+        // Criterion 4 requires these docs for a supported feature with its own spec
+        docs: z.array(text).min(1).optional(),
       }),
     ),
     // `name` is the string the descriptor publishes in `unsupported`
@@ -134,8 +136,8 @@ export const SupportRecordSchema = z
       )
       .optional(),
     conformance: ConformanceSchema.optional(),
-    // Known MUST-level gaps against the pinned revision, or against the spec
-    // of the feature named in `feature`
+    // Known MUST-level gaps against the profile's or feature's specification.
+    // For a feature gap, start the requirement with the feature title and a space.
     gaps: z.array(
       z.strictObject({
         requirement: text,
@@ -187,11 +189,24 @@ export const SupportRecordSchema = z
     }
     const specified = record.features.filter((feature) => feature.spec !== undefined);
     for (const gap of record.gaps) {
-      if (gap.feature !== undefined && !specified.some((feature) => feature.name === gap.feature)) {
+      if (gap.feature === undefined) continue;
+      const owner = specified.find((feature) => feature.name === gap.feature);
+      if (owner === undefined) {
         ctx.addIssue({
           code: 'custom',
           path: ['gaps'],
           message: `gap "${gap.requirement}" names "${gap.feature}", which is not a feature with its own spec`,
+        });
+        continue;
+      }
+      // A tag assigns the gap to the feature's promotion checks, so require
+      // its requirement to start with that feature's title
+      const title = owner.title ?? owner.name;
+      if (!gap.requirement.startsWith(`${title} `)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['gaps'],
+          message: `gap "${gap.requirement}" is tagged "${gap.feature}" but does not cite its spec: start it with "${title}"`,
         });
       }
     }
@@ -240,6 +255,7 @@ export function citedPaths(record: SupportRecord): string[] {
       ...(record.combinations ?? []).map((combination) => combination.evidence),
       ...conformancePaths(record.conformance),
       ...record.features.flatMap((feature) => conformancePaths(feature.conformance)),
+      ...record.features.flatMap((feature) => feature.docs ?? []),
       ...record.deviations.flatMap((deviation) => deviation.tests),
       ...record.docs,
     ]),
@@ -688,8 +704,8 @@ function unmetCriteria(
 }
 
 // Supported records use untagged gaps unless exempt from promotion checks.
-// Supported features with their own specs use only their tagged gaps, even
-// inside exempt records. Their parent record must also be supported.
+// For supported features with their own specs, check their docs and tagged
+// gaps even in exempt records. The parent record must be supported.
 function promotionProblems(record: SupportRecord): string[] {
   const source = `src/support/${record.name}.json`;
   const tagged = (feature: string | undefined) =>
@@ -709,7 +725,7 @@ function promotionProblems(record: SupportRecord): string[] {
       feature.spec,
       tagged(feature.name),
       feature.conformance,
-      record.docs,
+      feature.docs ?? [],
     );
     problems.push(
       ...unmet.map((problem) => `${source}: feature "${feature.name}" supported, but ${problem}`),

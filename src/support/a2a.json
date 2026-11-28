@@ -370,72 +370,72 @@
       "state": "closed"
     },
     {
-      "requirement": "§2: use the extension URI to declare and activate the extension",
+      "requirement": "A2A x402 extension §2: use the extension URI to declare and activate the extension",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§3: declare the extension in the Agent Card's capabilities.extensions, which the card does when a skill selects x402",
+      "requirement": "A2A x402 extension §3: declare the extension in the Agent Card's capabilities.extensions, which the card does when a skill selects x402",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§3.1: clients understand x402 when the extension is required; the card declares it optional, and clients without it pay with _payment",
+      "requirement": "A2A x402 extension §3.1: clients understand x402 when the extension is required; the card declares it optional, and clients without it pay with _payment",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§4.5: the payment message carries taskId; the adapter finds the task by taskId alone, and an unknown id gets TaskNotFoundError",
+      "requirement": "A2A x402 extension §4.5: the payment message carries taskId; the adapter finds the task by taskId alone, and an unknown id gets TaskNotFoundError",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§4.5: the final status message carries every receipt of the task; a task allows one settlement attempt",
+      "requirement": "A2A x402 extension §4.5: the final status message carries every receipt of the task; a task allows one settlement attempt",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§6: append each settlement attempt to x402.payment.receipts, never replace one",
+      "requirement": "A2A x402 extension §6: append each settlement attempt to x402.payment.receipts, never replace one",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§7: clients activate with X-A2A-Extensions; the adapter also accepts A2A-Extensions",
+      "requirement": "A2A x402 extension §7: clients activate with X-A2A-Extensions; the adapter also accepts A2A-Extensions",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§7: echo the extension URI in the response headers of an activating request; the adapter echoes it on every JSON-RPC result, never on a JSON-RPC error",
+      "requirement": "A2A x402 extension §7: echo the extension URI in the response headers of an activating request; the adapter echoes it on every JSON-RPC result, never on a JSON-RPC error",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§8: on failure, payment-failed and a reason in the status message text and metadata",
+      "requirement": "A2A x402 extension §8: on failure, payment-failed and a reason in the status message text and metadata",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§9: private keys stay with trusted entities, never an LLM; the gateway holds no buyer or merchant key and runs no model",
+      "requirement": "A2A x402 extension §9: private keys stay with trusted entities, never an LLM; the gateway holds no buyer or merchant key and runs no model",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§9: verify every signature before settlement",
+      "requirement": "A2A x402 extension §9: verify every signature before settlement",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§9: validate all payment data structures",
+      "requirement": "A2A x402 extension §9: validate all payment data structures",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§9: track used nonces against replay",
+      "requirement": "A2A x402 extension §9: track used nonces against replay",
       "state": "closed",
       "feature": "x402-extension"
     },
     {
-      "requirement": "§9: all A2A traffic over HTTPS/TLS; TLS is the deployment's, and doctor warns on a public http base URL",
+      "requirement": "A2A x402 extension §9: all A2A traffic over HTTPS/TLS; TLS is the deployment's, and doctor warns on a public http base URL",
       "state": "closed",
       "feature": "x402-extension"
     }
