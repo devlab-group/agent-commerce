@@ -1,5 +1,6 @@
 // What the pipeline's stages share: its options, and event and persistence writes that never fail a flow
 import type { AuthorizationProvider, AuthorizationRecord } from '../../domain/authorization';
+import type { PaymentMethodName } from '../../domain/common';
 import type { CommerceEvent, EventSink } from '../../domain/event';
 import type {
   PaymentProvider,
@@ -34,6 +35,36 @@ export interface CreateExecutionPipelineOptions {
    * and retry scopes. Required when `merchantKey` is true or `redelivery` is configured.
    */
   readonly deployment?: string;
+  /** Optional advisory scorers keyed by payment provider name */
+  readonly scorers?: Readonly<Partial<Record<PaymentMethodName, PaymentScorer>>>;
+}
+
+/** Scoring input for a verified payment with a reserved replay key */
+export interface PaymentScoreInput {
+  readonly payment: PaymentSubmission;
+  readonly requirement: PaymentRequirement;
+  readonly verification: PaymentResult;
+  readonly transactionId: string;
+  readonly requestId: string;
+}
+
+/**
+ * The pipeline calls the provider's scorer once after verification and replay
+ * reservation, before either settlement or the backend call begins. It adds
+ * any entry to `payment.verified` as advisory data.
+ */
+export interface PaymentScorer {
+  /** Recorded as `scorer` on every entry */
+  readonly name: string;
+  /**
+   * Return an entry, or `undefined` if the scorer skips the payment. The pipeline
+   * records a thrown error with reason `hook-error`.
+   */
+  score(input: PaymentScoreInput): Promise<Readonly<Record<string, unknown>> | undefined>;
+  /** Receive events from the gateway sink. Return promptly and handle errors internally */
+  observe(event: CommerceEvent): void;
+  /** Wait for outstanding scorer work during gateway shutdown */
+  close(): Promise<void>;
 }
 
 export type HoldAction = 'consume' | 'release' | 'markUncertain';

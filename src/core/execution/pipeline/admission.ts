@@ -9,13 +9,13 @@ import type {
   PaymentRequiredOutcome,
 } from '../../domain/request';
 import type { CommerceResource, Pricing } from '../../domain/resource';
-import { CommerceError, isCommerceError, toCommerceError } from '../../errors';
+import { CommerceError, describeError, isCommerceError, toCommerceError } from '../../errors';
 import { type Flow, inputDigest, newTransaction } from '../journal';
 import { paidOperationKey } from '../merchant-key';
 import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
 import { type AuthorizeAndReserve, resolveAuthorizationProviders } from './authorization';
 import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
-import type { PipelineContext, SettleArgs } from './context';
+import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
 import { assertRetrySupport, type RetryGate } from './retry';
 
 /** A verified payment whose authorization and replay identity are reserved */
@@ -285,6 +285,14 @@ export function createPaymentAdmission(
         throw replayError(mapped, requirement);
       }
 
+      // Score only after verification, authorization checks and replay reservation succeed
+      const score = await scorePayment(options.scorers?.[provider.name], {
+        payment,
+        requirement,
+        verification,
+        transactionId: flow.transactionId,
+        requestId: request.requestId,
+      });
       await safeEmit(
         buildEvent(flow, {
           type: 'payment.verified',
@@ -292,6 +300,7 @@ export function createPaymentAdmission(
           adapter: request.protocol,
           paymentProvider: provider.name,
           status: 'ok',
+          ...(score !== undefined ? { data: { score } } : {}),
         }),
       );
 
@@ -328,6 +337,36 @@ export function createPaymentAdmission(
       throw error;
     }
   };
+
+  // Catch score hook failures here so they cannot strand the reserved attempt
+  async function scorePayment(
+    scorer: PaymentScorer | undefined,
+    input: PaymentScoreInput,
+  ): Promise<Readonly<Record<string, unknown>> | undefined> {
+    if (scorer === undefined) return undefined;
+    const started = options.clock.monotonicMs();
+    let entry: Readonly<Record<string, unknown>> | undefined;
+    try {
+      entry = await scorer.score(input);
+    } catch (error) {
+      options.logger.error(
+        {
+          err: describeError(error),
+          scorer: scorer.name,
+          requestId: input.requestId,
+          transactionId: input.transactionId,
+        },
+        'Payment scorer failed; the payment continues',
+      );
+      entry = { outcome: 'failed', reason: 'hook-error' };
+    }
+    if (entry === undefined) return undefined;
+    return {
+      ...entry,
+      scorer: scorer.name,
+      durationMs: Math.round(options.clock.monotonicMs() - started),
+    };
+  }
 
   // A spent authorization can fail verification before reaching the replay
   // reservation. If its key belongs to an unfinished attempt, return 409

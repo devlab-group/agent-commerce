@@ -9,6 +9,7 @@ import {
   type Clock,
   CommerceError,
   type CommerceResource,
+  type EventSink,
   type ExecutionPipeline,
   type IdGenerator,
   type Logger,
@@ -20,6 +21,7 @@ import {
   systemClock,
 } from '../core';
 import { PAYMENT_KEY_ENDPOINT_PREFIX } from '../core/domain/store-records';
+import { describeError } from '../core/errors';
 import {
   assertRetrySupport,
   createExecutionPipeline,
@@ -27,6 +29,7 @@ import {
   createStoreEventSink,
   HttpBackendExecutor,
 } from '../core/execution';
+import type { PaymentScorer } from '../core/execution/pipeline/context';
 import { hasMethodGroup } from '../core/store-method-groups';
 import { buildAccessControlHook } from './access-control';
 import {
@@ -122,6 +125,34 @@ async function recoverPaymentKeys(store: ReceiptStore, logger: Logger): Promise<
   }
 }
 
+// Read optional scoring hooks from provider instances outside the frozen PaymentProvider interface
+function providerScorers(providers: readonly PaymentProvider[]): [string, PaymentScorer][] {
+  return providers.flatMap((provider) => {
+    const { scorer } = provider as { readonly scorer?: PaymentScorer };
+    return scorer === undefined ? [] : [[provider.name, scorer]];
+  });
+}
+
+// Notify scorers after the store sink attempts to write each event
+function observedBy(sink: EventSink, scorers: readonly PaymentScorer[], logger: Logger): EventSink {
+  if (scorers.length === 0) return sink;
+  return {
+    async emit(event) {
+      await sink.emit(event);
+      for (const scorer of scorers) {
+        try {
+          scorer.observe(event);
+        } catch (error) {
+          logger.error(
+            { err: describeError(error), scorer: scorer.name, eventType: event.type },
+            'Payment scorer failed to observe an event',
+          );
+        }
+      }
+    },
+  };
+}
+
 export async function createGateway(options: GatewayOptions): Promise<GatewayInstance> {
   const clock = options.clock ?? systemClock;
   const ids = options.ids ?? createDefaultIdGenerator();
@@ -142,7 +173,13 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
   }
   await recoverPaymentKeys(options.store, logger);
 
-  const events = createStoreEventSink({ store: options.store, logger });
+  const scored = providerScorers(options.paymentProviders);
+  const scorers = scored.map(([, scorer]) => scorer);
+  const events = observedBy(
+    createStoreEventSink({ store: options.store, logger }),
+    scorers,
+    logger,
+  );
   const pipeline = createExecutionPipeline({
     resources,
     paymentProviders: options.paymentProviders,
@@ -154,6 +191,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
     clock,
     ids,
     deployment: options.config.merchant.publicBaseUrl,
+    scorers: Object.fromEntries(scored),
   });
 
   const server = Fastify({
@@ -241,6 +279,17 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
       } finally {
         clearInterval(sweep);
       }
+      // Wait for scorer work after HTTP requests drain and before stopping adapters
+      await Promise.all(
+        scorers.map((scorer) =>
+          scorer.close().catch((error: unknown) => {
+            logger.error(
+              { err: describeError(error), scorer: scorer.name },
+              'Payment scorer failed to close',
+            );
+          }),
+        ),
+      );
       await stopAdapters(adapterRuntimes, logger);
     },
     server,

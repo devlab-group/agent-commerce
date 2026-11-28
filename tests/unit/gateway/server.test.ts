@@ -22,6 +22,7 @@ import {
   PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
 } from '../../../src/core';
+import type { PaymentScorer } from '../../../src/core/execution/pipeline/context';
 import { MOUNT_BODY_LIMIT_BYTES } from '../../../src/gateway/adapters';
 import { createGateway, type GatewayInstance } from '../../../src/gateway/server';
 import type { X402PaymentProvider } from '../../../src/payments/x402/provider';
@@ -1935,5 +1936,98 @@ describe('the content type of a delivered HTTP response', () => {
     const res = await paidResponse('text/csv', 'a,b', 'text/html');
 
     expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+  });
+});
+
+describe('a scorer carried by a payment provider', () => {
+  function scoringProvider(overrides: Partial<PaymentScorer> = {}) {
+    const observed: string[] = [];
+    const scorer: PaymentScorer = {
+      name: 'test-scorer',
+      score: async () => ({ outcome: 'scored', score: 10 }),
+      observe: (event) => {
+        observed.push(event.type);
+      },
+      close: async () => {},
+      ...overrides,
+    };
+    return { provider: { ...x402Provider(), scorer }, observed };
+  }
+
+  it('scores a paid call and sees every stored event, in order', async () => {
+    const store = createFakeStore();
+    const { provider, observed } = scoringProvider();
+    const gateway = await buildGateway({ store, paymentProviders: [provider] });
+
+    expect((await invokePaid(gateway)).statusCode).toBe(200);
+
+    expect(observed).toEqual(expect.arrayContaining(['payment.verified', 'payment.settled']));
+    expect(observed).toEqual(store.events.map((event) => event.type));
+    expect(store.events.find((event) => event.type === 'payment.verified')?.data).toEqual({
+      score: {
+        outcome: 'scored',
+        score: 10,
+        scorer: 'test-scorer',
+        durationMs: expect.any(Number),
+      },
+    });
+  });
+
+  it('delivers and stores every event when observe throws, and logs the failure', async () => {
+    const store = createFakeStore();
+    const errors: Record<string, unknown>[] = [];
+    const logger: Logger = { ...NOOP_LOGGER, error: (entry) => errors.push(entry) };
+    const { provider } = scoringProvider({
+      observe: () => {
+        throw new Error('observer bug');
+      },
+    });
+    const gateway = await buildGateway({ store, paymentProviders: [provider], logger });
+
+    expect((await invokePaid(gateway)).statusCode).toBe(200);
+
+    expect(store.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(['payment.verified', 'payment.settled']),
+    );
+    expect(errors.length).toBe(store.events.length);
+    expect(errors[0]).toMatchObject({ scorer: 'test-scorer' });
+  });
+
+  it('waits for the scorer to close before close() resolves', async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let closing = false;
+    // Reuse the same promise when test cleanup closes the gateway again
+    const { provider } = scoringProvider({
+      close: () => {
+        closing = true;
+        return finished;
+      },
+    });
+    const gateway = await buildGateway({ paymentProviders: [provider] });
+    let closed = false;
+
+    const done = gateway.close().then(() => {
+      closed = true;
+    });
+    await vi.waitFor(() => expect(closing).toBe(true));
+    expect(closed).toBe(false);
+    finish();
+    await done;
+
+    expect(closed).toBe(true);
+  });
+
+  it('closes and logs when the scorer fails to close', async () => {
+    const errors: Record<string, unknown>[] = [];
+    const logger: Logger = { ...NOOP_LOGGER, error: (entry) => errors.push(entry) };
+    const { provider } = scoringProvider({ close: async () => Promise.reject(new Error('stuck')) });
+    const gateway = await buildGateway({ paymentProviders: [provider], logger });
+
+    await expect(gateway.close()).resolves.toBeUndefined();
+
+    expect(errors).toEqual([expect.objectContaining({ scorer: 'test-scorer' })]);
   });
 });
