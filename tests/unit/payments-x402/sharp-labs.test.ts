@@ -111,7 +111,7 @@ function makeProvider(
         },
       ],
     },
-    // Allow for slow test runs so unrelated cases are less likely to time out
+    // Use a longer timeout unless the test supplies its own
     sharpLabs: { apiKey: KEY, url: sharp.url, timeoutMs: 5_000, ...sharpLabs },
     logger,
     clock: { now: () => new Date(AT), nowIso: () => AT, monotonicMs: () => 0 },
@@ -162,8 +162,8 @@ async function paymentFor(
     buyerPrivateKey: BUYER_KEY,
     accepts: signedFor.challenge.accepts[0] as Record<string, unknown>,
   });
-  // Substitute the Solana resource ID so scoring looks up its offer without
-  // asking the facilitator for a fee payer
+  // Swap the resource ID after signing: the scorer then looks up the Solana
+  // offer without asking the facilitator for a fee payer
   const requirement =
     options.resourceId === undefined
       ? signedFor
@@ -229,7 +229,7 @@ describe('the score request', () => {
   it('reuses one connection for consecutive calls', async () => {
     const provider = makeProvider();
     const scorer = scorerOf(provider);
-    // Return a failure so the socket is free for the next score request
+    // Use a quick response to test socket reuse across completed requests
     sharp.respond('/v2/score', json(503, { error: 'fail_closed' }));
 
     await scorer.score(await paymentFor(provider, { transactionId: 'txn-1' }));
@@ -237,6 +237,14 @@ describe('the score request', () => {
 
     expect(sharp.received('/v2/score')).toHaveLength(2);
     expect(sharp.connections()).toBe(1);
+  });
+
+  it('keeps a path prefix starting with // on the configured host', async () => {
+    const provider = makeProvider({ url: `${sharp.url}//elsewhere.invalid/` });
+
+    await scorerOf(provider).score(await paymentFor(provider));
+
+    expect(sharp.requests.map((request) => request.path)).toEqual(['//elsewhere.invalid/v2/score']);
   });
 
   it.each([

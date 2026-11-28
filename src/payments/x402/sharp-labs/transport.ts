@@ -13,9 +13,9 @@ export type Answer =
   | { readonly kind: 'too-large' | 'timeout' | 'network' };
 
 /**
- * Wrap a valid JSON integer literal so `JSON.stringify` emits its digits
- * exactly. For a token with 18 decimals, about 0.009 tokens in base units
- * reaches JavaScript's safe integer limit.
+ * Wrap a valid JSON integer literal for `JSON.stringify` to preserve its
+ * digits exactly. For a token with 18 decimals, about 0.009 tokens in base
+ * units reaches JavaScript's safe integer limit.
  */
 export function jsonInteger(digits: string): unknown {
   // Supply the `JSON.rawJSON` signature for the project's ES2023 typings
@@ -49,7 +49,8 @@ export function createTransport(baseUrl: string, apiKey: string): Transport {
         resolve(answer);
       };
       const req = send(
-        new URL(`${prefix}${path}`, base.origin),
+        // Attach the path to the origin, keeping a leading `//` in the path
+        new URL(`${base.origin}${prefix}${path}`),
         {
           method: 'POST',
           agent,
