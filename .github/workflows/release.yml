@@ -89,9 +89,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      # deploy/image installs the package from npm, which can take a moment to
-      # serve a new version. tests/unit/deploy keeps the Dockerfile's version
-      # equal to package.json
+      # deploy/image installs the package from npm. The registry can serve a new
+      # version's metadata before its tarball, and `npm ci` needs the tarball.
+      # tests/unit/deploy keeps the Dockerfile's version equal to package.json.
       - name: Wait for the package on npm
         run: |
           version="$(node -p "require('./package.json').version")"
@@ -99,11 +99,12 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match package.json $version" >&2
             exit 1
           fi
-          for _ in $(seq 30); do
-            npm view "@devlab.group/agent-commerce@$version" version > /dev/null 2>&1 && exit 0
+          for _ in $(seq 60); do
+            tarball="$(npm view "@devlab.group/agent-commerce@$version" dist.tarball 2> /dev/null)" \
+              && [ -n "$tarball" ] && curl -fsSL -o /dev/null "$tarball" && exit 0
             sleep 10
           done
-          echo "@devlab.group/agent-commerce@$version is not on npm after 5 minutes" >&2
+          echo "@devlab.group/agent-commerce@$version has no tarball on npm after 10 minutes" >&2
           exit 1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
