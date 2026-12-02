@@ -1,0 +1,1575 @@
+{
+  "delivered": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "payment-required",
+                      "code": "PAYMENT_REQUIRED",
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+                      "payment": {
+                        "provider": "x402",
+                        "version": "2",
+                        "amount": "0.01",
+                        "currency": "USDC",
+                        "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                        "network": "eip155:31337",
+                        "asset": "0x1111111111111111111111111111111111111111",
+                        "accepts": [
+                          {
+                            "scheme": "exact",
+                            "network": "eip155:31337"
+                          },
+                          {
+                            "scheme": "exact",
+                            "network": "eip155:8453"
+                          }
+                        ]
+                      },
+                      "authorization": {
+                        "required": [
+                          {
+                            "method": "ap2",
+                            "version": "0.2.0",
+                            "profile": "agent-commerce/ap2/checkout/v1"
+                          }
+                        ]
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "<timestamp>"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "ok"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a_<uuid>",
+                    "resourceId": "market_report",
+                    "receiptId": "receipt_<uuid>",
+                    "deliveredAt": "<timestamp>",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xtx",
+                      "network": "eip155:31337"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "mandate without a payment proof": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "payment-required",
+                      "code": "PAYMENT_REQUIRED",
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+                      "payment": {
+                        "provider": "x402",
+                        "version": "2",
+                        "amount": "0.01",
+                        "currency": "USDC",
+                        "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+                        "network": "eip155:31337",
+                        "asset": "0x1111111111111111111111111111111111111111",
+                        "accepts": [
+                          {
+                            "scheme": "exact",
+                            "network": "eip155:31337"
+                          },
+                          {
+                            "scheme": "exact",
+                            "network": "eip155:8453"
+                          }
+                        ]
+                      },
+                      "authorization": {
+                        "required": [
+                          {
+                            "method": "ap2",
+                            "version": "0.2.0",
+                            "profile": "agent-commerce/ap2/checkout/v1"
+                          }
+                        ]
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "altered signature": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate signature did not verify."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate signature did not verify.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "invalid_signature"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expired": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate is expired or not yet valid."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate is expired or not yet valid.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "expired"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "untrusted issuer": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate was issued by a party this merchant does not trust."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate was issued by a party this merchant does not trust.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "untrusted_issuer"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "trusted kid, untrusted key": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate signature did not verify."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate signature did not verify.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "invalid_signature"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "unknown kid": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate names a signing key this merchant does not trust."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate names a signing key this merchant does not trust.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "unknown_key"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "checkout_hash mismatch": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The merchant checkout document bound to the mandate did not verify."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The merchant checkout document bound to the mandate did not verify.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "checkout_binding_failed"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other resource": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other input": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other amount": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other currency": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other payment method": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other network": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other asset": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "silent about the chain": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "other offer, then its own offer": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "The mandate does not authorize this purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_INVALID",
+                      "message": "The mandate does not authorize this purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "purchase_mismatch"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "<timestamp>"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "ok"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a_<uuid>",
+                    "resourceId": "market_report",
+                    "receiptId": "receipt_<uuid>",
+                    "deliveredAt": "<timestamp>",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xtx",
+                      "network": "eip155:31337"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "replay": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "<timestamp>"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "ok"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a_<uuid>",
+                    "resourceId": "market_report",
+                    "receiptId": "receipt_<uuid>",
+                    "deliveredAt": "<timestamp>",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xtx",
+                      "network": "eip155:31337"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "This mandate has already been presented and cannot authorize another purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_REPLAYED",
+                      "message": "This mandate has already been presented and cannot authorize another purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "replayed",
+                        "state": "consumed"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "verifier outage": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "store down"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_PROVIDER_UNAVAILABLE",
+                      "message": "store down",
+                      "retryable": true
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "rejected proof, then a valid one": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "signature does not match payer"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_INVALID",
+                      "message": "signature does not match payer",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "reason": "signature does not match payer"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "<timestamp>"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "ok"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a_<uuid>",
+                    "resourceId": "market_report",
+                    "receiptId": "receipt_<uuid>",
+                    "deliveredAt": "<timestamp>",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xtx",
+                      "network": "eip155:31337"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "settlement refused, then settled": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "insufficient balance"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "insufficient balance",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "reason": "insufficient balance",
+                        "network": "eip155:31337",
+                        "payer": "0xBUYER"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "<timestamp>"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "name": "market_report",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "ok"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a_<uuid>",
+                    "resourceId": "market_report",
+                    "receiptId": "receipt_<uuid>",
+                    "deliveredAt": "<timestamp>",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xtx"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "settlement response lost, then a new proof": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Settlement could not be confirmed"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "Settlement could not be confirmed",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "settlementUncertain": true,
+                        "network": "eip155:31337",
+                        "payer": "0xBUYER"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "This mandate has already been presented and cannot authorize another purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_REPLAYED",
+                      "message": "This mandate has already been presented and cannot authorize another purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "replayed",
+                        "state": "uncertain"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "settlement broadcast, never confirmed": [
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Settlement could not be confirmed"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "Settlement could not be confirmed",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "settlementUncertain": true,
+                        "transactionHash": "0xabc",
+                        "network": "eip155:31337",
+                        "payer": "0xBUYER"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "<timestamp>",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg_<uuid>",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "This mandate has already been presented and cannot authorize another purchase."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact_<uuid>",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "AUTHORIZATION_REPLAYED",
+                      "message": "This mandate has already been presented and cannot authorize another purchase.",
+                      "retryable": false,
+                      "requestId": "a2a_<uuid>",
+                      "resourceId": "market_report",
+                      "details": {
+                        "method": "ap2",
+                        "reason": "replayed",
+                        "state": "uncertain"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

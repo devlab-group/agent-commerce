@@ -1,0 +1,1134 @@
+{
+  "delivered": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"payment-required\",\"code\":\"PAYMENT_REQUIRED\",\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"message\":\"Payment of 0.01 USDC is required for resource \\\"market_report\\\". Retry with a x402 payment proof.\",\"payment\":{\"provider\":\"x402\",\"version\":\"2\",\"amount\":\"0.01\",\"currency\":\"USDC\",\"destination\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"network\":\"eip155:31337\",\"asset\":\"0x1111111111111111111111111111111111111111\",\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:31337\"},{\"scheme\":\"exact\",\"network\":\"eip155:8453\"}]},\"authorization\":{\"required\":[{\"method\":\"ap2\",\"version\":\"0.2.0\",\"profile\":\"agent-commerce/ap2/checkout/v1\"}]}}"
+            },
+            {
+              "type": "text",
+              "text": "Payment required: 0.01 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 for resource \"market_report\". Retry with an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument."
+            }
+          ],
+          "structuredContent": {
+            "status": "payment-required",
+            "code": "PAYMENT_REQUIRED",
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+            "payment": {
+              "provider": "x402",
+              "version": "2",
+              "amount": "0.01",
+              "currency": "USDC",
+              "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "network": "eip155:31337",
+              "asset": "0x1111111111111111111111111111111111111111",
+              "accepts": [
+                {
+                  "scheme": "exact",
+                  "network": "eip155:31337"
+                },
+                {
+                  "scheme": "exact",
+                  "network": "eip155:8453"
+                }
+              ]
+            },
+            "authorization": {
+              "required": [
+                {
+                  "method": "ap2",
+                  "version": "0.2.0",
+                  "profile": "agent-commerce/ap2/checkout/v1"
+                }
+              ]
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "agent-commerce/delivery": {
+              "requestId": "mcp_<uuid>",
+              "resourceId": "market_report",
+              "receiptId": "receipt_<uuid>",
+              "deliveredAt": "<timestamp>",
+              "payment": {
+                "status": "settled",
+                "amount": "0.01",
+                "currency": "USDC",
+                "externalReference": "0xtx",
+                "network": "eip155:31337"
+              }
+            },
+            "x402/payment-response": {
+              "success": true,
+              "transaction": "0xtx",
+              "network": "eip155:31337",
+              "payer": "0xBUYER",
+              "status": "settled",
+              "provider": "x402",
+              "currency": "USDC",
+              "externalReference": "0xtx"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"report\":\"ok\"}"
+            }
+          ],
+          "structuredContent": {
+            "report": "ok"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "mandate without a payment proof": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"payment-required\",\"code\":\"PAYMENT_REQUIRED\",\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"message\":\"Payment of 0.01 USDC is required for resource \\\"market_report\\\". Retry with a x402 payment proof.\",\"payment\":{\"provider\":\"x402\",\"version\":\"2\",\"amount\":\"0.01\",\"currency\":\"USDC\",\"destination\":\"0x70997970C51812dc3A010C7d01b50e0d17dc79C8\",\"network\":\"eip155:31337\",\"asset\":\"0x1111111111111111111111111111111111111111\",\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:31337\"},{\"scheme\":\"exact\",\"network\":\"eip155:8453\"}]},\"authorization\":{\"required\":[{\"method\":\"ap2\",\"version\":\"0.2.0\",\"profile\":\"agent-commerce/ap2/checkout/v1\"}]}}"
+            },
+            {
+              "type": "text",
+              "text": "Payment required: 0.01 USDC to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 for resource \"market_report\". Retry with an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument."
+            }
+          ],
+          "structuredContent": {
+            "status": "payment-required",
+            "code": "PAYMENT_REQUIRED",
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+            "payment": {
+              "provider": "x402",
+              "version": "2",
+              "amount": "0.01",
+              "currency": "USDC",
+              "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "network": "eip155:31337",
+              "asset": "0x1111111111111111111111111111111111111111",
+              "accepts": [
+                {
+                  "scheme": "exact",
+                  "network": "eip155:31337"
+                },
+                {
+                  "scheme": "exact",
+                  "network": "eip155:8453"
+                }
+              ]
+            },
+            "authorization": {
+              "required": [
+                {
+                  "method": "ap2",
+                  "version": "0.2.0",
+                  "profile": "agent-commerce/ap2/checkout/v1"
+                }
+              ]
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "altered signature": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate signature did not verify.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"invalid_signature\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate signature did not verify."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate signature did not verify.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "invalid_signature"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "expired": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate is expired or not yet valid.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"expired\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate is expired or not yet valid."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate is expired or not yet valid.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "expired"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "untrusted issuer": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate was issued by a party this merchant does not trust.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"untrusted_issuer\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate was issued by a party this merchant does not trust."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate was issued by a party this merchant does not trust.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "untrusted_issuer"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "trusted kid, untrusted key": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate signature did not verify.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"invalid_signature\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate signature did not verify."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate signature did not verify.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "invalid_signature"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "unknown kid": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate names a signing key this merchant does not trust.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"unknown_key\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate names a signing key this merchant does not trust."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate names a signing key this merchant does not trust.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "unknown_key"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "checkout_hash mismatch": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The merchant checkout document bound to the mandate did not verify.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"checkout_binding_failed\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The merchant checkout document bound to the mandate did not verify."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The merchant checkout document bound to the mandate did not verify.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "checkout_binding_failed"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other resource": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other input": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other amount": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other currency": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other payment method": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other network": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other asset": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "silent about the chain": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "other offer, then its own offer": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_INVALID\",\"message\":\"The mandate does not authorize this purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"purchase_mismatch\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_INVALID: The mandate does not authorize this purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_INVALID",
+            "message": "The mandate does not authorize this purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "purchase_mismatch"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "agent-commerce/delivery": {
+              "requestId": "mcp_<uuid>",
+              "resourceId": "market_report",
+              "receiptId": "receipt_<uuid>",
+              "deliveredAt": "<timestamp>",
+              "payment": {
+                "status": "settled",
+                "amount": "0.01",
+                "currency": "USDC",
+                "externalReference": "0xtx",
+                "network": "eip155:31337"
+              }
+            },
+            "x402/payment-response": {
+              "success": true,
+              "transaction": "0xtx",
+              "network": "eip155:31337",
+              "payer": "0xBUYER",
+              "status": "settled",
+              "provider": "x402",
+              "currency": "USDC",
+              "externalReference": "0xtx"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"report\":\"ok\"}"
+            }
+          ],
+          "structuredContent": {
+            "report": "ok"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "replay": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "agent-commerce/delivery": {
+              "requestId": "mcp_<uuid>",
+              "resourceId": "market_report",
+              "receiptId": "receipt_<uuid>",
+              "deliveredAt": "<timestamp>",
+              "payment": {
+                "status": "settled",
+                "amount": "0.01",
+                "currency": "USDC",
+                "externalReference": "0xtx",
+                "network": "eip155:31337"
+              }
+            },
+            "x402/payment-response": {
+              "success": true,
+              "transaction": "0xtx",
+              "network": "eip155:31337",
+              "payer": "0xBUYER",
+              "status": "settled",
+              "provider": "x402",
+              "currency": "USDC",
+              "externalReference": "0xtx"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"report\":\"ok\"}"
+            }
+          ],
+          "structuredContent": {
+            "report": "ok"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_REPLAYED\",\"message\":\"This mandate has already been presented and cannot authorize another purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"replayed\",\"state\":\"consumed\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_REPLAYED: This mandate has already been presented and cannot authorize another purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_REPLAYED",
+            "message": "This mandate has already been presented and cannot authorize another purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "replayed",
+              "state": "consumed"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "verifier outage": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_PROVIDER_UNAVAILABLE\",\"message\":\"store down\",\"retryable\":true}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_PROVIDER_UNAVAILABLE: store down"
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_PROVIDER_UNAVAILABLE",
+            "message": "store down",
+            "retryable": true
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "rejected proof, then a valid one": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"signature does not match payer\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"reason\":\"signature does not match payer\"}}"
+            },
+            {
+              "type": "text",
+              "text": "PAYMENT_INVALID: signature does not match payer"
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "PAYMENT_INVALID",
+            "message": "signature does not match payer",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "reason": "signature does not match payer"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "agent-commerce/delivery": {
+              "requestId": "mcp_<uuid>",
+              "resourceId": "market_report",
+              "receiptId": "receipt_<uuid>",
+              "deliveredAt": "<timestamp>",
+              "payment": {
+                "status": "settled",
+                "amount": "0.01",
+                "currency": "USDC",
+                "externalReference": "0xtx",
+                "network": "eip155:31337"
+              }
+            },
+            "x402/payment-response": {
+              "success": true,
+              "transaction": "0xtx",
+              "network": "eip155:31337",
+              "payer": "0xBUYER",
+              "status": "settled",
+              "provider": "x402",
+              "currency": "USDC",
+              "externalReference": "0xtx"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"report\":\"ok\"}"
+            }
+          ],
+          "structuredContent": {
+            "report": "ok"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "settlement refused, then settled": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "x402/payment-response": {
+              "success": false,
+              "errorReason": "insufficient balance",
+              "transaction": "",
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"insufficient balance\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"reason\":\"insufficient balance\",\"network\":\"eip155:31337\",\"payer\":\"0xBUYER\"}}"
+            },
+            {
+              "type": "text",
+              "text": "PAYMENT_SETTLEMENT_FAILED: insufficient balance"
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "PAYMENT_SETTLEMENT_FAILED",
+            "message": "insufficient balance",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "reason": "insufficient balance",
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "agent-commerce/delivery": {
+              "requestId": "mcp_<uuid>",
+              "resourceId": "market_report",
+              "receiptId": "receipt_<uuid>",
+              "deliveredAt": "<timestamp>",
+              "payment": {
+                "status": "settled",
+                "amount": "0.01",
+                "currency": "USDC",
+                "externalReference": "0xtx"
+              }
+            },
+            "x402/payment-response": {
+              "success": true,
+              "transaction": "0xtx",
+              "network": "",
+              "status": "settled",
+              "provider": "x402",
+              "currency": "USDC",
+              "externalReference": "0xtx"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"report\":\"ok\"}"
+            }
+          ],
+          "structuredContent": {
+            "report": "ok"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "settlement response lost, then a new proof": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "x402/payment-response": {
+              "success": false,
+              "errorReason": "unexpected_settle_error",
+              "transaction": "",
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"Settlement could not be confirmed\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"settlementUncertain\":true,\"network\":\"eip155:31337\",\"payer\":\"0xBUYER\"}}"
+            },
+            {
+              "type": "text",
+              "text": "PAYMENT_SETTLEMENT_FAILED: Settlement could not be confirmed"
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "PAYMENT_SETTLEMENT_FAILED",
+            "message": "Settlement could not be confirmed",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "settlementUncertain": true,
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_REPLAYED\",\"message\":\"This mandate has already been presented and cannot authorize another purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"replayed\",\"state\":\"uncertain\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_REPLAYED: This mandate has already been presented and cannot authorize another purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_REPLAYED",
+            "message": "This mandate has already been presented and cannot authorize another purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "replayed",
+              "state": "uncertain"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ],
+  "settlement broadcast, never confirmed": [
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "_meta": {
+            "x402/payment-response": {
+              "success": false,
+              "errorReason": "settlement_pending",
+              "transaction": "0xabc",
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"Settlement could not be confirmed\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"settlementUncertain\":true,\"transactionHash\":\"0xabc\",\"network\":\"eip155:31337\",\"payer\":\"0xBUYER\"}}"
+            },
+            {
+              "type": "text",
+              "text": "PAYMENT_SETTLEMENT_FAILED: Settlement could not be confirmed"
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "PAYMENT_SETTLEMENT_FAILED",
+            "message": "Settlement could not be confirmed",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "settlementUncertain": true,
+              "transactionHash": "0xabc",
+              "network": "eip155:31337",
+              "payer": "0xBUYER"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"status\":\"error\",\"code\":\"AUTHORIZATION_REPLAYED\",\"message\":\"This mandate has already been presented and cannot authorize another purchase.\",\"retryable\":false,\"requestId\":\"mcp_<uuid>\",\"resourceId\":\"market_report\",\"details\":{\"method\":\"ap2\",\"reason\":\"replayed\",\"state\":\"uncertain\"}}"
+            },
+            {
+              "type": "text",
+              "text": "AUTHORIZATION_REPLAYED: This mandate has already been presented and cannot authorize another purchase."
+            }
+          ],
+          "structuredContent": {
+            "status": "error",
+            "code": "AUTHORIZATION_REPLAYED",
+            "message": "This mandate has already been presented and cannot authorize another purchase.",
+            "retryable": false,
+            "requestId": "mcp_<uuid>",
+            "resourceId": "market_report",
+            "details": {
+              "method": "ap2",
+              "reason": "replayed",
+              "state": "uncertain"
+            }
+          },
+          "isError": true
+        },
+        "jsonrpc": "2.0",
+        "id": 1
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# AP2 v0.2.0 reference SDK vectors
+# AP2 v0.2.0 fixtures
 
 `vectors.json` holds Checkout Mandates minted by the AP2 reference Python SDK
 at tag `v0.2.0`, commit `b4587ac1d055888a73b4b21750973cffba961793`, with
@@ -27,3 +27,17 @@ PYTHONPATH=code/sdk/python python mint.py > vectors.json
 
 Each run creates new keys and signatures. Replace the entire file with the
 new output.
+
+## Receipt schemas
+
+`schemas/checkout_receipt.json` and `schemas/types/receipt_status.json` come
+from `code/sdk/schemas/ap2/` at the SDK commit above. Biome excludes
+`schemas/` to preserve the upstream bytes.
+
+When compiling the receipt schema with Ajv, register the status schema under
+`https://ap2-protocol.org/schemas/types/receipt_status.json`. The relative
+`$ref` resolves to that URL, while the status schema declares its `$id` as
+`https://ap2-protocol.org/schemas/receipt-status.json`.
+
+The `error` description reserves that field for `Error` receipts. The
+validation rules still accept `error` on a `Success` receipt.

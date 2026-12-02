@@ -1,14 +1,18 @@
 /**
- * Every AP2 refusal the gateway has to make, driven end to end.
+ * Exercise AP2 mandate checks and payment outcomes through the gateway.
  *
- * Only the payment rail is doubled, and it counts calls: what every case has
- * to prove is that settlement was never reached. The config, the provider and
- * the signing are the shipped ones. Settlement behind a mandate is
- * `tests/e2e/authorization`.
+ * The tests use the gateway's config loader and AP2 provider with a stub
+ * backend and a payment provider that counts calls. Refused mandates must
+ * stop before settlement. See `tests/e2e/authorization` for on-chain tests.
  *
  * These tests mint AP2 v0.2.0 Trusted Agent Provider mandates with local
  * fixtures.ts helpers. sdk-vectors.test.ts also checks mandates minted with
  * the reference SDK.
+ *
+ * The 2.10.0 snapshots capture the client responses for the same scenarios
+ * over HTTP, MCP and A2A. Keep these responses stable with new options such
+ * as Checkout Receipts disabled. If a response changes intentionally, update
+ * the snapshot in the same commit and explain why.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createAp2AuthorizationProvider } from '../../src/authorization/ap2';
@@ -24,8 +28,16 @@ import type {
   PaymentResult,
   ReceiptStore,
 } from '../../src/core';
-import { AUTHORIZATION_HEADER, CommerceError, PAYMENT_HEADER } from '../../src/core';
+import {
+  AUTHORIZATION_HEADER,
+  AUTHORIZATION_INPUT_FIELD,
+  CommerceError,
+  PAYMENT_HEADER,
+  PAYMENT_INPUT_FIELD,
+} from '../../src/core';
 import { createGateway, type GatewayInstance } from '../../src/gateway';
+import { createA2aAdapter } from '../../src/protocols/a2a';
+import { createMcpAdapter } from '../../src/protocols/mcp';
 import { createSqliteReceiptStore } from '../../src/storage/receipts';
 import {
   checkoutPayload,
@@ -274,6 +286,16 @@ async function mandate(spec: MandateSpec = {}): Promise<string> {
   );
 }
 
+// Flip a decoded signature bit. Changing only unused base64url bits can
+// leave the decoded signature unchanged.
+function alterSignature(presentation: string): string {
+  const [token, ...rest] = presentation.split('~');
+  const [header, payload, signature] = (token as string).split('.');
+  const bytes = Buffer.from(signature as string, 'base64url');
+  bytes[0] = (bytes[0] as number) ^ 0x01;
+  return [`${header}.${payload}.${bytes.toString('base64url')}`, ...rest].join('~');
+}
+
 function carrier(presentation: string): string {
   return Buffer.from(JSON.stringify({ method: 'ap2', payload: presentation }), 'utf8').toString(
     'base64url',
@@ -288,24 +310,36 @@ async function startGateway(
   rail: PaymentProvider = countingRail(),
   // Wraps the real provider, for the cases that need one of its calls to fail
   wrap: (real: Ap2Provider) => AuthorizationProvider = (real) => real,
+  // Pass a config that exposes the resource on MCP and A2A to mount both adapters
+  surfaces?: GatewayConfig,
 ): Promise<GatewayInstance> {
   counts = { verify: 0, settle: 0, backend: 0 };
   store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
-  const ap2Config = config.authorization?.ap2;
+  const active = surfaces ?? config;
+  const ap2Config = active.authorization?.ap2;
   if (ap2Config === undefined || !ap2Config.enabled) {
     throw new Error('the fixture config must enable AP2');
   }
   authorization = createAp2AuthorizationProvider({ config: ap2Config, clock: fixedClock() });
   gateway = await createGateway({
-    config,
+    config: active,
     store,
     paymentProviders: [rail],
     authorizationProviders: [wrap(authorization)],
-    protocolAdapters: [],
+    protocolAdapters: surfaces !== undefined ? [createMcpAdapter(), createA2aAdapter()] : [],
     backend,
   });
   return gateway;
+}
+
+async function stopGateway(): Promise<void> {
+  await gateway?.close().catch(() => {});
+  authorization?.close();
+  await store?.close().catch(() => {});
+  gateway = undefined;
+  authorization = undefined;
+  store = undefined;
 }
 
 interface Invocation {
@@ -343,14 +377,7 @@ beforeAll(async () => {
   inputHash = computeInputHash(INPUT);
 });
 
-afterEach(async () => {
-  await gateway?.close().catch(() => {});
-  authorization?.close();
-  await store?.close().catch(() => {});
-  gateway = undefined;
-  authorization = undefined;
-  store = undefined;
-});
+afterEach(stopGateway);
 
 describe('AP2 over x402: the purchase that works', () => {
   it('challenges, verifies, settles once, consumes, delivers once', async () => {
@@ -432,16 +459,7 @@ describe('AP2 over x402: mandates that must not settle', () => {
   });
 
   it('refuses an altered mandate', async () => {
-    const original = await mandate();
-    const [token, ...rest] = original.split('~');
-    const [header, payload, signature] = (token as string).split('.');
-    // A flipped bit in the signature's first byte, not the last base64url
-    // character: that one has four meaningful bits in an 86-character ES256
-    // signature, so A/B/C/D all decode alike and nothing would change
-    const bytes = Buffer.from(signature as string, 'base64url');
-    bytes[0] = (bytes[0] as number) ^ 0x01;
-    const forged = `${header}.${payload}.${bytes.toString('base64url')}`;
-    await refuse([forged, ...rest].join('~'), 'invalid_signature');
+    await refuse(alterSignature(await mandate()), 'invalid_signature');
   });
 
   it('refuses an expired mandate', async () => {
@@ -704,5 +722,304 @@ describe('AP2 over x402: when settlement goes wrong', () => {
     expect(retry.statusCode).toBe(409);
     expect(retry.body['code']).toBe('AUTHORIZATION_REPLAYED');
     expect(counts.backend).toBe(0);
+  });
+});
+
+// --- 2.10.0 goldens -----------------------------------------------------------
+
+const GOLDEN = './goldens/2.10.0';
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const TIMESTAMP = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
+
+type Surface = 'http' | 'mcp' | 'a2a';
+
+function surfacesConfig(): GatewayConfig {
+  const raw = rawConfig();
+  const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+  return parseConfig(
+    {
+      ...raw,
+      protocols: {
+        http: { enabled: true },
+        mcp: { enabled: true, mountPath: '/mcp' },
+        a2a: { enabled: true, mountPath: '/a2a' },
+      },
+      resources: { [RESOURCE_ID]: { ...resources[RESOURCE_ID], expose: ['http', 'mcp', 'a2a'] } },
+    },
+    process.env,
+  );
+}
+
+// Check compact JSON before comparing parsed values, which discard formatting.
+function compact(raw: string): unknown {
+  const parsed: unknown = JSON.parse(raw);
+  expect(JSON.stringify(parsed)).toBe(raw);
+  return parsed;
+}
+
+// Capture one response. Keep HTTP headers except `date`, and send the proof
+// and mandate in reserved input fields for MCP and A2A.
+async function answer(
+  gw: GatewayInstance,
+  surface: Surface,
+  options: { proof?: string; presentation?: string } = {},
+): Promise<unknown> {
+  if (surface === 'http') {
+    const res = await gw.server.inject({
+      method: 'POST',
+      url: `/api/resources/${RESOURCE_ID}/invoke`,
+      headers: {
+        'content-type': 'application/json',
+        ...(options.proof !== undefined ? { [PAYMENT_HEADER]: options.proof } : {}),
+        ...(options.presentation !== undefined
+          ? { [AUTHORIZATION_HEADER]: carrier(options.presentation) }
+          : {}),
+      },
+      payload: INPUT,
+    });
+    const { date: _date, ...headers } = res.headers;
+    return { status: res.statusCode, headers, body: compact(res.body) };
+  }
+  const input = {
+    ...INPUT,
+    ...(options.proof !== undefined ? { [PAYMENT_INPUT_FIELD]: options.proof } : {}),
+    ...(options.presentation !== undefined
+      ? { [AUTHORIZATION_INPUT_FIELD]: { method: 'ap2', payload: options.presentation } }
+      : {}),
+  };
+  if (surface === 'mcp') {
+    const res = await gw.server.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: RESOURCE_ID, arguments: input },
+      },
+    });
+    // Extract the JSON from an SSE reply, skipping the optional space after `data:`
+    const raw = res.body.startsWith('event:')
+      ? (res.body.split('\n').find((line) => line.startsWith('data:')) ?? '').replace(
+          /^data: ?/,
+          '',
+        )
+      : res.body;
+    return { status: res.statusCode, body: compact(raw) };
+  }
+  const res = await gw.server.inject({
+    method: 'POST',
+    url: '/a2a',
+    headers: { 'content-type': 'application/json', 'a2a-version': '1.0' },
+    payload: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'golden',
+      method: 'SendMessage',
+      params: {
+        message: {
+          role: 'ROLE_USER',
+          messageId: 'msg-golden',
+          parts: [{ data: { resource: RESOURCE_ID, input }, mediaType: 'application/json' }],
+        },
+      },
+    }),
+  });
+  return { status: res.statusCode, body: compact(res.body) };
+}
+
+const REJECTED: PaymentResult = {
+  status: 'rejected',
+  provider: 'x402',
+  amount: '0.01',
+  currency: 'USDC',
+  rejectionReason: 'insufficient balance',
+};
+
+// Return `first` once, then return `then` on subsequent calls
+function once(first: PaymentResult, then: PaymentResult): () => Promise<PaymentResult> {
+  let used = false;
+  return async () => {
+    const result = used ? then : first;
+    used = true;
+    return result;
+  };
+}
+
+interface GoldenCase {
+  readonly rail?: () => PaymentProvider;
+  readonly wrap?: (real: Ap2Provider) => AuthorizationProvider;
+  readonly steps: (
+    call: (options?: { proof?: string; presentation?: string }) => Promise<unknown>,
+  ) => Promise<unknown[]>;
+}
+
+function refusal(presentation: () => Promise<string>): GoldenCase {
+  return {
+    steps: async (call) => [await call({ proof: PROOF, presentation: await presentation() })],
+  };
+}
+
+function goldenCases(): Record<string, GoldenCase> {
+  return {
+    delivered: {
+      steps: async (call) => [
+        await call(),
+        await call({ proof: PROOF, presentation: await mandate() }),
+      ],
+    },
+    'mandate without a payment proof': {
+      steps: async (call) => [await call({ presentation: await mandate() })],
+    },
+    'altered signature': refusal(async () => alterSignature(await mandate())),
+    expired: refusal(() =>
+      mandate({
+        mandate: { payloadOverrides: { iat: NOW_SECONDS - 7200, exp: NOW_SECONDS - 3600 } },
+      }),
+    ),
+    'untrusted issuer': refusal(() =>
+      mandate({ mandate: { payloadOverrides: { iss: 'https://evil.example' } } }),
+    ),
+    'trusted kid, untrusted key': refusal(() =>
+      mandate({ stranger: true, mandate: { header: { kid: parties.mandateSigner.kid } } }),
+    ),
+    'unknown kid': refusal(() => mandate({ mandate: { header: { kid: 'rotated-out-2025' } } })),
+    'checkout_hash mismatch': refusal(async () =>
+      mandate({
+        mandate: { mandateOverrides: { checkout_hash: await sha256Base64url('another-document') } },
+      }),
+    ),
+    'other resource': refusal(() => mandate({ profile: { resource_id: 'other_report' } })),
+    'other input': refusal(() =>
+      mandate({ profile: { input_hash: computeInputHash({ city: 'Paris' }) } }),
+    ),
+    'other amount': refusal(() => mandate({ profile: { amount: '500.00' } })),
+    'other currency': refusal(() => mandate({ profile: { currency: 'EURC' } })),
+    'other payment method': refusal(() => mandate({ profile: { payment_method: 'acp' } })),
+    'other network': refusal(() => mandate({ profile: { network: 'eip155:8453' } })),
+    'other asset': refusal(() => mandate({ profile: { asset: SECOND_ASSET } })),
+    'silent about the chain': refusal(() =>
+      mandate({ profile: { network: undefined, asset: undefined } }),
+    ),
+    'other offer, then its own offer': {
+      steps: async (call) => {
+        const second = await mandate({ profile: { network: SECOND_NETWORK, asset: SECOND_ASSET } });
+        return [
+          await call({ proof: PROOF, presentation: second }),
+          await call({ proof: SECOND_PROOF, presentation: second }),
+        ];
+      },
+    },
+    replay: {
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'verifier outage': {
+      wrap: (real) => ({
+        ...real,
+        async verifyAndReserve() {
+          throw new CommerceError('AUTHORIZATION_PROVIDER_UNAVAILABLE', 'store down');
+        },
+      }),
+      steps: async (call) => [await call({ proof: PROOF, presentation: await mandate() })],
+    },
+    'rejected proof, then a valid one': {
+      rail: () =>
+        countingRail({
+          verify: once(
+            { ...REJECTED, rejectionReason: 'signature does not match payer' },
+            {
+              status: 'verified',
+              provider: 'x402',
+              amount: '0.01',
+              currency: 'USDC',
+              replayKey: 'replay-2',
+            },
+          ),
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'settlement refused, then settled': {
+      rail: () =>
+        countingRail({
+          settle: once(REJECTED, {
+            status: 'settled',
+            provider: 'x402',
+            amount: '0.01',
+            currency: 'USDC',
+            externalReference: '0xtx',
+          }),
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'settlement response lost, then a new proof': {
+      rail: () =>
+        countingRail({
+          settle: async () => {
+            throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'socket hang up');
+          },
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: 'x402-proof-2', presentation }),
+        ];
+      },
+    },
+    'settlement broadcast, never confirmed': {
+      rail: () =>
+        countingRail({
+          settle: async () => {
+            throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'confirmation timed out', {
+              details: { transactionHash: '0xabc' },
+            });
+          },
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+  };
+}
+
+describe('2.10.0 goldens: AP2 answers on HTTP, MCP and A2A', () => {
+  it.each(['http', 'mcp', 'a2a'] as const)('%s', async (surface) => {
+    const surfaces = surfacesConfig();
+    const answers: Record<string, unknown[]> = {};
+    for (const [name, golden] of Object.entries(goldenCases())) {
+      // Start each case with an empty replay store
+      const gw = await startGateway(golden.rail?.(), golden.wrap, surfaces);
+      answers[name] = await golden.steps((options) => answer(gw, surface, options));
+      await stopGateway();
+    }
+    const text = `${JSON.stringify(answers, null, 2)}\n`
+      .replaceAll(UUID, '<uuid>')
+      .replaceAll(TIMESTAMP, '<timestamp>');
+    await expect(text).toMatchFileSnapshot(`${GOLDEN}/ap2-${surface}.json`);
   });
 });
