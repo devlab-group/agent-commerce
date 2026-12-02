@@ -386,7 +386,6 @@ describe('refusal receipts', () => {
   describe('after the signature verified: signed and stored', () => {
     it.each([
       ['expired', 'invalid_credential', { payloadOverrides: { exp: NOW_SECONDS - 120 } }],
-      ['wrong_audience', 'invalid_credential', { payloadOverrides: { aud: 'elsewhere' } }],
       ['invalid_claims', 'invalid_credential', { mandateOverrides: { exp: 'soon' } }],
       ['expired', 'invalid_credential', { mandateOverrides: { exp: NOW_SECONDS - 120 } }],
       [
@@ -428,19 +427,51 @@ describe('refusal receipts', () => {
       });
     });
 
-    it.each([
-      ['expired', { exp: NOW_SECONDS - 120 }],
-      ['for another audience', { aud: 'elsewhere' }],
-    ])('for a checkout JWT that is %s', async (_label, overrides) => {
-      const presentation = await mintMandate(parties.mandateSigner, await checkoutJwt(overrides));
+    it('for a checkout JWT that is expired', async () => {
+      const presentation = await mintMandate(
+        parties.mandateSigner,
+        await checkoutJwt({ exp: NOW_SECONDS - 120 }),
+      );
       await expectRefusalReceipt(presentation, {
         reason: 'checkout_binding_failed',
         error: 'invalid_credential',
         stored: true,
       });
     });
+  });
 
-    it('for a checkout JWT signed with another key', async () => {
+  describe('against configured trust, keys or audience: signed, not stored', () => {
+    it('for a mandate addressed to another audience, which buys once that audience is configured', async () => {
+      const presentation = await mandate({ payloadOverrides: { aud: 'elsewhere' } });
+      await expectRefusalReceipt(presentation, {
+        reason: 'wrong_audience',
+        error: 'invalid_credential',
+        stored: false,
+      });
+      const mandateIssuers = parties.mandateIssuers.map((entry) => ({
+        ...entry,
+        audience: 'elsewhere',
+      }));
+      await expect(
+        provider({
+          trust: { mandateIssuers, checkoutIssuers: parties.checkoutIssuers },
+        }).verifyAndReserve(context(presentation)),
+      ).resolves.toMatchObject({ status: 'verified' });
+    });
+
+    it('for a checkout JWT for another audience', async () => {
+      const presentation = await mintMandate(
+        parties.mandateSigner,
+        await checkoutJwt({ aud: 'elsewhere' }),
+      );
+      await expectRefusalReceipt(presentation, {
+        reason: 'checkout_binding_failed',
+        error: 'invalid_credential',
+        stored: false,
+      });
+    });
+
+    it('for a checkout JWT signed with a key other than the configured one', async () => {
       const forged = await signCheckoutJwt(
         parties.stranger,
         checkoutPayload({ agent_commerce: { profile: AP2_CHECKOUT_PROFILE } }),
@@ -449,11 +480,11 @@ describe('refusal receipts', () => {
       await expectRefusalReceipt(await mintMandate(parties.mandateSigner, forged), {
         reason: 'checkout_binding_failed',
         error: 'invalid_credential',
-        stored: true,
+        stored: false,
       });
     });
 
-    it('for a checkout JWT from an untrusted issuer', async () => {
+    it('for a checkout JWT from an untrusted issuer, which buys once that issuer is trusted', async () => {
       const presentation = await mintMandate(
         parties.mandateSigner,
         await checkoutJwt({ iss: 'https://stranger.example' }),
@@ -461,8 +492,17 @@ describe('refusal receipts', () => {
       await expectRefusalReceipt(presentation, {
         reason: 'untrusted_issuer',
         error: 'invalid_credential',
-        stored: true,
+        stored: false,
       });
+      const checkoutIssuers = parties.checkoutIssuers.map((entry) => ({
+        ...entry,
+        issuer: 'https://stranger.example',
+      }));
+      await expect(
+        provider({
+          trust: { mandateIssuers: parties.mandateIssuers, checkoutIssuers },
+        }).verifyAndReserve(context(presentation)),
+      ).resolves.toMatchObject({ status: 'verified' });
     });
   });
 });
@@ -673,7 +713,7 @@ describe('refusals another request could pass get no receipt', () => {
 describe('the stored outcome, read before verification', () => {
   it('repeats a stored refusal with the same receipt, whatever the disclosures', async () => {
     const parts = await mintMandateParts(parties.mandateSigner, await checkoutJwt(), {
-      payloadOverrides: { aud: 'elsewhere' },
+      payloadOverrides: { exp: NOW_SECONDS - 120 },
       disclosable: { note: 'optional' },
     });
     const first = await refusal(
@@ -692,7 +732,7 @@ describe('the stored outcome, read before verification', () => {
   });
 
   it('finds nothing for another JWT with the same content', async () => {
-    const options = { payloadOverrides: { aud: 'elsewhere' } };
+    const options = { payloadOverrides: { exp: NOW_SECONDS - 120 } };
     const first = await refusal(provider().verifyAndReserve(context(await mandate(options))));
     const other = await mandate(options);
     expect(await store.getAuthorizationReceipt(receiptReference(other))).toBeUndefined();

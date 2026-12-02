@@ -10,7 +10,7 @@ import { decodeJwt, decodeProtectedHeader, type JWTVerifyOptions, jwtVerify } fr
 import type { Clock } from '../../core';
 import { AP2_SIGNING_ALGORITHM } from './constants';
 import { type Ap2ErrorContext, ap2Rejected } from './errors';
-import { notValidYet } from './sd-jwt';
+import { notValidYet, signedClaimFailure } from './sd-jwt';
 import { sha256 } from './sha256';
 import type { TrustStore } from './trust';
 
@@ -21,19 +21,19 @@ export interface VerifiedCheckoutJwt {
 }
 
 /**
- * Use `mandateClaims` from a verified mandate so `checkout_hash` is bound
- * to the issuer's signature.
+ * Use claims from a verified mandate, whose issuer signature authenticates
+ * `checkout_hash`.
  *
- * Refusals qualify for storage when receipts are enabled and the failure
- * comes from the signed checkout contents. Omit a receipt if a missing
- * claim could be disclosed later or the checkout JWT may become valid.
+ * Classify failures in signed checkout content as eligible for receipt
+ * storage. Trust, key and audience failures remain dependent on config.
+ * A missing disclosure or a JWT that may become valid later gets no receipt.
  */
 export async function verifyCheckoutJwt(
   mandateClaims: Readonly<Record<string, unknown>>,
   deps: { readonly trust: TrustStore; readonly clock: Clock; readonly clockSkewSeconds: number },
   mandateContext: Ap2ErrorContext,
 ): Promise<VerifiedCheckoutJwt> {
-  const context = { ...mandateContext, signatureVerified: true };
+  const context = { ...mandateContext, fromSignedContent: true };
   const compact = mandateClaims['checkout_jwt'];
   const expectedHash = mandateClaims['checkout_hash'];
   if (typeof compact !== 'string' || compact.length === 0) {
@@ -55,7 +55,11 @@ export async function verifyCheckoutJwt(
     throw ap2Rejected('checkout_binding_failed', { ...context, cause }, 'invalid_credential');
   }
 
-  const { issuer, key } = await deps.trust.resolve(unverifiedPayload.iss, header.kid, context);
+  // A later trust configuration can admit this issuer or key
+  const { issuer, key } = await deps.trust.resolve(unverifiedPayload.iss, header.kid, {
+    ...context,
+    fromSignedContent: false,
+  });
 
   const options: JWTVerifyOptions = {
     algorithms: [AP2_SIGNING_ALGORITHM],
@@ -70,9 +74,10 @@ export async function verifyCheckoutJwt(
     const result = await jwtVerify(compact, key, options);
     claims = result.payload as Record<string, unknown>;
   } catch (cause) {
+    // The configured verification key may be wrong even when the token is intact
     throw ap2Rejected(
       'checkout_binding_failed',
-      { ...context, cause },
+      { ...context, cause, fromSignedContent: signedClaimFailure(cause) },
       notValidYet(cause) ? 'none' : 'invalid_credential',
     );
   }
@@ -107,7 +112,7 @@ function requireMatchingHash(compact: string, expected: string, context: Ap2Erro
   if (actual !== expected) throw ap2Rejected('checkout_binding_failed', context, 'invalid_mandate');
 }
 
-// A missing claim may have been withheld. Classify a present but invalid claim as final.
+// A missing claim may have been withheld. Classify a present but invalid claim as final
 function present(value: unknown): 'invalid_credential' | 'none' {
   return value === undefined ? 'none' : 'invalid_credential';
 }

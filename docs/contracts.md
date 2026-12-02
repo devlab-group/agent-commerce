@@ -670,8 +670,9 @@ persistence must not fail the commerce flow.
     presentation or purchase, or ones that may pass later, keep the original
     details. If no stored receipt was found, a refusal also keeps its
     details when the hold is reserved, consumed or uncertain, or its state
-    cannot be read. The provider attempts to store a refusal receipt only
-    after verifying the mandate signature.
+    cannot be read. Only failures in signed content qualify an eligible
+    refusal receipt for storage. Refusals that depend on configured trust
+    lists, keys or audience can be signed and returned.
   - Before verification, the provider looks up the receipt by a digest of
     the issuer-signed JWT. When it finds a receipt, it repeats the stored
     refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`

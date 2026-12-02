@@ -55,8 +55,11 @@ export interface Ap2ErrorContext {
   readonly requestId?: string;
   readonly resourceId?: string;
   readonly cause?: unknown;
-  /** True once verification has confirmed the mandate issuer's signature */
-  readonly signatureVerified?: boolean;
+  /**
+   * True for failures in signed content. Trust, key and audience failures
+   * remain eligible for verification under a later config.
+   */
+  readonly fromSignedContent?: boolean;
 }
 
 /**
@@ -66,16 +69,16 @@ export interface Ap2ErrorContext {
 export type Ap2ReceiptError = 'invalid_credential' | 'unresolved_constraint' | 'invalid_mandate';
 
 /**
- * A refusal eligible for a signed `Error` receipt. The provider stores it
- * only if the mandate signature has verified. A trust change can let a
- * previously untrusted issuer or key pass verification.
+ * A refusal eligible for a signed `Error` receipt. Only failures in signed
+ * content qualify for storage. A config-dependent refusal can pass after
+ * the operator changes the trust lists, verification keys or audience.
  */
 export interface Ap2Refusal {
   readonly error: Ap2ReceiptError;
   readonly stored: boolean;
 }
 
-// Keep receipt metadata internal so disabling receipts preserves the error details
+// Keep receipt classification internal, out of client error details
 const REFUSALS = new WeakMap<CommerceError, Ap2Refusal>();
 
 export function refusalOf(error: CommerceError): Ap2Refusal | undefined {
@@ -99,7 +102,7 @@ export function ap2Rejected(
     ...(context.cause !== undefined ? { cause: context.cause } : {}),
   });
   if (receipt !== 'none') {
-    REFUSALS.set(error, { error: receipt, stored: context.signatureVerified === true });
+    REFUSALS.set(error, { error: receipt, stored: context.fromSignedContent === true });
   }
   return error;
 }

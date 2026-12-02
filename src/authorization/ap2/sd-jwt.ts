@@ -140,14 +140,13 @@ export async function verifyMandate(
     verifiedPayload = result.payload as Record<string, unknown>;
   } catch (cause) {
     // jose checks claims after verifying the signature
-    const claimFailure = joseClaimFailure(cause);
     throw ap2Rejected(
       classifyJoseFailure(cause),
-      { ...context, cause, signatureVerified: claimFailure },
+      { ...context, cause, fromSignedContent: signedClaimFailure(cause) },
       notValidYet(cause) ? 'none' : 'invalid_credential',
     );
   }
-  const verified = { ...context, signatureVerified: true };
+  const verified = { ...context, fromSignedContent: true };
 
   let claims: Record<string, unknown>;
   try {
@@ -192,7 +191,7 @@ export interface MandatePolicy {
 /**
  * Read the single object in `delegate_payload` after resolving disclosures.
  * The reference SDK discloses this element. If zero or multiple objects
- * are present, omit the receipt so another presentation can disclose one.
+ * are present, omit the receipt: a later presentation can disclose one.
  */
 function delegatedMandate(
   claims: Record<string, unknown>,
@@ -229,9 +228,14 @@ function classifyJoseFailure(
   return 'invalid_signature';
 }
 
-function joseClaimFailure(cause: unknown): boolean {
-  const code = (cause as { code?: unknown })?.code;
-  return code === 'ERR_JWT_EXPIRED' || code === 'ERR_JWT_CLAIM_VALIDATION_FAILED';
+/**
+ * Classify jose errors from verified JWT claims for receipt storage.
+ * Audience and issuer mismatches depend on local configuration.
+ */
+export function signedClaimFailure(cause: unknown): boolean {
+  const { code, claim } = (cause ?? {}) as Record<string, unknown>;
+  if (code === 'ERR_JWT_EXPIRED') return true;
+  return code === 'ERR_JWT_CLAIM_VALIDATION_FAILED' && claim !== 'aud' && claim !== 'iss';
 }
 
 /** True when jose rejects the JWT because `nbf` is still in the future */

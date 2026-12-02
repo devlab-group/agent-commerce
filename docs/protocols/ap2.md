@@ -417,9 +417,10 @@ fixed client message in `error_description`.
 | `invalid_mandate`       | a `checkout_hash` mismatch or an unsupported mandate type such as `mandate.payment.1`                                                                   |
 | `unresolved_constraint` | an open mandate, `constraints`, a `cnf` binding or a chain whose final JWT is a delegation hop                                                          |
 
-The gateway stores eligible refusal receipts only after verifying the
-mandate signature. This lets a later trust change admit a previously
-untrusted issuer or key. SQLite keeps the first
+Only failures in the signed mandate or checkout JWT qualify a refusal
+receipt for storage. A refusal that depends on configured trust lists,
+keys or audience can carry a signed receipt while leaving the mandate
+eligible for verification after a config change. SQLite keeps the first
 receipt for each reference. If a later write finds that receipt, the
 provider returns the stored receipt or refusal outcome.
 

@@ -97,7 +97,7 @@ export async function signReceipt(entry: ReceiptCase, inputs: SigningInputs): Pr
     });
     receipt = issued.receipt;
   } else {
-    const context = { requestId: REQUEST, signatureVerified: true };
+    const context = { requestId: REQUEST, fromSignedContent: true };
     const refused = ap2Rejected(entry.reason as never, context, entry.error as never);
     const attached = (await receipts.attach(refused, presentation, context)) as CommerceError;
     receipt = attached.details?.[AUTHORIZATION_RECEIPT_DETAIL];
