@@ -17,6 +17,9 @@ across restarts:
   which can name the payer address and transaction hash. The adapter does not
   separately attach request input, payment proofs or AP2 mandates; merchant
   content is stored without redaction (see [A2A tasks](protocols/a2a.md#tasks));
+- the first signed AP2 receipt for each mandate reference, when
+  [Checkout Receipts](protocols/ap2.md#checkout-receipts) are enabled
+  (2.11.0 onward);
 - a record of each deprecated store file it imported.
 
 The gateway creates the file at 0600, and any missing directory at 0700, and

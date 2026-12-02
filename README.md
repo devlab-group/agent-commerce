@@ -316,7 +316,7 @@ See [docs/configuration.md](docs/configuration.md).
 | **MPP**                | Experimental | drafts at `tempoxyz/mpp-specs@806fdb8`; `mppx@0.13.1`                                                             | `charge`/`evm`/EIP-3009 with USDC on Base Sepolia and Base, over HTTP, MCP and A2A                                                                             |
 | **A2A**                | Supported    | v1.0.1; negotiation `1.0`; `JSONRPC` binding                                                                      | Agent Card, `SendMessage` with `returnImmediately`, `GetTask`, `ListTasks`, `CancelTask` and the paid flow                                                     |
 | **ACP**                | Experimental | stable snapshot `2026-04-17`; REST binding                                                                        | discovery and the five checkout operations                                                                                                                     |
-| **AP2**                | Experimental | v0.2.0, tag 2026-04-28, commit `b4587ac`; Direct mode; `jose@6.2.12`, `@sd-jwt/core@0.20.1`, `canonicalize@5.0.0` | closed Checkout Mandate verification before settlement                                                                                                         |
+| **AP2**                | Experimental | v0.2.0, tag 2026-04-28, commit `b4587ac`; Direct mode; `jose@6.2.12`, `@sd-jwt/core@0.20.1`, `canonicalize@5.0.0` | closed Checkout Mandate verification before settlement and optional Checkout Receipts                                                                          |
 | **ERC-8409**           | Experimental | draft `SergeevDmitry/ERCs@0ee33230`                                                                               | signed quotes on x402 EVM offers; issuer published in `/.well-known/agent-commerce`                                                                            |
 | **A2A x402 extension** | Experimental | v0.1.0, commit `a5590226`                                                                                         | `TASK_STATE_INPUT_REQUIRED` with x402 v2 requirements, payment by a follow-up message on the task, receipts in the final status; A2A 1.0 wire forms, x402 only |
 
@@ -324,9 +324,10 @@ See [docs/configuration.md](docs/configuration.md).
 
 UCP is planned and has no implementation.
 
-[AP2](docs/protocols/ap2.md) is an authorization method, not a transport. It verifies a
-mandate before a paid resource settles; the gateway does not issue the mandate
-or its Checkout Receipt.
+[AP2](docs/protocols/ap2.md) verifies mandates from trusted issuers before
+settlement. Enable experimental
+[Checkout Receipts](docs/protocols/ap2.md#checkout-receipts) to sign eligible
+outcomes.
 
 The experimental Sharp Labs integration is off by default. When enabled, it
 records advisory scores for eligible x402 EIP-3009 payments. See
@@ -635,9 +636,11 @@ is tested on Anvil, Solana on `solana-test-validator` and NEAR on a local
 sandbox. Public-network validation is pending. EVM and NEAR can report
 `not_final` while a referenced transaction awaits finality.
 
-With `authorization.ap2` enabled, reconciliation also updates AP2 holds on
-resolved payments: `settled` consumes the mandate; `rejected` releases it.
-It updates holds in the receipt database without verifying mandates.
+With `authorization.ap2` enabled, reconciliation also updates AP2 holds in
+the receipt database for resolved payments. A `settled` payment consumes
+the mandate and a `rejected` payment releases it. Reconciliation uses the
+existing hold. With Checkout Receipts enabled, it attempts to store a
+`Success` receipt when it consumes the hold.
 The report's `holds` list (`--json`) covers pending holds whose payments are
 resolved in the database. It also attempts to release `reserved` holds older
 than `--min-age` whose request has no current or archived payment attempt.
@@ -735,10 +738,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 **Now** - MCP, x402 v2, settlement on the local chain, Base Sepolia, Base
 mainnet, Solana devnet and Solana mainnet, receipts, doctor, deterministic
 demo, the A2A v1.0.1 adapter, the experimental ACP `2026-04-17` checkout adapter,
-experimental AP2 v0.2.0 mandate verification, experimental MPP `charge`
-payments, and experimental features for OpenAPI import, lost-response retries,
-Sharp Labs scoring of x402 payments, and discovery metadata for x402 Bazaar
-and MCP Registry listings.
+experimental AP2 v0.2.0 mandate verification and Checkout Receipts,
+experimental MPP `charge` payments, and experimental features for OpenAPI
+import, lost-response retries, Sharp Labs scoring of x402 payments, and
+discovery metadata for x402 Bazaar and MCP Registry listings.
 
 **Next** - a `doctor` GitHub Action · UCP ·
 autonomous-mode AP2 (open mandates, agent key binding, constraint evaluation) ·

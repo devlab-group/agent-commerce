@@ -54,7 +54,16 @@
       "note": "mppx reads refusals from the tool result's `_meta`."
     }
   ],
-  "deviations": [],
+  "deviations": [
+    {
+      "summary": "Both MCP revisions recommend reverse DNS prefixes for `_meta` keys. The gateway uses `agent-commerce/delivery` and `agent-commerce/authorization-receipt` and keeps those wire names if the npm package is renamed. [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic#_meta), [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta)",
+      "spec": "MCP `2025-11-25` and `2026-07-28` `_meta` key names",
+      "tests": [
+        "tests/unit/core/domain/authorization-wire.test.ts",
+        "tests/conformance/mcp/mcp-conformance.test.ts"
+      ]
+    }
+  ],
   "conformance": {
     "suite": "Specification tests through the v1 and v2 SDK clients.",
     "tests": [

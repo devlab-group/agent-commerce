@@ -207,6 +207,10 @@ their text. Other extension payment failures summarize the outcome. Their
 `Payment failed: insufficient_funds.`
 Only extension status messages carry `metadata` and `extensions`.
 
+When a completed or failed task has a signed AP2
+[Checkout Receipt](ap2.md#checkout-receipts), the task carries it under
+`agent-commerce/authorization-receipt` in artifact metadata.
+
 With the x402 extension, an unpaid task is `TASK_STATE_INPUT_REQUIRED`; its
 payment terms are in the status message metadata. If the client declines,
 the task ends with no artifact.
