@@ -24,6 +24,7 @@ export {
   type Ap2AuthorizationProvider,
   type Ap2AuthorizationProviderOptions,
   type Ap2Mode,
+  type Ap2ReceiptsConfig,
   type Ap2RejectionReason,
   type Ap2SigningKey,
   type Ap2TrustedIssuer,

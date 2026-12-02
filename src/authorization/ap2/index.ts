@@ -40,6 +40,7 @@ export {
 } from './replay-store';
 export type {
   Ap2AuthorizationConfig,
+  Ap2ReceiptsConfig,
   Ap2TrustedIssuer,
   Ap2TrustedKey,
   EnabledAp2Config,

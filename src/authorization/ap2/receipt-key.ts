@@ -1,0 +1,120 @@
+// Validate Checkout Receipt settings during config loading using Node's crypto API
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  type JsonWebKey,
+  type KeyObject,
+} from 'node:crypto';
+import { CommerceError } from '../../core';
+import { AP2_JWK_CURVE, AP2_KEY_TYPE } from './constants';
+import type { EnabledAp2Config } from './types';
+
+/** A parsed Checkout Receipt signing key */
+export interface ReceiptSigningKey {
+  readonly privateKey: KeyObject;
+  readonly publicJwk: {
+    readonly kty: typeof AP2_KEY_TYPE;
+    readonly crv: typeof AP2_JWK_CURVE;
+    readonly x: string;
+    readonly y: string;
+  };
+  /** The RFC 7638 thumbprint of `publicJwk` */
+  readonly kid: string;
+}
+
+const invalid = (at: string, message: string): CommerceError =>
+  new CommerceError('CONFIG_INVALID', `${at} ${message}`, { details: { path: at } });
+
+type Parse = (key: string | { key: JsonWebKey; format: 'jwk' }) => KeyObject;
+
+// Parse JSON objects as JWKs and pass PEM text directly to Node
+function parseKey(text: string, parse: Parse): KeyObject {
+  return text.startsWith('{') ? parse({ key: JSON.parse(text), format: 'jwk' }) : parse(text);
+}
+
+function isPublicKey(text: string): boolean {
+  try {
+    parseKey(text, createPublicKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parse a private P-256 key as a JSON JWK or an unencrypted PKCS#8 PEM.
+ * Reject the key if its public half appears in either trust list. Errors
+ * identify the setting at `at` and omit the key.
+ */
+export function parseReceiptSigningKey(
+  value: string,
+  trust: EnabledAp2Config['trust'],
+  at: string,
+): ReceiptSigningKey {
+  const text = value.trim();
+  if (text === '') throw invalid(at, 'is blank');
+  let privateKey: KeyObject;
+  try {
+    privateKey = parseKey(text, createPrivateKey);
+  } catch {
+    throw invalid(
+      at,
+      isPublicKey(text)
+        ? 'holds only a public key; receipts are signed with the private key'
+        : 'is not a private key: give a JWK as JSON or an unencrypted PKCS#8 PEM',
+    );
+  }
+
+  const curve =
+    privateKey.asymmetricKeyType === 'ec'
+      ? privateKey.asymmetricKeyDetails?.namedCurve
+      : privateKey.asymmetricKeyType;
+  if (curve === 'secp256k1') {
+    throw invalid(
+      at,
+      'is a secp256k1 key, the curve of EVM wallets. Receipts need a dedicated P-256 (ES256) key',
+    );
+  }
+  if (curve !== 'prime256v1') {
+    throw invalid(at, `must be a P-256 (ES256) key, not ${curve ?? 'an unknown key type'}`);
+  }
+
+  const { x, y } = createPublicKey(privateKey).export({ format: 'jwk' }) as {
+    x: string;
+    y: string;
+  };
+  for (const [list, issuers] of Object.entries(trust)) {
+    for (const [index, issuer] of issuers.entries()) {
+      const match = issuer.keys.findIndex((key) => key.jwk['x'] === x && key.jwk['y'] === y);
+      if (match !== -1) {
+        throw invalid(
+          at,
+          `is the private half of authorization.ap2.trust.${list}.${index}.keys.${match} (issuer "${issuer.issuer}"). Receipts need a dedicated key`,
+        );
+      }
+    }
+  }
+
+  const publicJwk = { kty: AP2_KEY_TYPE, crv: AP2_JWK_CURVE, x, y } as const;
+  // RFC 7638 hashes compact JSON with the required public JWK members sorted by name
+  const kid = createHash('sha256')
+    .update(JSON.stringify({ crv: publicJwk.crv, kty: publicJwk.kty, x, y }))
+    .digest('base64url');
+  return { privateKey, publicJwk, kid };
+}
+
+/**
+ * Require a nonblank receipt `iss`. RFC 7519's StringOrURI rule requires
+ * a URI when the value contains `:`.
+ */
+export function checkReceiptIssuer(issuer: string, at: string): string {
+  if (issuer.trim() === '') throw invalid(at, 'is blank');
+  if (
+    issuer.includes(':') &&
+    !(/^[A-Za-z][A-Za-z0-9+.-]*:\S*$/.test(issuer) && URL.canParse(issuer))
+  ) {
+    throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
+  }
+  return issuer;
+}

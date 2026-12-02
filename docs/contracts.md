@@ -621,6 +621,22 @@ persistence must not fail the commerce flow.
     collected so far and identifies the scan in `ReconcileReport.failedScans`.
     Saved resolutions remain committed and appear in `entries`.
     `agent-commerce reconcile` then exits 1.
+- 2.11.0 adds experimental Checkout Receipt settings to
+  `EnabledAp2Config.receipts`. The config loader sets this field when AP2
+  and `authorization.ap2.receipts.enabled` are both on. The `./ap2`
+  entry point exports `Ap2ReceiptsConfig`, which holds the `signingKey`
+  and `issuer`.
+  - Use a dedicated private P-256 key as a JSON JWK or an unencrypted
+    PKCS#8 PEM. Config loading rejects keys whose public half appears in
+    either AP2 trust list. Key validation errors identify the setting and
+    omit the key.
+  - `issuer` defaults to `merchant.publicBaseUrl`. Use a URI for values
+    containing `:`.
+  - Config loading rejects enabled receipts while the deprecated
+    `replay.path` is set.
+  - The gateway logger redacts `signingKey` at the top level or one field
+    down. It also redacts `signingKey` under `authorization.ap2.receipts`,
+    `ap2.receipts` and `receipts`, with or without one enclosing field.
 
 ### MPP
 

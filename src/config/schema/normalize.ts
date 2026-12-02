@@ -69,7 +69,7 @@ export function normalize(raw: RawConfig): GatewayConfig {
 
   const mpp = normalizeMpp(raw.payments.mpp);
 
-  const ap2 = normalizeAp2(raw.authorization?.ap2);
+  const ap2 = normalizeAp2(raw.authorization?.ap2, raw.merchant.publicBaseUrl);
   validateLegacyStoresIsolated(ap2, protocols.acp, raw.storage.receipts.path);
 
   const integrations = normalizeIntegrations(raw.integrations, x402);

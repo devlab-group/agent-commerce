@@ -448,6 +448,15 @@ const Ap2Schema = z
       .object({ path: z.string().min(1) })
       .strict()
       .optional(),
+    // Config normalization requires and parses the key when receipts are enabled
+    receipts: z
+      .object({
+        enabled: BooleanOrString,
+        signingKey: z.string().optional(),
+        issuer: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

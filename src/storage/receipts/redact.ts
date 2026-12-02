@@ -10,7 +10,7 @@
 // so an audit field whose name contains "token", "session", "jwt" or similar
 // persists as [REDACTED]
 const SECRET_KEY_PATTERN =
-  /private[-_ ]?key|secret|password|mnemonic|seed[-_ ]?phrase|api[-_ ]?key|authoriz(e|ation)|^auth$|auth[-_]?header|payment[-_ ]?proof|^proof$|x-payment|signature|signed[-_ ]?message|token|bearer|credential|cookie|session|jwt/i;
+  /private[-_ ]?key|signing[-_ ]?key|secret|password|mnemonic|seed[-_ ]?phrase|api[-_ ]?key|authoriz(e|ation)|^auth$|auth[-_]?header|payment[-_ ]?proof|^proof$|x-payment|signature|signed[-_ ]?message|token|bearer|credential|cookie|session|jwt/i;
 
 const REDACTED = '[REDACTED]';
 

@@ -64,6 +64,14 @@ describe('no-secrets guarantee', () => {
     expect(isSecretKey('safe')).toBe(false);
   });
 
+  it('isSecretKey treats a signing key as a secret and a signed receipt as data', () => {
+    for (const key of ['signingKey', 'signing_key', 'receiptSigningKey']) {
+      expect(isSecretKey(key)).toBe(true);
+    }
+    // Treat `receipt` as the field for signed output
+    expect(isSecretKey('receipt')).toBe(false);
+  });
+
   it('redact() strips a signature-shaped field (e.g. an EIP-712/EIP-3009 signature)', () => {
     const dirty = {
       signature: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1b',
