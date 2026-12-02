@@ -269,7 +269,7 @@ export function authorizationReceiptOf(
 
 export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
   const info = error.toInfo();
-  // Keep the signed receipt outside the error body. Read it with authorizationReceiptOf.
+  // Keep the signed receipt outside the error body. Read it with authorizationReceiptOf
   const { [AUTHORIZATION_RECEIPT_DETAIL]: _, ...details } = info.details ?? {};
   return {
     status: 'error',

@@ -462,6 +462,12 @@ attempts to store a `Success` receipt. It marks the receipt undelivered
 unless the journal shows `delivered` with a saved receipt ID. Any receipt
 already stored for that mandate is kept.
 
+A failed receipt write or a stop between hold consumption and receipt
+issuance leaves the journal hold pending. `reconcile` retries issuance
+once the transaction leaves `delivery-started`, after completion or the
+backend deadline. A repeated write failure keeps the hold pending and
+reports `provider_error`.
+
 Over HTTP, a spent proof can return 402 with a fresh challenge. To retrieve
 the stored receipt, present the same mandate with a fresh proof. The gateway
 verifies the proof, then returns 409 `AUTHORIZATION_REPLAYED` with the

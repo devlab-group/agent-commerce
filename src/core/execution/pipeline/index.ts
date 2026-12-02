@@ -368,7 +368,8 @@ export function createExecutionPipeline(
     };
   }
 
-  // Issue the hold's final receipt and report a failed write without changing the outcome
+  // Complete the deferred hold update unless the issuer reports a failed write.
+  // Preserve the purchase outcome and track any receipt storage failure.
   async function finalReceipt(
     flow: Flow,
     hold: AuthorizationHold | undefined,
@@ -381,8 +382,12 @@ export function createExecutionPipeline(
       { requestId: flow.request.requestId, transactionId: flow.transactionId, delivered },
       options.logger,
     );
-    if (issued.storeFailed && !flow.persistenceFailures.includes(RECEIPT_STORE_FAILURE)) {
-      flow.persistenceFailures.push(RECEIPT_STORE_FAILURE);
+    if (issued.storeFailed) {
+      if (!flow.persistenceFailures.includes(RECEIPT_STORE_FAILURE)) {
+        flow.persistenceFailures.push(RECEIPT_STORE_FAILURE);
+      }
+    } else if (flow.receiptPending) {
+      await recordStep(flow, { kind: 'hold', hold: 'consumed' });
     }
     return issued.receipt;
   }
@@ -396,10 +401,10 @@ export function createExecutionPipeline(
   return { execute };
 }
 
-// Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt.
+// Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt
 const RECEIPT_STORE_FAILURE = 'authorization-receipt';
 
-// Store the signed receipt in authorization metadata so redelivery can reuse it
+// Store the signed receipt in authorization metadata for redelivery to reuse
 function withReceipt(
   record: AuthorizationRecord,
   receipt: string | undefined,

@@ -23,10 +23,19 @@ export interface Flow {
    * or a non-settled result; unknown outcomes keep it true.
    */
   chargeRisk: boolean;
+  /** Marks hold consumption whose journal update was deferred for receipt issuance */
+  receiptPending: boolean;
 }
 
 export function createFlow(request: CanonicalRequest, transactionId: string): Flow {
-  return { request, transactionId, persistenceFailures: [], journaled: false, chargeRisk: false };
+  return {
+    request,
+    transactionId,
+    persistenceFailures: [],
+    journaled: false,
+    chargeRisk: false,
+    receiptPending: false,
+  };
 }
 
 /** Snapshot failure labels for events and outcomes, omitting the field when empty */

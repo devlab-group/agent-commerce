@@ -254,9 +254,14 @@ export function createPipelineContext(options: CreateExecutionPipelineOptions): 
     hold: AuthorizationHold | undefined,
     action: HoldAction,
   ): Promise<void> {
-    if (hold !== undefined && (await hold.finalize(action))) {
-      await recordStep(flow, { kind: 'hold', hold: HOLD_STATES[action] });
+    if (hold === undefined || !(await hold.finalize(action))) return;
+    // Defer the journal's consumed state until the final receipt attempt.
+    // A failed write leaves the hold pending for reconciliation.
+    if (action === 'consume' && hold.receipts !== undefined) {
+      flow.receiptPending = true;
+      return;
     }
+    await recordStep(flow, { kind: 'hold', hold: HOLD_STATES[action] });
   }
 
   function buildEvent(

@@ -488,6 +488,40 @@ describe('late authorization receipts', () => {
     expect(issued).toHaveLength(1);
   });
 
+  it('aligns the hold of a purchase still waiting on its backend when no issuer waits for it', async () => {
+    const { reference } = await seed(1, { status: 'settled' });
+    await store.recordTransactionStep?.({
+      transactionId: 'txn_1',
+      at: T0,
+      kind: 'backend-dispatched',
+      deadlineAt: '2026-10-28T13:00:00.000Z',
+    });
+    const { provider } = holdProvider(replay);
+
+    const report = await reconcile({}, [provider]);
+
+    expect((await store.getTransaction?.('txn_1'))?.state).toBe('delivery-started');
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(replay.stateOf(reference)).toBe('consumed');
+  });
+
+  it('leaves the hold of a purchase still waiting on its backend to its receipt issuer', async () => {
+    const { reference } = await seed(1, { status: 'settled' });
+    await store.recordTransactionStep?.({
+      transactionId: 'txn_1',
+      at: T0,
+      kind: 'backend-dispatched',
+      deadlineAt: '2026-10-28T13:00:00.000Z',
+    });
+    const { provider, issued } = issuingProvider();
+
+    const report = await reconcile({}, [provider]);
+
+    expect(report.holds).toEqual([]);
+    expect(issued).toEqual([]);
+    expect(replay.stateOf(reference)).toBe('reserved');
+  });
+
   it('issues an undelivered Success on a manual settled resolution', async () => {
     const { attempt, reference } = await seed(1);
     const { provider, issued } = issuingProvider();

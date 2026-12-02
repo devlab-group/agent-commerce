@@ -3,7 +3,7 @@
  * ordering rather than return values: "the resource was refused" is worth
  * little if the payment settled on the way to refusing it
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { AuthorizationMethodName } from '../../../../src/core/domain/common';
 import type { CommerceEvent } from '../../../../src/core/domain/event';
 import type {
@@ -26,7 +26,9 @@ import type {
   IssuedAuthorizationReceipt,
   SettledPurchase,
 } from '../../../../src/core/execution/pipeline/context';
+import { runReconcile } from '../../../../src/core/execution/reconcile';
 import { createResourceRegistry } from '../../../../src/core/execution/registry';
+import { createSqliteReceiptStore } from '../../../../src/storage/receipts';
 import {
   createCapturingLogger,
   createFakeAuthorizationProvider,
@@ -986,5 +988,139 @@ describe('authorization receipts', () => {
     expect(authorizationReceiptOf(outcome)).toBeUndefined();
     expect(outcome.receipt.authorization).toBeUndefined();
     expect(issued).toEqual([]);
+  });
+});
+
+describe('the journal hold of an authorization with a receipt issuer', () => {
+  const AT = '2026-01-01T00:00:00.000Z';
+  // Advance beyond the default backend timeout and its scheduling margin
+  const LATER = '2026-01-01T01:00:00.000Z';
+  const opened: { close(): Promise<void> }[] = [];
+
+  afterEach(async () => {
+    for (const store of opened.splice(0)) await store.close();
+  });
+
+  async function journaled(
+    answer: IssueAnswer,
+    backend?: Parameters<typeof createFakeBackendExecutor>[0],
+    flow: 'upfront' | 'authorization' = 'upfront',
+  ) {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    opened.push(store);
+    const { issuer, issued } = fakeIssuer(answer);
+    const auth = createFakeAuthorizationProvider();
+    const provider = { ...auth, receipts: issuer };
+    const pipeline = createExecutionPipeline({
+      resources: createResourceRegistry([makeResource({ ...PAID })]),
+      paymentProviders: [
+        createFakePaymentProvider(
+          flow === 'authorization' ? { requirementMetadata: { settleAfterBackend: true } } : {},
+        ),
+      ],
+      backend: createFakeBackendExecutor(backend),
+      logger: createCapturingLogger(),
+      clock: createFakeClock(AT),
+      ids: createFakeIdGenerator(),
+      authorizationProviders: [provider],
+      store,
+      events: { emit: async () => {} },
+    });
+    const reconcileAt = (at: string) =>
+      runReconcile({
+        store,
+        providers: [],
+        authorizationProviders: [provider],
+        clock: createFakeClock(at),
+        actor: 'ops',
+      });
+    const holdOf = async (transactionId: string | undefined) =>
+      (await store.getTransaction(transactionId ?? ''))?.authorization?.hold;
+    return { store, pipeline, auth, issued, reconcileAt, holdOf };
+  }
+
+  it.each(['upfront', 'authorization'] as const)(
+    'records consumed once the receipt is stored (%s flow)',
+    async (flow) => {
+      const { pipeline, holdOf } = await journaled(signed, undefined, flow);
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(await holdOf(outcome.transactionId)).toBe('consumed');
+    },
+  );
+
+  it('records consumed once the undelivered receipt is stored after a backend failure', async () => {
+    const { store, pipeline, issued, holdOf } = await journaled(signed, async () => {
+      throw new CommerceError('BACKEND_ERROR', 'merchant returned 500', {
+        details: { status: 500 },
+      });
+    });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe('BACKEND_ERROR');
+    const [transaction] = (await store.listTransactions({})).transactions;
+    expect(issued).toEqual([
+      ['reservation-1', { requestId: 'req-1', transactionId: transaction?.id, delivered: false }],
+    ]);
+    expect(await holdOf(transaction?.id)).toBe('consumed');
+  });
+
+  it('leaves the hold pending after a failed receipt write, for reconcile to retry', async () => {
+    let storeFailed = true;
+    const { pipeline, issued, reconcileAt, holdOf } = await journaled(async (purchase) => ({
+      receipt: `jws-${label(purchase)}`,
+      storeFailed,
+    }));
+
+    const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+    expect(await holdOf(outcome.transactionId)).toBe('reserved');
+
+    const failed = await reconcileAt(LATER);
+    expect(failed.holds).toEqual([
+      expect.objectContaining({ hold: 'consumed', written: false, reason: 'provider_error' }),
+    ]);
+    expect(await holdOf(outcome.transactionId)).toBe('reserved');
+
+    storeFailed = false;
+    const retried = await reconcileAt(LATER);
+    expect(retried.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(await holdOf(outcome.transactionId)).toBe('consumed');
+    expect(issued.at(-1)).toEqual([
+      'reservation-1',
+      { requestId: 'req-1', transactionId: outcome.transactionId, delivered: true },
+    ]);
+  });
+
+  it('lets reconcile sign Success marked undelivered after a stop during the backend call', async () => {
+    let dispatched!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      dispatched = resolve;
+    });
+    const { store, pipeline, auth, issued, reconcileAt, holdOf } = await journaled(signed, () => {
+      dispatched();
+      // Leave the backend call unresolved to simulate a stopped gateway
+      return new Promise(() => {});
+    });
+
+    void pipeline.execute(makeRequest());
+    await reached;
+    expect(auth.calls).toEqual(['verifyAndReserve', 'consume']);
+    const [transaction] = (await store.listTransactions({})).transactions;
+    if (transaction === undefined) throw new Error('the purchase journaled nothing');
+    expect(await holdOf(transaction.id)).toBe('reserved');
+
+    // While delivery is in progress, leave hold finalization to the purchase
+    expect((await reconcileAt(AT)).holds).toEqual([]);
+    expect(issued).toEqual([]);
+
+    const report = await reconcileAt(LATER);
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(issued).toEqual([
+      ['reservation-1', { requestId: 'req-1', transactionId: transaction.id, delivered: false }],
+    ]);
+    expect(await holdOf(transaction.id)).toBe('consumed');
   });
 });

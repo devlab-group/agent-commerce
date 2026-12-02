@@ -702,10 +702,18 @@ persistence must not fail the commerce flow.
     marked delivered only when the journal reports `delivered` and has a
     saved receipt ID: a withheld response can read as `delivered` after a
     2xx backend result. The store keeps any receipt saved earlier.
+    If the provider exposes `receipts.issue`, `reconcile` skips hold
+    alignment while the transaction remains in `delivery-started`.
   - An issuer exception or signing failure leaves the purchase outcome
     intact and omits the signed receipt. If the write fails during the
     purchase flow, the pipeline keeps the signed receipt and records
     `authorization-receipt` in `persistenceFailures`.
+  - With a receipt issuer, successful hold consumption defers the journal
+    update until the issuer returns without reporting `storeFailed`.
+    A failed receipt write or a stop before issuance leaves the journal
+    hold pending for `reconcile`. Reconciliation reports
+    `provider_error` if the receipt write fails again. A signing failure
+    or issuer exception omits the receipt but permits the hold update.
   - `authorizationReceiptOf` reads the signed receipt from a delivered
     outcome or error, and returns nothing for a 402. `toErrorEnvelope`
     omits `details.authorizationReceipt`.
