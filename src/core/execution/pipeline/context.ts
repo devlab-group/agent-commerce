@@ -11,11 +11,12 @@ import type {
 import type { CanonicalRequest } from '../../domain/request';
 import type { CommerceResource, ResourceRegistry } from '../../domain/resource';
 import type { AuthorizationHoldState, PersistenceFailure } from '../../domain/transaction';
-import { describeError } from '../../errors';
+import { describeError, redactedErrorText } from '../../errors';
 import type { BackendExecutor } from '../../interfaces/backend';
 import type { Logger } from '../../interfaces/logger';
 import type { Clock, IdGenerator } from '../../interfaces/runtime';
 import type { ReceiptStore, TransactionStep } from '../../interfaces/store';
+import { isRecord } from '../../is-record';
 import type { Flow } from '../journal';
 import type { RetryTicket } from './retry';
 
@@ -69,6 +70,60 @@ export interface PaymentScorer {
 
 export type HoldAction = 'consume' | 'release' | 'markUncertain';
 
+/** A settled purchase, and whether the buyer received its response */
+export interface SettledPurchase {
+  readonly requestId: string;
+  readonly transactionId: string;
+  readonly delivered: boolean;
+}
+
+/** The signed receipt, if available, and whether the write failed */
+export interface IssuedAuthorizationReceipt {
+  readonly receipt?: string;
+  readonly storeFailed: boolean;
+}
+
+/**
+ * Signs and attempts to store the receipt for a reserved authorization
+ * whose payment settled. Core discovers it through a provider's `receipts`
+ * member, an extension to the frozen provider interface.
+ */
+export interface AuthorizationReceiptIssuer {
+  issue(reservationId: string, purchase: SettledPurchase): Promise<IssuedAuthorizationReceipt>;
+}
+
+/** Find the provider's receipt issuer when it exposes a callable `issue` method */
+export function receiptIssuerOf(
+  provider: AuthorizationProvider,
+): AuthorizationReceiptIssuer | undefined {
+  const receipts: unknown = (provider as { readonly receipts?: unknown }).receipts;
+  return isRecord(receipts) && typeof receipts['issue'] === 'function'
+    ? (receipts as unknown as AuthorizationReceiptIssuer)
+    : undefined;
+}
+
+/**
+ * Issue a final receipt while preserving the purchase outcome. If the
+ * issuer throws, log the exception when a logger is available and return
+ * without a receipt.
+ */
+export async function issueFinalReceipt(
+  issuer: AuthorizationReceiptIssuer,
+  reservationId: string,
+  purchase: SettledPurchase,
+  logger: Logger | undefined,
+): Promise<IssuedAuthorizationReceipt> {
+  try {
+    return await issuer.issue(reservationId, purchase);
+  } catch (error) {
+    logger?.error(
+      { err: redactedErrorText(error), ...purchase },
+      'Authorization receipt issuer threw; the outcome stands without a receipt',
+    );
+    return { storeFailed: false };
+  }
+}
+
 /**
  * An authorization reservation and its receipt summary. `finalize` returns
  * false on provider errors; journal state changes only after it returns true.
@@ -78,6 +133,8 @@ export interface AuthorizationHold {
   /** Handle used to consume, release or mark the reservation uncertain */
   readonly reservationId: string;
   finalize(action: HoldAction): Promise<boolean>;
+  /** Optional issuer for this hold's final receipt */
+  readonly receipts?: AuthorizationReceiptIssuer;
 }
 
 /** Journal step data before the pipeline adds its transaction ID and timestamp */

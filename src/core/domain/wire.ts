@@ -6,7 +6,7 @@
  * shapes. The ACP adapter maps errors to ACP's own error format instead.
  */
 
-import { CommerceError, type CommerceErrorCode } from '../errors';
+import { CommerceError, type CommerceErrorCode, isCommerceError } from '../errors';
 import { isRecord } from '../is-record';
 import type { AuthorizationRequirement, AuthorizationSubmission } from './authorization';
 import type { DecimalAmount, IsoTimestamp, PaymentMethodName } from './common';
@@ -233,8 +233,23 @@ export function toPaymentRequiredEnvelope(
   };
 }
 
+/**
+ * Read the signed authorization receipt from a delivered outcome or error.
+ * Experimental and subject to change in a minor release.
+ */
+export function authorizationReceiptOf(
+  source: DeliveredOutcome | CommerceError,
+): string | undefined {
+  const value = isCommerceError(source)
+    ? source.details?.['authorizationReceipt']
+    : source.receipt.authorization?.metadata?.['receipt'];
+  return typeof value === 'string' ? value : undefined;
+}
+
 export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
   const info = error.toInfo();
+  // Keep the signed receipt outside the error body. Read it with authorizationReceiptOf.
+  const { authorizationReceipt: _, ...details } = info.details ?? {};
   return {
     status: 'error',
     code: info.code,
@@ -242,7 +257,7 @@ export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
     retryable: info.retryable,
     ...(info.requestId !== undefined ? { requestId: info.requestId } : {}),
     ...(info.resourceId !== undefined ? { resourceId: info.resourceId } : {}),
-    ...(info.details !== undefined ? { details: info.details } : {}),
+    ...(info.details !== undefined ? { details } : {}),
   };
 }
 

@@ -671,6 +671,30 @@ persistence must not fail the commerce flow.
     `checkout-receipts` capability.
   - With receipts disabled, mandate verification refusals use the original
     `{ method, reason }` details.
+- In 2.11.0, the pipeline can issue experimental authorization receipts
+  through a provider's optional `receipts.issue` method. AP2 exposes it when
+  receipts are enabled. The base `AuthorizationProvider` interface stays the
+  same.
+  - After settlement and a successful backend call, the pipeline issues
+    a delivered `Success` and attaches the signed receipt at
+    `receipt.authorization.metadata.receipt` on the delivered outcome.
+    Redelivery reuses the original receipt.
+  - If the backend fails after upfront settlement, the pipeline issues an
+    undelivered `Success`. The undelivered commerce receipt carries the
+    signed receipt in its authorization metadata, and the `BACKEND_ERROR`
+    carries it in `details.authorizationReceipt`.
+  - The pipeline skips final receipt issuance if settlement was refused,
+    never submitted or uncertain, or if the backend failed before settlement.
+  - When `reconcile` or `resolve` consumes a hold, it requests an
+    undelivered `Success` unless the journal reports `delivered` and has a
+    saved receipt ID. A withheld response can read as `delivered` after
+    a 2xx backend result, so the journal's state alone is insufficient.
+  - An issuer exception or signing failure leaves the purchase outcome
+    intact and omits the signed receipt. If the write fails during the
+    purchase flow, the pipeline keeps the signed receipt and records
+    `authorization-receipt` in `persistenceFailures`.
+  - `authorizationReceiptOf` reads the signed receipt from a delivered
+    outcome or error. `toErrorEnvelope` omits `details.authorizationReceipt`.
 
 ### MPP
 

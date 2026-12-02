@@ -15,11 +15,12 @@
 import type { AuthorizationProvider } from '../domain/authorization';
 import type { PaymentProvider, PaymentReconciliationResult } from '../domain/payment';
 import type { PaymentAttempt } from '../domain/receipt';
-import type { Transaction } from '../domain/transaction';
+import { type Transaction, transactionState } from '../domain/transaction';
 import { CommerceError, redactedErrorText } from '../errors';
 import type { Logger } from '../interfaces/logger';
 import type { Clock } from '../interfaces/runtime';
 import type { ReceiptStore } from '../interfaces/store';
+import { issueFinalReceipt, receiptIssuerOf } from './pipeline/context';
 
 /** Default age threshold for reserved attempts, to reduce races with a running gateway */
 export const DEFAULT_RECONCILE_MIN_AGE_MS = 15 * 60 * 1000;
@@ -536,6 +537,9 @@ async function alignHold(
     );
     return holdEntry(transaction, target, false, 'provider_error');
   }
+  // Issue the receipt before journaling the hold. If journaling fails,
+  // reconciliation can retry and the store keeps the first receipt.
+  if (target === 'consumed') await lateReceipt(transaction, provider, deps);
   // If the provider call succeeded but journaling fails, report the pending
   // journal update so a later run can retry both calls
   try {
@@ -553,6 +557,28 @@ async function alignHold(
     return holdEntry(transaction, target, false, 'journal_error');
   }
   return holdEntry(transaction, target, true);
+}
+
+// Treat the purchase as delivered only when the journal reports `delivered`
+// and has a saved receipt ID. A withheld 2xx response can also read as `delivered`.
+async function lateReceipt(
+  transaction: Transaction,
+  provider: AuthorizationProvider,
+  deps: AlignDeps,
+): Promise<void> {
+  const issuer = receiptIssuerOf(provider);
+  const authorization = transaction.authorization;
+  if (issuer === undefined || authorization === undefined) return;
+  const delivered =
+    transaction.receiptId !== undefined &&
+    transactionState(transaction, deps.clock.nowIso()) === 'delivered';
+  if (delivered) return;
+  await issueFinalReceipt(
+    issuer,
+    authorization.reservationId,
+    { requestId: transaction.requestId, transactionId: transaction.id, delivered: false },
+    deps.logger,
+  );
 }
 
 // Include uncertain and legacy `failed` attempts, plus `reserved` attempts

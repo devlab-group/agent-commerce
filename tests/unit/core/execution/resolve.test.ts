@@ -383,6 +383,121 @@ async function codeOf(run: () => Promise<unknown>): Promise<string> {
   return 'no error';
 }
 
+// Capture each issuance request while using the standard hold fixture
+function issuingProvider(fail = false) {
+  const issued: unknown[][] = [];
+  const { provider } = holdProvider(replay);
+  Object.assign(provider, {
+    receipts: {
+      async issue(reservationId: string, purchase: unknown) {
+        issued.push([reservationId, purchase]);
+        if (fail) throw new Error('receipt store locked');
+        return { receipt: 'jws', storeFailed: false };
+      },
+    },
+  });
+  return { provider, issued };
+}
+
+// Journal a completed 2xx backend call. Include the receipt ID when supplied.
+async function recordBackendSuccess(n: number, receipt: boolean) {
+  const transactionId = `txn_${n}`;
+  await store.recordTransactionStep?.({
+    transactionId,
+    at: T0,
+    kind: 'backend-dispatched',
+    deadlineAt: EXPIRES_AT,
+  });
+  await store.recordTransactionStep?.({
+    transactionId,
+    at: T0,
+    kind: 'backend-result',
+    status: 200,
+  });
+  if (receipt) {
+    await store.recordTransactionStep?.({
+      transactionId,
+      at: T0,
+      kind: 'receipt',
+      receiptId: 'r1',
+    });
+  }
+  await store.recordTransactionStep?.({ transactionId, at: T0, kind: 'completed' });
+}
+
+const SETTLED = { req_1: { outcome: 'settled', reason: 'transfer_final' } } as const;
+const UNDELIVERED = { requestId: 'req_1', transactionId: 'txn_1', delivered: false };
+
+describe('late authorization receipts', () => {
+  it('issues an undelivered Success once for a payment that settled without a backend call', async () => {
+    const { reference } = await seed(1);
+    const { provider, issued } = issuingProvider();
+
+    await reconcile(SETTLED, [provider]);
+    await reconcile(SETTLED, [provider]);
+
+    expect(issued).toEqual([[reference, UNDELIVERED]]);
+    expect(await holdOf(1)).toBe('consumed');
+  });
+
+  it('issues an undelivered Success for a response withheld after a 2xx backend result', async () => {
+    const { reference } = await seed(1);
+    await recordBackendSuccess(1, false);
+    const { provider, issued } = issuingProvider();
+
+    await reconcile(SETTLED, [provider]);
+
+    // The withheld response left the journal at `delivered` without a saved receipt
+    expect((await store.getTransaction?.('txn_1'))?.state).toBe('delivered');
+    expect(issued).toEqual([[reference, UNDELIVERED]]);
+  });
+
+  it('issues nothing for a delivered purchase whose hold step was lost', async () => {
+    const { reference } = await seed(1, { status: 'settled' });
+    await recordBackendSuccess(1, true);
+    const { provider, issued } = issuingProvider();
+
+    const report = await reconcile({}, [provider]);
+
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(replay.stateOf(reference)).toBe('consumed');
+    expect(issued).toEqual([]);
+  });
+
+  it('issues nothing when the hold is released', async () => {
+    await seed(1);
+    const { provider, issued } = issuingProvider();
+
+    const report = await reconcile(
+      { req_1: { outcome: 'not-settled', reason: 'expired_unused' } },
+      [provider],
+    );
+
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'released', written: true })]);
+    expect(issued).toEqual([]);
+  });
+
+  it('records the hold update when the issuer throws', async () => {
+    const { reference } = await seed(1);
+    const { provider, issued } = issuingProvider(true);
+
+    const report = await reconcile(SETTLED, [provider]);
+
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(replay.stateOf(reference)).toBe('consumed');
+    expect(issued).toHaveLength(1);
+  });
+
+  it('issues an undelivered Success on a manual settled resolution', async () => {
+    const { attempt, reference } = await seed(1);
+    const { provider, issued } = issuingProvider();
+
+    await resolve({ attemptId: attempt.id, authorizationProviders: [provider] });
+
+    expect(issued).toEqual([[reference, UNDELIVERED]]);
+  });
+});
+
 describe('resolveManually', () => {
   it('settles an attempt with the operator reference and consumes its hold', async () => {
     const { attempt, reference } = await seed(1);

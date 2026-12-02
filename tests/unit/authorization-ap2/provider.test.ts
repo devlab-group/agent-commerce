@@ -27,6 +27,10 @@ import type {
   ReceiptStore,
 } from '../../../src/core';
 import { isCommerceError } from '../../../src/core';
+import {
+  type AuthorizationReceiptIssuer,
+  receiptIssuerOf,
+} from '../../../src/core/execution/pipeline/context';
 import { createSqliteReceiptStore, type SqliteReceiptStore } from '../../../src/storage/receipts';
 import {
   checkoutPayload,
@@ -651,7 +655,10 @@ describe('createAp2AuthorizationProvider with receipts', () => {
   it('lists checkout-receipts and hands the pipeline its issuer', () => {
     const provider = build({}, store)();
     expect(provider.descriptor.capabilities).toContain('checkout-receipts');
-    expect(typeof provider.receipts?.issue).toBe('function');
+    // Check that the AP2 issuer still satisfies the core type
+    const issuer: AuthorizationReceiptIssuer | undefined = provider.receipts;
+    expect(receiptIssuerOf(provider)).toBe(issuer);
+    expect(typeof issuer?.issue).toBe('function');
   });
 
   it('has neither without receipts', () => {
