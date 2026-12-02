@@ -637,6 +637,39 @@ persistence must not fail the commerce flow.
   - The gateway logger redacts `signingKey` at the top level or one field
     down. It also redacts `signingKey` under `authorization.ap2.receipts`,
     `ap2.receipts` and `receipts`, with or without one enclosing field.
+- In 2.11.0, `createAp2AuthorizationProvider` enables experimental Checkout
+  Receipt signing when `config.receipts` is set.
+  - Supply one store with both the `authorization_holds` and
+    `authorization_receipts` groups. The constructor revalidates the
+    signing key and issuer. It throws `CONFIG_INVALID` if either method
+    group is missing or if `replayStore` or `config.replay` is set.
+  - Call `Ap2AuthorizationProvider.receipts.issue(reservationId, outcome,
+    { requestId, transactionId })` to sign and attempt to store a receipt
+    for a reserved mandate. The outcome is `success` or `paid_not_delivered`.
+    Signing and write errors are logged and reported through
+    `Ap2IssuedReceipt`. A signing failure omits `receipt`. A write
+    failure returns the signed receipt with `storeFailed: true`.
+    `./ap2` exports `Ap2ReceiptIssuer`, `Ap2IssuedReceipt` and
+    `Ap2FinalOutcome`.
+  - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
+    receipt code. If signing succeeds, `details.authorizationReceipt`
+    contains the compact JWS. The refusal retains its original `reason`.
+    A refusal specific to the current presentation or purchase, or one that
+    may pass later, keeps the original details. The provider attempts to
+    store a refusal receipt only after verifying the mandate signature.
+  - Before verification, the provider looks up the receipt by a digest of
+    the issuer-signed JWT. When it finds a receipt, it repeats the stored
+    refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`
+    for a stored `Success` or `paid_not_delivered`. Both include the
+    stored receipt.
+  - A `Success` receipt carries the transaction ID as `order_id`, and a
+    `paid_not_delivered` receipt as `agent_commerce.transaction_id`. A
+    refusal receipt names no transaction: the refusal comes before the
+    payment attempt that creates the transaction record.
+  - `buildAp2Descriptor(version, { receipts: true })` adds the
+    `checkout-receipts` capability.
+  - With receipts disabled, mandate verification refusals use the original
+    `{ method, reason }` details.
 
 ### MPP
 

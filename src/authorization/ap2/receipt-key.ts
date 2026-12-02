@@ -1,4 +1,4 @@
-// Validate Checkout Receipt settings during config loading using Node's crypto API
+// Validate Checkout Receipt settings and derive receipt references with Node's crypto API
 import {
   createHash,
   createPrivateKey,
@@ -117,4 +117,21 @@ export function checkReceiptIssuer(issuer: string, at: string): string {
     throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
   }
   return issuer;
+}
+
+/**
+ * Extract the JWT at the start of the last delegation segment, as
+ * `MandateClient.get_closed_mandate_jwt` does in the AP2 SDK.
+ */
+export function mandateJwtOf(presentation: string): string {
+  return (presentation.split('~~').at(-1) as string).split('~')[0] as string;
+}
+
+/**
+ * Use the base64url-encoded SHA-256 digest of {@link mandateJwtOf} as the
+ * receipt reference, following the AP2 SDK. For an accepted presentation,
+ * this matches the mandate reference with the `sha256:` prefix removed.
+ */
+export function receiptReference(presentation: string): string {
+  return createHash('sha256').update(mandateJwtOf(presentation)).digest('base64url');
 }

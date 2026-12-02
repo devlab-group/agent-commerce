@@ -10,6 +10,7 @@ import { decodeJwt, decodeProtectedHeader, type JWTVerifyOptions, jwtVerify } fr
 import type { Clock } from '../../core';
 import { AP2_SIGNING_ALGORITHM } from './constants';
 import { type Ap2ErrorContext, ap2Rejected } from './errors';
+import { notValidYet } from './sd-jwt';
 import { sha256 } from './sha256';
 import type { TrustStore } from './trust';
 
@@ -20,21 +21,26 @@ export interface VerifiedCheckoutJwt {
 }
 
 /**
- * `mandateClaims` must come from an already-verified mandate: `checkout_hash`
- * is worth nothing unless the issuer signed it
+ * Use `mandateClaims` from a verified mandate so `checkout_hash` is bound
+ * to the issuer's signature.
+ *
+ * Refusals qualify for storage when receipts are enabled and the failure
+ * comes from the signed checkout contents. Omit a receipt if a missing
+ * claim could be disclosed later or the checkout JWT may become valid.
  */
 export async function verifyCheckoutJwt(
   mandateClaims: Readonly<Record<string, unknown>>,
   deps: { readonly trust: TrustStore; readonly clock: Clock; readonly clockSkewSeconds: number },
-  context: Ap2ErrorContext,
+  mandateContext: Ap2ErrorContext,
 ): Promise<VerifiedCheckoutJwt> {
+  const context = { ...mandateContext, signatureVerified: true };
   const compact = mandateClaims['checkout_jwt'];
   const expectedHash = mandateClaims['checkout_hash'];
   if (typeof compact !== 'string' || compact.length === 0) {
-    throw ap2Rejected('invalid_claims', context);
+    throw ap2Rejected('invalid_claims', context, present(compact));
   }
   if (typeof expectedHash !== 'string' || expectedHash.length === 0) {
-    throw ap2Rejected('invalid_claims', context);
+    throw ap2Rejected('invalid_claims', context, present(expectedHash));
   }
 
   requireMatchingHash(compact, expectedHash, context);
@@ -46,7 +52,7 @@ export async function verifyCheckoutJwt(
     header = decodeProtectedHeader(compact);
     unverifiedPayload = decodeJwt(compact);
   } catch (cause) {
-    throw ap2Rejected('checkout_binding_failed', { ...context, cause });
+    throw ap2Rejected('checkout_binding_failed', { ...context, cause }, 'invalid_credential');
   }
 
   const { issuer, key } = await deps.trust.resolve(unverifiedPayload.iss, header.kid, context);
@@ -64,7 +70,11 @@ export async function verifyCheckoutJwt(
     const result = await jwtVerify(compact, key, options);
     claims = result.payload as Record<string, unknown>;
   } catch (cause) {
-    throw ap2Rejected('checkout_binding_failed', { ...context, cause });
+    throw ap2Rejected(
+      'checkout_binding_failed',
+      { ...context, cause },
+      notValidYet(cause) ? 'none' : 'invalid_credential',
+    );
   }
 
   const exp = claims['exp'];
@@ -72,14 +82,14 @@ export async function verifyCheckoutJwt(
   const jti = claims['jti'];
   // jose validates a time claim only when present, so requiring them is ours
   if (typeof exp !== 'number' || typeof iat !== 'number') {
-    throw ap2Rejected('invalid_claims', context);
+    throw ap2Rejected('invalid_claims', context, 'invalid_credential');
   }
   // `jti` is what replay defense and the receipt record, so it is required
   if (typeof jti !== 'string' || jti.length === 0) {
-    throw ap2Rejected('invalid_claims', context);
+    throw ap2Rejected('invalid_claims', context, 'invalid_credential');
   }
   const nowSeconds = Math.floor(deps.clock.now().getTime() / 1000);
-  if (iat > nowSeconds + deps.clockSkewSeconds) throw ap2Rejected('expired', context);
+  if (iat > nowSeconds + deps.clockSkewSeconds) throw ap2Rejected('expired', context, 'none');
 
   return { issuer: issuer.issuer, jwtId: jti, claims };
 }
@@ -93,5 +103,11 @@ function requireMatchingHash(compact: string, expected: string, context: Ap2Erro
   const actual = sha256(compact).toString('base64url');
   // Plain comparison: both sides are public to anyone holding the
   // presentation, so there is no secret for timing to leak
-  if (actual !== expected) throw ap2Rejected('checkout_binding_failed', context);
+  // The JWT's hash must match the checkout binding in the signed mandate
+  if (actual !== expected) throw ap2Rejected('checkout_binding_failed', context, 'invalid_mandate');
+}
+
+// A missing claim may have been withheld. Classify a present but invalid claim as final.
+function present(value: unknown): 'invalid_credential' | 'none' {
+  return value === undefined ? 'none' : 'invalid_credential';
 }
