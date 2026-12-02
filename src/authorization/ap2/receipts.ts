@@ -26,11 +26,6 @@ import { type ReceiptSigningKey, receiptReference } from './receipt-key';
 // An AP2 reservation id is the mandate reference, which carries this prefix
 const REFERENCE_PREFIX = 'sha256:';
 
-const PAID_NOT_DELIVERED = 'The payment settled, but the purchase was not delivered.';
-
-/** Final payment outcome for a reserved mandate. Experimental */
-export type Ap2FinalOutcome = 'success' | 'paid_not_delivered';
-
 /** Result of signing and storing a final receipt. Experimental */
 export interface Ap2IssuedReceipt {
   /** The compact JWS, when available */
@@ -40,15 +35,19 @@ export interface Ap2IssuedReceipt {
 }
 
 /**
- * Issues a receipt for a reserved mandate's final outcome. Signing and
- * write failures resolve with an `Ap2IssuedReceipt`. Experimental and
- * subject to change in a minor release.
+ * Issues the `Success` receipt for a reserved mandate whose payment settled,
+ * with `delivered` false when the buyer never received the response.
+ * Signing and write failures resolve with an `Ap2IssuedReceipt`.
+ * Experimental and subject to change in a minor release.
  */
 export interface Ap2ReceiptIssuer {
   issue(
     reservationId: string,
-    outcome: Ap2FinalOutcome,
-    context: { readonly requestId: string; readonly transactionId: string },
+    purchase: {
+      readonly requestId: string;
+      readonly transactionId: string;
+      readonly delivered: boolean;
+    },
   ): Promise<Ap2IssuedReceipt>;
 }
 
@@ -73,27 +72,19 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
   const { key, issuer, store, clock, logger } = options;
 
   // Omit inapplicable claims. The schema rejects null for optional string fields.
-  function claimsOf(entry: Entry, description: string): Record<string, unknown> {
-    const base = {
+  function claimsOf(entry: Entry, claims: Record<string, unknown>): Record<string, unknown> {
+    return {
       status: entry.status === 'success' ? 'Success' : 'Error',
       iss: issuer,
       iat: Math.floor(clock.now().getTime() / 1000),
       reference: entry.reference,
-    };
-    if (entry.status === 'success') return { ...base, order_id: entry.transactionId };
-    return {
-      ...base,
-      error: entry.error,
-      error_description: description,
-      ...(entry.transactionId !== undefined
-        ? { agent_commerce: { transaction_id: entry.transactionId } }
-        : {}),
+      ...claims,
     };
   }
 
-  async function sign(entry: Entry, description: string, requestId?: string) {
+  async function sign(entry: Entry, claims: Record<string, unknown>, requestId?: string) {
     try {
-      return await new SignJWT(claimsOf(entry, description))
+      return await new SignJWT(claimsOf(entry, claims))
         .setProtectedHeader({ alg: AP2_SIGNING_ALGORITHM, typ: 'JWT', kid: key.kid })
         .sign(key.privateKey);
     } catch (err) {
@@ -136,27 +127,28 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
   }
 
   return {
-    async issue(reservationId, outcome, context) {
+    async issue(reservationId, purchase) {
       if (!reservationId.startsWith(REFERENCE_PREFIX)) {
         logger.error(
-          { requestId: context.requestId },
+          { requestId: purchase.requestId },
           'AP2 reservation id is not a mandate reference; no Checkout Receipt was issued',
         );
         return { storeFailed: false };
       }
       const reference = reservationId.slice(REFERENCE_PREFIX.length);
-      const entry: Entry =
-        outcome === 'success'
-          ? { reference, status: 'success', transactionId: context.transactionId }
-          : {
-              reference,
-              status: 'error',
-              error: 'paid_not_delivered',
-              transactionId: context.transactionId,
-            };
-      const receipt = await sign(entry, PAID_NOT_DELIVERED, context.requestId);
+      const entry: Entry = { reference, status: 'success', transactionId: purchase.transactionId };
+      // `Success` even undelivered: the payment spent the mandate, and AP2
+      // agents read an `Error` receipt as leave to present an overlapping one
+      const receipt = await sign(
+        entry,
+        {
+          order_id: purchase.transactionId,
+          ...(purchase.delivered ? {} : { agent_commerce: { delivered: false } }),
+        },
+        purchase.requestId,
+      );
       if (receipt === undefined) return { storeFailed: false };
-      return { receipt, storeFailed: !(await put(entry, receipt, context.requestId)) };
+      return { receipt, storeFailed: !(await put(entry, receipt, purchase.requestId)) };
     },
 
     async storedOutcome(presentation, context) {
@@ -167,7 +159,7 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
         return ap2Unavailable('receipt store could not be read', { ...context, cause });
       }
       if (stored === undefined) return undefined;
-      if (stored.status === 'error' && stored.error !== 'paid_not_delivered') {
+      if (stored.status === 'error') {
         if (!isAp2RejectionReason(stored.reason)) {
           return ap2Unavailable('stored receipt names an unknown refusal', context);
         }
@@ -194,7 +186,11 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
         ...(typeof reason === 'string' ? { reason } : {}),
       };
       // Use the fixed client message as the receipt's error description
-      const receipt = await sign(entry, refused.message, context.requestId);
+      const receipt = await sign(
+        entry,
+        { error: refusal.error, error_description: refused.message },
+        context.requestId,
+      );
       if (receipt !== undefined && refusal.stored) await put(entry, receipt, context.requestId);
       return withDetails(refused, {
         ap2Error: refusal.error,

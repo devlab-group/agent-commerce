@@ -618,16 +618,17 @@ describe('the stored outcome, read before verification', () => {
     );
   });
 
-  it.each(['success', 'paid_not_delivered'] as const)(
-    'answers a mandate that ended in %s as replayed, with its receipt',
-    async (outcome) => {
+  it.each([true, false])(
+    'answers a mandate whose payment settled (delivered: %s) as replayed, with its receipt',
+    async (delivered) => {
       const presentation = await mandate();
       const ap2 = provider();
       const { reservationId } = await ap2.verifyAndReserve(context(presentation));
       await ap2.consume(reservationId, { requestId: 'req-1', resourceId: RESOURCE_ID });
-      const issued = await ap2.receipts?.issue(reservationId, outcome, {
+      const issued = await ap2.receipts?.issue(reservationId, {
         requestId: 'req-1',
         transactionId: TRANSACTION_ID,
+        delivered,
       });
       const error = await refusal(provider().verifyAndReserve(context(presentation)));
       expect(error.code).toBe('AUTHORIZATION_REPLAYED');
@@ -669,7 +670,11 @@ describe('the stored outcome, read before verification', () => {
 });
 
 describe('final receipts', () => {
-  const issueContext = { requestId: 'req-1', transactionId: TRANSACTION_ID };
+  const settled = (delivered: boolean) => ({
+    requestId: 'req-1',
+    transactionId: TRANSACTION_ID,
+    delivered,
+  });
 
   async function reserved(ap2: Ap2AuthorizationProvider): Promise<string> {
     return (await ap2.verifyAndReserve(context(await mandate()))).reservationId;
@@ -678,7 +683,7 @@ describe('final receipts', () => {
   it('signs and stores Success with the transaction as order_id', async () => {
     const ap2 = provider();
     const reservationId = await reserved(ap2);
-    const issued = await ap2.receipts?.issue(reservationId, 'success', issueContext);
+    const issued = await ap2.receipts?.issue(reservationId, settled(true));
     const reference = reservationId.slice('sha256:'.length);
     expect(issued?.storeFailed).toBe(false);
     expect(await readReceipt(issued?.receipt)).toEqual({
@@ -698,18 +703,24 @@ describe('final receipts', () => {
     });
   });
 
-  it('signs and stores paid_not_delivered', async () => {
+  it('signs Success marked undelivered when the buyer never received the response', async () => {
     const ap2 = provider();
     const reservationId = await reserved(ap2);
-    const issued = await ap2.receipts?.issue(reservationId, 'paid_not_delivered', issueContext);
+    const issued = await ap2.receipts?.issue(reservationId, settled(false));
+    const reference = reservationId.slice('sha256:'.length);
+    // An `Error` would tell an AP2 agent the mandate is unspent
     expect(await readReceipt(issued?.receipt)).toEqual({
-      status: 'Error',
+      status: 'Success',
       iss: ISSUER,
       iat: NOW_SECONDS,
-      reference: reservationId.slice('sha256:'.length),
-      error: 'paid_not_delivered',
-      error_description: 'The payment settled, but the purchase was not delivered.',
-      agent_commerce: { transaction_id: TRANSACTION_ID },
+      reference,
+      order_id: TRANSACTION_ID,
+      agent_commerce: { delivered: false },
+    });
+    expect(await store.getAuthorizationReceipt(reference)).toMatchObject({
+      status: 'success',
+      transactionId: TRANSACTION_ID,
+      receipt: issued?.receipt,
     });
   });
 
@@ -717,9 +728,9 @@ describe('final receipts', () => {
     const logger = capturingLogger();
     const ap2 = provider({}, { logger });
     const reservationId = await reserved(ap2);
-    const success = await ap2.receipts?.issue(reservationId, 'success', issueContext);
-    const late = await ap2.receipts?.issue(reservationId, 'paid_not_delivered', issueContext);
-    expect((await readReceipt(late?.receipt))['error']).toBe('paid_not_delivered');
+    const success = await ap2.receipts?.issue(reservationId, settled(true));
+    const late = await ap2.receipts?.issue(reservationId, settled(false));
+    expect((await readReceipt(late?.receipt))['agent_commerce']).toEqual({ delivered: false });
     const stored = await store.getAuthorizationReceipt(reservationId.slice('sha256:'.length));
     expect(stored?.receipt).toBe(success?.receipt);
     expect(logger.lines.filter((line) => line.level === 'warn')).toHaveLength(1);
@@ -727,11 +738,7 @@ describe('final receipts', () => {
 
   it('issues nothing for a reservation id that is not a mandate reference', async () => {
     const logger = capturingLogger();
-    const issued = await provider({}, { logger }).receipts?.issue(
-      'opaque',
-      'success',
-      issueContext,
-    );
+    const issued = await provider({}, { logger }).receipts?.issue('opaque', settled(true));
     expect(issued).toEqual({ storeFailed: false });
     expect(logger.lines.map((line) => line.level)).toEqual(['error']);
   });
@@ -744,7 +751,7 @@ describe('final receipts', () => {
       },
     }) as ReceiptStore;
     const ap2 = provider({}, { target: broken, logger });
-    const issued = await ap2.receipts?.issue(await reserved(ap2), 'success', issueContext);
+    const issued = await ap2.receipts?.issue(await reserved(ap2), settled(true));
     expect(issued?.storeFailed).toBe(true);
     await readReceipt(issued?.receipt);
     expect(logger.lines.some((line) => line.level === 'error')).toBe(true);
@@ -774,7 +781,7 @@ describe('a signing failure', () => {
     });
     const reservationId = `sha256:${'A'.repeat(43)}`;
     expect(
-      await receipts.issue(reservationId, 'success', { requestId: 'r', transactionId: 't' }),
+      await receipts.issue(reservationId, { requestId: 'r', transactionId: 't', delivered: true }),
     ).toEqual({
       storeFailed: false,
     });

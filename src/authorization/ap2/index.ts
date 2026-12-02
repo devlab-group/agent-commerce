@@ -33,7 +33,7 @@ export {
   type Ap2AuthorizationProviderOptions,
   createAp2AuthorizationProvider,
 } from './provider';
-export type { Ap2FinalOutcome, Ap2IssuedReceipt, Ap2ReceiptIssuer } from './receipts';
+export type { Ap2IssuedReceipt, Ap2ReceiptIssuer } from './receipts';
 export {
   type Ap2AuthorizationState,
   type Ap2ReplayStore,

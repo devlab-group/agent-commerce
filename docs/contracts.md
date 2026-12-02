@@ -643,14 +643,17 @@ persistence must not fail the commerce flow.
     `authorization_receipts` groups. The constructor revalidates the
     signing key and issuer. It throws `CONFIG_INVALID` if either method
     group is missing or if `replayStore` or `config.replay` is set.
-  - Call `Ap2AuthorizationProvider.receipts.issue(reservationId, outcome,
-    { requestId, transactionId })` to sign and attempt to store a receipt
-    for a reserved mandate. The outcome is `success` or `paid_not_delivered`.
-    Signing and write errors are logged and reported through
-    `Ap2IssuedReceipt`. A signing failure omits `receipt`. A write
-    failure returns the signed receipt with `storeFailed: true`.
-    `./ap2` exports `Ap2ReceiptIssuer`, `Ap2IssuedReceipt` and
-    `Ap2FinalOutcome`.
+  - Call `Ap2AuthorizationProvider.receipts.issue(reservationId,
+    { requestId, transactionId, delivered })` to sign and attempt to store
+    the `Success` receipt for a reserved mandate whose payment settled.
+    With `delivered: false`, the receipt adds
+    `agent_commerce: { delivered: false }`. It stays a `Success` because the
+    payment spent the mandate, and AP2 lets an agent present an overlapping
+    mandate after an `Error` receipt. Signing and write errors are logged
+    and reported through `Ap2IssuedReceipt`. A signing failure omits
+    `receipt`. A write failure returns the signed receipt with
+    `storeFailed: true`. `./ap2` exports `Ap2ReceiptIssuer` and
+    `Ap2IssuedReceipt`.
   - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
     receipt code. If signing succeeds, `details.authorizationReceipt`
     contains the compact JWS. The refusal retains its original `reason`.
@@ -660,10 +663,8 @@ persistence must not fail the commerce flow.
   - Before verification, the provider looks up the receipt by a digest of
     the issuer-signed JWT. When it finds a receipt, it repeats the stored
     refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`
-    for a stored `Success` or `paid_not_delivered`. Both include the
-    stored receipt.
-  - A `Success` receipt carries the transaction ID as `order_id`, and a
-    `paid_not_delivered` receipt as `agent_commerce.transaction_id`. A
+    for a stored `Success`. Both include the stored receipt.
+  - A `Success` receipt carries the transaction ID as `order_id`. A
     refusal receipt names no transaction: the refusal comes before the
     payment attempt that creates the transaction record.
   - `buildAp2Descriptor(version, { receipts: true })` adds the

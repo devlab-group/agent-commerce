@@ -23,7 +23,6 @@ export {
   type Ap2AuthorizationConfig,
   type Ap2AuthorizationProvider,
   type Ap2AuthorizationProviderOptions,
-  type Ap2FinalOutcome,
   type Ap2IssuedReceipt,
   type Ap2Mode,
   type Ap2ReceiptIssuer,

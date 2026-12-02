@@ -984,7 +984,7 @@ const RECEIPT_CASES: readonly CaseSpec[] = [
       clock.advance(MINUTE);
       const later = receipt('r1', {
         status: 'error',
-        error: 'paid_not_delivered',
+        error: 'invalid_mandate',
         receipt: 'another-signed-receipt',
         createdAt: isoAt(MINUTE),
       });
