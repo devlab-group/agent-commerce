@@ -271,7 +271,7 @@
     "name": "sqlite-receipt-store",
     "kind": "storage",
     "implementationVersion": "<package-version>",
-    "supportedSpec": "sqlite-schema-v6",
+    "supportedSpec": "sqlite-schema-v7",
     "capabilities": [
       "receipts",
       "events",
@@ -280,7 +280,8 @@
       "idempotency-keys",
       "authorization-holds",
       "pending-tasks",
-      "task-records"
+      "task-records",
+      "authorization-receipts"
     ],
     "status": "stable"
   },

@@ -16,6 +16,7 @@ const NEW_TABLES = [
   'legacy_imports',
   'pending_tasks',
   'task_records',
+  'authorization_receipts',
 ];
 
 const schemaOf = (path: string) => {
@@ -119,6 +120,7 @@ describe('schema v5 migration', () => {
           'authorization-holds',
           'pending-tasks',
           'task-records',
+          'authorization-receipts',
         ]),
       );
       expect(await store.health()).toMatchObject({

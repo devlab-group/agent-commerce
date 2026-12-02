@@ -19,6 +19,10 @@ import { SCHEMA_VERSION } from '../../../src/storage/receipts/schema';
 import { createFakeFetch, jsonResponse, makeFakeReceiptStore, makeGatewayConfig } from './fixtures';
 
 const GATEWAY = 'http://127.0.0.1:8080';
+const FIXTURE_V6 = readFileSync(
+  new URL('../storage-receipts/fixtures/receipts-v6.sql', import.meta.url),
+  'utf8',
+);
 const FIXTURE_V4 = readFileSync(
   new URL('../storage-receipts/fixtures/receipts-v4.sql', import.meta.url),
   'utf8',
@@ -395,6 +399,23 @@ describe('runDoctor: the receipt database is read, never changed', () => {
     expect(version()).toBe(4);
   });
 
+  it('warns before the next start migrates a v6 (2.10) database, and leaves it at v6', async () => {
+    const db = new Database(receipts);
+    db.exec(FIXTURE_V6);
+    db.close();
+    const before = sha(receipts);
+
+    const report = await doctorWith(acpConfig(receipts, acp));
+
+    expect(check(report, 'Storage')).toEqual({
+      name: 'Storage',
+      status: 'WARN',
+      detail: `sqlite schema v6; the next start migrates it to v${SCHEMA_VERSION}, which earlier versions cannot open. Run agent-commerce backup first to keep a copy they can`,
+    });
+    expect(sha(receipts)).toBe(before);
+    expect(version()).toBe(6);
+  });
+
   it('fails the unset key that start refuses on a v4 database where ACP ran', async () => {
     seedV4();
     const db = new Database(receipts);
@@ -422,9 +443,9 @@ describe('runDoctor: the receipt database is read, never changed', () => {
 
   it('reads the imports a v5 (2.8) database recorded, and leaves it at v5', async () => {
     await seedCurrent({ acpIdempotency: acp });
-    // Remove the task-record table to recreate schema v5 (2.8.0)
+    // Recreate the 2.8.0 database by dropping the tables added after schema v5
     const db = new Database(receipts);
-    db.exec('DROP TABLE task_records');
+    db.exec('DROP TABLE task_records; DROP TABLE authorization_receipts');
     db.pragma('user_version = 5');
     db.close();
     const [marker] = imports() as { imported_at: string }[];

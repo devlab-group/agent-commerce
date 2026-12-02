@@ -84,6 +84,7 @@ const TABLES_AFTER_V4 = [
   'legacy_imports',
   'pending_tasks',
   'task_records',
+  'authorization_receipts',
 ];
 const FIXTURE_V4 = readFileSync(
   new URL('../../unit/storage-receipts/fixtures/receipts-v4.sql', import.meta.url),

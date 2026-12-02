@@ -156,4 +156,30 @@ describe('SQLite record method inputs', () => {
     await store.init();
     expect(dumpTables(path).task_records).toEqual([]);
   });
+
+  const receipt = {
+    method: 'ap2' as const,
+    reference: 'ref_1',
+    status: 'success' as const,
+    receipt: 'signed',
+    createdAt: isoAt(0),
+  };
+
+  it('refuses an authorization receipt with an unparseable createdAt or an unknown status', async () => {
+    await expect(
+      store.putAuthorizationReceipt({ ...receipt, createdAt: 'not-a-date' }),
+    ).rejects.toMatchObject({ code: 'STORAGE_ERROR' });
+    await expect(
+      store.putAuthorizationReceipt({ ...receipt, status: 'Success' as 'success' }),
+    ).rejects.toMatchObject({ code: 'STORAGE_ERROR' });
+    expect(dumpTables(path).authorization_receipts).toEqual([]);
+  });
+
+  it('stores the createdAt of an authorization receipt as UTC', async () => {
+    const stored = await store.putAuthorizationReceipt({
+      ...receipt,
+      createdAt: '2026-01-01T01:10:00+01:00',
+    });
+    expect(stored.createdAt).toBe('2026-01-01T00:10:00.000Z');
+  });
 });

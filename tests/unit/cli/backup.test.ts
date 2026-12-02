@@ -29,7 +29,16 @@ const FIXTURE_V4 = readFileSync(
   'utf8',
 );
 const NOW = '2026-11-01T12:00:00.000Z';
-// Keep this record valid when the backup is read with the system clock
+const AUTHORIZATION_RECEIPT = {
+  method: 'ap2' as const,
+  reference: 'mandate_backup',
+  status: 'error' as const,
+  receipt: 'signed-receipt',
+  error: 'invalid_mandate',
+  reason: 'unsupported_mandate_type',
+  createdAt: NOW,
+};
+// Use a distant expiry so the task survives reopening the backup on the system clock
 const TASK_RECORD = {
   id: 'task_backup',
   protocol: 'a2a' as const,
@@ -133,6 +142,7 @@ describe('agent-commerce backup', () => {
     const seeded = createSqliteReceiptStore({ path: receipts });
     await seeded.init();
     await seeded.putTaskRecord(TASK_RECORD, { maxRecords: 1 });
+    await seeded.putAuthorizationReceipt(AUTHORIZATION_RECEIPT);
     await seeded.close();
     const live = new Database(receipts);
     live.exec('CREATE TABLE writer_probe (n INTEGER PRIMARY KEY)');
@@ -191,6 +201,9 @@ describe('agent-commerce backup', () => {
     await reopened.init();
     expect((await reopened.health()).detail).toBe(`sqlite schema v${SCHEMA_VERSION} writable`);
     expect(await reopened.getTaskRecord(TASK_RECORD.id)).toEqual(TASK_RECORD);
+    expect(await reopened.getAuthorizationReceipt(AUTHORIZATION_RECEIPT.reference)).toEqual(
+      AUTHORIZATION_RECEIPT,
+    );
     await reopened.close();
   });
 

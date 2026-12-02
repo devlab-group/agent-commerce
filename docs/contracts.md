@@ -338,8 +338,8 @@ persistence must not fail the commerce flow.
   [Sharp Labs](integrations/sharp-labs.md#x402-payments).
 - 2.11.0 adds the experimental `authorization_receipts` group to
   `STORE_METHOD_GROUPS`. Stores that opt in must implement both methods.
-  Existing 2.10 stores need no changes, and the bundled SQLite store omits
-  the group.
+  Existing 2.10 stores need no changes. SQLite supports both methods in
+  schema v7.
   - `putAuthorizationReceipt` must atomically insert the record when its
     `reference` is new and return the stored record. If the reference
     already exists, return the first record without changing it.
@@ -690,9 +690,9 @@ export function createSqliteReceiptStore(
 ): SqliteReceiptStore;
 ```
 
-Creating the store migrates older files to schema v6. `init()` requires v6.
-A 2.8.x store requires v5 and rejects v6 files. To downgrade below 2.9.0,
-restore a copy made before migration.
+`createSqliteReceiptStore` migrates older databases to schema v7. `init()`
+checks that the database is at v7. Version 2.10.x requires schema v6. To
+downgrade below 2.11.0, restore a backup made before migration.
 
 The store removes the top-level `_payment` and `_authorization` fields from
 pending task input before writing it. Hold `metadata` values under

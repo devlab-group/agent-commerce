@@ -35,6 +35,7 @@ import {
 import { PAYMENT_KEY_ENDPOINT_PREFIX } from '../../core/domain/store-records';
 import { PACKAGE_VERSION } from '../../version';
 import { openSqliteDatabase } from '../sqlite';
+import { createAuthorizationReceiptMethods } from './authorization-receipts';
 import { createHoldMethods, ORPHAN_HOLD_WHERE } from './holds';
 import { createIdempotencyMethods, ENDPOINT_HAS_PREFIX } from './idempotency';
 import {
@@ -140,9 +141,8 @@ export interface SqliteReceiptStoreSummary {
   readonly missingLegacyImports: readonly LegacySource[];
 }
 
-/** SQLite supports the optional receipt-store groups other than `authorization_receipts` */
-export interface SqliteReceiptStore
-  extends Required<Omit<ReceiptStore, 'putAuthorizationReceipt' | 'getAuthorizationReceipt'>> {
+/** SQLite implements all optional `ReceiptStore` method groups */
+export interface SqliteReceiptStore extends Required<ReceiptStore> {
   /** Experimental: may change in a minor release */
   summary(options: { readonly orphanHoldMinAgeMs: number }): Promise<SqliteReceiptStoreSummary>;
 }
@@ -542,6 +542,7 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
       'authorization-holds',
       'pending-tasks',
       'task-records',
+      'authorization-receipts',
     ],
     status: 'stable',
   };
@@ -815,6 +816,7 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
     ...createHoldMethods(db, clock),
     ...createPendingTaskMethods(db, clock),
     ...createTaskRecordMethods(db, clock),
+    ...createAuthorizationReceiptMethods(db),
 
     // Reads all unresolved transactions at once. Page this query if large
     // journals make operator diagnostics too costly.
