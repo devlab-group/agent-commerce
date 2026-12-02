@@ -1,7 +1,6 @@
 /**
- * Protocol-neutral records for the receipt store's optional methods:
- * idempotency claims, authorization holds and pending tasks. Adapters and
- * authorization providers map their own data to these types at their boundaries.
+ * Protocol-neutral records for optional receipt-store methods. Adapters
+ * and authorization providers use these types at the store boundary.
  */
 import type { AuthorizationMethodName, IsoTimestamp, ProtocolName } from './common';
 import type { AuthorizationHoldState } from './transaction';
@@ -122,4 +121,25 @@ export interface TaskRecord {
    * set it to false to protect the record from capacity eviction.
    */
   readonly evictable?: boolean;
+}
+
+/**
+ * A provider's signed receipt that callers can reuse when a later request
+ * presents the same authorization. Experimental and subject to change in
+ * a minor release.
+ */
+export interface AuthorizationReceiptRecord {
+  readonly method: AuthorizationMethodName;
+  /** Store-wide key. For AP2, use the receipt reference derived from the issuer-signed JWT's digest */
+  readonly reference: string;
+  readonly status: 'success' | 'error';
+  /** The signed receipt as issued by the provider, a compact JWS for AP2 */
+  readonly receipt: string;
+  /** The receipt's error code for records with `status: 'error'` */
+  readonly error?: string;
+  /** The provider's refusal reason to reuse when the same authorization is refused again */
+  readonly reason?: string;
+  /** The transaction this receipt covers, if any */
+  readonly transactionId?: string;
+  readonly createdAt: IsoTimestamp;
 }

@@ -72,6 +72,7 @@ export type {
   AuthorizationHold,
   AuthorizationHoldReservation,
   AuthorizationHoldResult,
+  AuthorizationReceiptRecord,
   IdempotencyClaim,
   IdempotencyScope,
   IdempotencyUpdate,

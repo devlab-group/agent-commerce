@@ -16,6 +16,7 @@ import type {
   AuthorizationHold,
   AuthorizationHoldReservation,
   AuthorizationHoldResult,
+  AuthorizationReceiptRecord,
   IdempotencyClaim,
   IdempotencyScope,
   IdempotencyUpdate,
@@ -339,6 +340,18 @@ export interface ReceiptStore {
     readonly protocol: ProtocolName;
     readonly groupId: string;
   }): Promise<readonly TaskRecord[]>;
+
+  /**
+   * Stores that support authorization receipts must implement both methods
+   * in this group. Experimental and subject to change in a minor release.
+   *
+   * Atomically insert `record` when its `reference` is new and return the
+   * stored record. If the reference exists, return the first record without
+   * modifying it.
+   */
+  putAuthorizationReceipt?(record: AuthorizationReceiptRecord): Promise<AuthorizationReceiptRecord>;
+  /** Look up a receipt by reference. Experimental and subject to change in a minor release */
+  getAuthorizationReceipt?(reference: string): Promise<AuthorizationReceiptRecord | undefined>;
 
   readonly descriptor: AdapterDescriptor;
   health(): Promise<AdapterHealth>;

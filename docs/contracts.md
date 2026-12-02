@@ -336,6 +336,21 @@ persistence must not fail the commerce flow.
   experimental Sharp Labs scoring produces an entry. The entry includes
   `scorer` and `durationMs` alongside the fields listed in
   [Sharp Labs](integrations/sharp-labs.md#x402-payments).
+- 2.11.0 adds the experimental `authorization_receipts` group to
+  `STORE_METHOD_GROUPS`. Stores that opt in must implement both methods.
+  Existing 2.10 stores need no changes, and the bundled SQLite store omits
+  the group.
+  - `putAuthorizationReceipt` must atomically insert the record when its
+    `reference` is new and return the stored record. If the reference
+    already exists, return the first record without changing it.
+  - `getAuthorizationReceipt` returns the record for a reference, or
+    `undefined` if the store has no match.
+  - `AuthorizationReceiptRecord` holds the signed `receipt`, its `method`,
+    `reference`, `status` (`success` or `error`) and `createdAt`.
+    For an error receipt, `error` holds the receipt's code. The optional
+    `reason` carries the provider's refusal reason, and `transactionId`
+    links the receipt to a transaction.
+  - The methods and record type may change in a minor release.
 
 ### Protocols and gateway
 

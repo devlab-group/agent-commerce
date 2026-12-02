@@ -140,8 +140,9 @@ export interface SqliteReceiptStoreSummary {
   readonly missingLegacyImports: readonly LegacySource[];
 }
 
-/** Implements every optional `ReceiptStore` method */
-export interface SqliteReceiptStore extends Required<ReceiptStore> {
+/** SQLite supports the optional receipt-store groups other than `authorization_receipts` */
+export interface SqliteReceiptStore
+  extends Required<Omit<ReceiptStore, 'putAuthorizationReceipt' | 'getAuthorizationReceipt'>> {
   /** Experimental: may change in a minor release */
   summary(options: { readonly orphanHoldMinAgeMs: number }): Promise<SqliteReceiptStoreSummary>;
 }
