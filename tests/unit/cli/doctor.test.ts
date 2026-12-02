@@ -1,7 +1,9 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { calculateJwkThumbprint } from 'jose';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AP2_UNSUPPORTED } from '../../../src/authorization/ap2/descriptor';
 import { printDoctorReport, runDoctor } from '../../../src/cli/commands/doctor';
@@ -1969,7 +1971,13 @@ describe('runDoctor: AP2', () => {
     const report = await ap2Report({ enabled: false }, []);
 
     expect(report.checks.find((c) => c.name === 'AP2')?.detail).toBe('disabled');
-    for (const name of ['AP2 trust', 'AP2 replay store', 'AP2 resources', 'AP2 unsupported']) {
+    for (const name of [
+      'AP2 trust',
+      'AP2 receipts',
+      'AP2 replay store',
+      'AP2 resources',
+      'AP2 unsupported',
+    ]) {
       expect(report.checks.find((c) => c.name === name)).toBeUndefined();
     }
   });
@@ -2129,6 +2137,165 @@ describe('runDoctor: AP2', () => {
     ]) {
       expect(unsupported?.detail).toContain(capability);
     }
+  });
+
+  describe('AP2 receipts', () => {
+    const ISSUER = 'https://merchant.example';
+    const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      format: 'jwk',
+    }) as { x: string; y: string; d: string };
+    const receipts = { signingKey: JSON.stringify(jwk), issuer: ISSUER };
+    let kid: string;
+
+    // Model the discovery entry with the RFC 7638 thumbprint from jose
+    const published = (issuer = ISSUER, keyId = kid) => ({
+      ...wellKnownBody(),
+      authorization: {
+        ap2: {
+          receipts: {
+            issuer,
+            keys: [{ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, kid: keyId, alg: 'ES256' }],
+            status: 'experimental',
+          },
+        },
+      },
+    });
+
+    // Omit the discovery body to simulate an unreachable gateway
+    async function receiptsCheck(settings: typeof receipts | undefined, body?: unknown) {
+      const report = await runDoctor(
+        { gatewayUrl: GATEWAY },
+        {
+          fetchImpl:
+            body === undefined
+              ? createFakeFetch({})
+              : healthyFetch({
+                  [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(body),
+                }),
+          loadConfig: async () => ({
+            ...makeGatewayConfig(),
+            resources: [gatedResource()],
+            authorization: {
+              ap2: enabledAp2({
+                replay: undefined,
+                ...(settings !== undefined ? { receipts: settings } : {}),
+              }) as NonNullable<GatewayConfig['authorization']>['ap2'],
+            },
+          }),
+          createStore: () => makeFakeReceiptStore(),
+        },
+      );
+      return report.checks.find((c) => c.name === 'AP2 receipts');
+    }
+
+    beforeEach(async () => {
+      kid = await calculateJwkThumbprint({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y });
+    });
+
+    it('passes when the gateway publishes the local issuer and key, naming both', async () => {
+      expect(await receiptsCheck(receipts, published())).toEqual({
+        name: 'AP2 receipts',
+        status: 'PASS',
+        detail: `Checkout Receipts (experimental) - iss=${ISSUER}, kid=${kid}`,
+      });
+    });
+
+    it.each([
+      ['another key, as after a rotation without a restart', () => published(ISSUER, 'old-kid')],
+      ['another issuer', () => published('https://old.example')],
+    ])('fails when the gateway signs with %s', async (_label, body) => {
+      const check = await receiptsCheck(receipts, body());
+      expect(check?.status).toBe('FAIL');
+      expect(check?.detail).toContain(`but local config gives iss=${ISSUER}, kid=${kid}`);
+      expect(check?.detail).toContain('restart it');
+    });
+
+    it.each([
+      ['no authorization block', wellKnownBody()],
+      ['an authorization block without ap2', { ...wellKnownBody(), authorization: {} }],
+    ])(
+      'fails when local config enables receipts and the gateway publishes %s',
+      async (_label, body) => {
+        const check = await receiptsCheck(receipts, body);
+        expect(check?.status).toBe('FAIL');
+        expect(check?.detail).toBe(
+          `Local config enables Checkout Receipts, but the gateway at ${GATEWAY} publishes no receipt key; the gateway may be running an older config - restart it`,
+        );
+      },
+    );
+
+    it('fails when the gateway publishes a key that local config does not enable', async () => {
+      const check = await receiptsCheck(undefined, published());
+      expect(check?.status).toBe('FAIL');
+      expect(check?.detail).toContain(
+        `signs Checkout Receipts as ${ISSUER}, but local config does not enable authorization.ap2.receipts`,
+      );
+    });
+
+    it.each([
+      ['publishes none', wellKnownBody()],
+      ['is unreachable', undefined],
+    ])(
+      'warns that AP2 requires receipts when none are configured and the gateway %s',
+      async (_label, body) => {
+        expect(await receiptsCheck(undefined, body)).toEqual({
+          name: 'AP2 receipts',
+          status: 'WARN',
+          detail:
+            'AP2 v0.2.0 requires a Checkout Receipt for every accepted or rejected Checkout Mandate; set authorization.ap2.receipts to issue them',
+        });
+      },
+    );
+
+    it('reports the local key as undetermined when the gateway is unreachable', async () => {
+      expect(await receiptsCheck(receipts)).toEqual({
+        name: 'AP2 receipts',
+        status: 'INFO',
+        detail: `Checkout Receipts enabled (experimental), iss=${ISSUER}, kid=${kid} from local config; the gateway's receipt key could not be read`,
+        undetermined: 'unreachable',
+      });
+    });
+
+    it.each([
+      ['a non-object block', { ...wellKnownBody(), authorization: 'ap2' }],
+      ['a non-object ap2 member', { ...wellKnownBody(), authorization: { ap2: 'on' } }],
+      [
+        'a non-object receipts member',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: 'on' } } },
+      ],
+      [
+        'keys that are not a list',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: 'k' } } } },
+      ],
+      [
+        'a key that is not an object',
+        {
+          ...wellKnownBody(),
+          authorization: { ap2: { receipts: { issuer: ISSUER, keys: ['k'] } } },
+        },
+      ],
+      [
+        'a key without a kid',
+        {
+          ...wellKnownBody(),
+          authorization: { ap2: { receipts: { issuer: ISSUER, keys: [{ kty: 'EC' }] } } },
+        },
+      ],
+      [
+        'no keys',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: [] } } } },
+      ],
+    ])('reports %s as unreadable, without blaming reachability', async (_label, body) => {
+      const check = await receiptsCheck(receipts, body);
+      expect(check?.status).toBe('INFO');
+      expect(check?.detail).toContain("the gateway's receipt key could not be read");
+      expect(check).not.toHaveProperty('undetermined');
+    });
+
+    it('never prints the private key', async () => {
+      const check = await receiptsCheck(receipts, published(ISSUER, 'old-kid'));
+      expect(JSON.stringify(check)).not.toContain(jwk.d);
+    });
   });
 });
 

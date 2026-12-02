@@ -122,7 +122,6 @@ describe('descriptors publish their record', () => {
     ['mcp', buildMcpDescriptor('test')],
     ['a2a', buildA2aDescriptor('test')],
     ['acp', buildAcpDescriptor('test')],
-    ['ap2', buildAp2Descriptor('test')],
     ['mpp', MPP_DESCRIPTOR],
   ];
 
@@ -238,6 +237,26 @@ describe('x402 descriptor across the configuration matrix', () => {
     const seen = new Set<string>();
     for (const [label, x402] of Object.entries(X402_MATRIX)) {
       const descriptor = await x402Descriptor(x402);
+      expect(featureNames(record), label).toEqual(
+        expect.arrayContaining([...descriptor.capabilities]),
+      );
+      expect(descriptor.status, label).toBe(descriptorStatus(record));
+      expect(descriptor.unsupported, label).toEqual(exclusionNames(record));
+      expect(descriptor.supportedSpec, label).toContain(record.spec?.revisions[0]);
+      for (const capability of descriptor.capabilities) seen.add(capability);
+    }
+    expect([...seen].sort()).toEqual(featureNames(record).sort());
+  });
+});
+
+// Check that the two receipt settings cover all recorded AP2 capabilities
+describe('ap2 descriptor with receipts on and off', () => {
+  it('claims only recorded features, and the matrix reaches all of them', () => {
+    const record = records.ap2;
+    const seen = new Set<string>();
+    for (const receipts of [false, true]) {
+      const descriptor = buildAp2Descriptor('test', { receipts });
+      const label = `receipts ${receipts ? 'on' : 'off'}`;
       expect(featureNames(record), label).toEqual(
         expect.arrayContaining([...descriptor.capabilities]),
       );

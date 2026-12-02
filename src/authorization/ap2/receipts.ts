@@ -12,7 +12,7 @@ import { isCommerceError } from '../../core';
 import { AUTHORIZATION_RECEIPT_DETAIL } from '../../core/domain/wire';
 import { redactedErrorText } from '../../core/errors';
 import type { StoreGroupMethods } from '../../core/store-method-groups';
-import { AP2_SIGNING_ALGORITHM } from './constants';
+import { type AP2_JWK_CURVE, type AP2_KEY_TYPE, AP2_SIGNING_ALGORITHM } from './constants';
 import {
   type Ap2ErrorContext,
   ap2Rejected,
@@ -35,6 +35,18 @@ export interface Ap2IssuedReceipt {
   readonly storeFailed: boolean;
 }
 
+/** Public JWK used to verify Checkout Receipts. Experimental. */
+export interface Ap2ReceiptPublicKey {
+  readonly kty: typeof AP2_KEY_TYPE;
+  readonly crv: typeof AP2_JWK_CURVE;
+  readonly x: string;
+  readonly y: string;
+  /** RFC 7638 thumbprint used as the receipt header's `kid` */
+  readonly kid: string;
+  readonly alg: typeof AP2_SIGNING_ALGORITHM;
+  readonly use: 'sig';
+}
+
 /**
  * Issues the `Success` receipt for a reserved mandate whose payment settled,
  * with `delivered` false when the buyer never received the response.
@@ -42,6 +54,10 @@ export interface Ap2IssuedReceipt {
  * Experimental and subject to change in a minor release.
  */
 export interface Ap2ReceiptIssuer {
+  /** Value this issuer writes to each receipt's `iss` claim */
+  readonly issuer: string;
+  /** Verification key published through `/.well-known/agent-commerce` */
+  readonly publicKey: Ap2ReceiptPublicKey;
   issue(
     reservationId: string,
     purchase: {
@@ -127,7 +143,10 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
     }
   }
 
+  const { kty, crv, x, y } = key.publicJwk;
   return {
+    issuer,
+    publicKey: { kty, crv, x, y, kid: key.kid, alg: AP2_SIGNING_ALGORITHM, use: 'sig' },
     async issue(reservationId, purchase) {
       if (!reservationId.startsWith(REFERENCE_PREFIX)) {
         logger.error(

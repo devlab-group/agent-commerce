@@ -26,6 +26,7 @@ export {
   type Ap2IssuedReceipt,
   type Ap2Mode,
   type Ap2ReceiptIssuer,
+  type Ap2ReceiptPublicKey,
   type Ap2ReceiptsConfig,
   type Ap2RejectionReason,
   type Ap2SigningKey,

@@ -211,7 +211,13 @@ export async function runDoctor(
   // protocol and AP2 checks can report the status of deprecated store keys.
   const storage = await storageChecks(config, createStore);
   checks.push(...protocolChecks(config, wellKnown, storage.legacy, liveCause));
-  checks.push(...ap2Checks(config, storage.legacy));
+  checks.push(
+    ...ap2Checks(config, storage.legacy, {
+      body: wellKnown?.ok ? wellKnown.body : undefined,
+      gatewayUrl,
+      liveCause,
+    }),
+  );
   checks.push(
     ...(await paymentChecks(
       config,

@@ -11,6 +11,8 @@
  * never appears.
  */
 
+import type { Ap2AuthorizationProvider } from '../authorization/ap2/provider';
+import type { Ap2ReceiptPublicKey } from '../authorization/ap2/receipts';
 import type { GatewayConfig } from '../config';
 import type { X402OptionConfig } from '../config/schema';
 import type {
@@ -29,6 +31,7 @@ import {
 import { x402OfferName } from '../payments/x402/options';
 import { X402_DEFAULT_PAYMENT_FLOW, type X402PaymentFlow } from '../payments/x402/payment-flow';
 import type { X402PaymentProvider } from '../payments/x402/provider/types';
+import ap2Record from '../support/ap2.json' with { type: 'json' };
 import { type FeatureStatus, featureStatus } from '../support/claims';
 import x402Record from '../support/x402.json' with { type: 'json' };
 import { PACKAGE_VERSION } from '../version';
@@ -39,6 +42,7 @@ import type { ProbedAdapter, ProbedProvider } from './readiness';
 const GATEWAY_SUPPORTED_SPEC = 'agent-commerce/v1.0.0';
 
 const QUOTE_STATUS = featureStatus(x402Record, 'erc-8409-quotes');
+const RECEIPTS_STATUS = featureStatus(ap2Record, 'checkout-receipts');
 
 /**
  * The protocol block as published, not as configured.
@@ -68,6 +72,8 @@ export interface WellKnownDocument {
    * a payment rail and must never be selectable as one.
    */
   readonly authorizationProviders: readonly AdapterDescriptor[];
+  /** Published when the AP2 provider exposes a Checkout Receipt issuer */
+  readonly authorization?: { readonly ap2: { readonly receipts: WellKnownAp2Receipts } };
   readonly store: AdapterDescriptor;
   readonly payments: {
     readonly x402?: {
@@ -146,6 +152,18 @@ export interface WellKnownX402Quote {
   readonly requestScheme: string;
   /** The key in `PaymentRequired.extensions` that carries the quotes */
   readonly extension: string;
+  readonly status: FeatureStatus;
+}
+
+/**
+ * Gateway discovery fields for verifying AP2 Checkout Receipts. The
+ * receipt signing key is separate from the trusted checkout issuer keys.
+ */
+export interface WellKnownAp2Receipts {
+  /** The signing issuer's `iss` value */
+  readonly issuer: string;
+  /** Public JWKs for a verifier such as jose's `createLocalJWKSet` */
+  readonly keys: readonly Ap2ReceiptPublicKey[];
   readonly status: FeatureStatus;
 }
 
@@ -231,6 +249,19 @@ function publicQuote(providers: readonly PaymentProvider[]): WellKnownX402Quote 
   return { issuer, requestScheme, extension, status: QUOTE_STATUS };
 }
 
+// Copy only the public verification fields into the unauthenticated response
+function publicReceipts(
+  providers: readonly AuthorizationProvider[],
+): WellKnownAp2Receipts | undefined {
+  const ap2 = providers.find((provider) => provider.name === 'ap2') as
+    | Ap2AuthorizationProvider
+    | undefined;
+  if (ap2?.receipts === undefined) return undefined;
+  const { issuer, publicKey } = ap2.receipts;
+  const { kty, crv, x, y, kid, alg, use } = publicKey;
+  return { issuer, keys: [{ kty, crv, x, y, kid, alg, use }], status: RECEIPTS_STATUS };
+}
+
 export function buildWellKnownDocument(options: BuildWellKnownOptions): WellKnownDocument {
   const adapters = options.adapters.map(({ descriptor, health }) => ({
     ...descriptor,
@@ -243,6 +274,7 @@ export function buildWellKnownDocument(options: BuildWellKnownOptions): WellKnow
   const x402Health = probed('x402');
   const x402Options = x402?.options !== undefined && x402.options.length > 1 ? x402.options : [];
   const quote = publicQuote(options.paymentProviders);
+  const receipts = publicReceipts(options.authorizationProviders);
 
   return {
     gateway: {
@@ -254,6 +286,7 @@ export function buildWellKnownDocument(options: BuildWellKnownOptions): WellKnow
     adapters,
     paymentProviders: options.paymentProviders.map((provider) => provider.descriptor),
     authorizationProviders: options.authorizationProviders.map((provider) => provider.descriptor),
+    ...(receipts !== undefined ? { authorization: { ap2: { receipts } } } : {}),
     store: options.store.descriptor,
     payments: {
       ...(x402 !== undefined

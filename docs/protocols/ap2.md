@@ -4,9 +4,9 @@
 Mandate before a paid resource settles. AP2 is disabled unless configured with
 `enabled: true`.
 
-This is merchant-side mandate verification, not a complete AP2 Merchant
-implementation. The AP2 provider verifies closed mandates but does not issue
-mandates or signed Checkout Receipts.
+The gateway verifies closed mandates from configured trusted issuers.
+Set `authorization.ap2.receipts.enabled` to `true` to sign Checkout
+Receipts for eligible outcomes.
 
 | Property      | Supported value                                           |
 | ------------- | --------------------------------------------------------- |
@@ -372,8 +372,11 @@ npm install @devlab.group/agent-commerce jose @sd-jwt/core canonicalize
 
 `agent-commerce doctor` reports the AP2 pin, trusted issuer ids and key
 counts, where holds are stored, gated resources and unsupported list.
-`GET /.well-known/agent-commerce` reports the descriptor under
-`authorizationProviders`.
+When AP2 is enabled, `doctor` also checks whether the gateway advertises the
+receipt issuer and key ID from local config. `GET /.well-known/agent-commerce`
+lists the AP2 descriptor under `authorizationProviders` and publishes the
+issuer and public verification key under `authorization.ap2.receipts` when
+receipt signing is enabled.
 
 Whoever creates an AP2 provider must call `close()`. The application
 composition root does so after `gateway.close()`; `createGateway()` itself
@@ -417,7 +420,6 @@ The AP2 descriptor in `GET /.well-known/agent-commerce` lists these names in
 - `signature algorithms other than ES256`
 - `digest algorithms other than sha-256`
 - `mandate issuance`
-- `checkout receipts`
 - `AP2 transport adapter or /.well-known/ap2`: HTTP, MCP and A2A carry the mandate in the gateway's own carriers; AP2 v0.2.0 defines none.
 - `AP2 as a payment rail`
 - `AP2 over the ACP checkout adapter`

@@ -244,7 +244,8 @@
         "merchant-checkout-jwt-binding",
         "agent-commerce/ap2/checkout/v1",
         "purchase-binding",
-        "replay-defence"
+        "replay-defence",
+        "checkout-receipts"
       ],
       "status": "experimental",
       "unsupported": [
@@ -262,13 +263,31 @@
         "signature algorithms other than ES256",
         "digest algorithms other than sha-256",
         "mandate issuance",
-        "checkout receipts",
         "AP2 transport adapter or /.well-known/ap2",
         "AP2 as a payment rail",
         "AP2 over the ACP checkout adapter"
       ]
     }
   ],
+  "authorization": {
+    "ap2": {
+      "receipts": {
+        "issuer": "https://gateway.example",
+        "keys": [
+          {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "gSZVkEESZf_JtPCPeAo6T5v2YZyoJM_HT1ob-swwHEI",
+            "y": "nqbHqJ9BekY7C1_aQLlf-gGwDCP0AaLsAvRwPpm31ik",
+            "kid": "c2sg_rprn6NOtB7VvWZA92T5SVozz11lt7K1pTcoRQY",
+            "alg": "ES256",
+            "use": "sig"
+          }
+        ],
+        "status": "experimental"
+      }
+    }
+  },
   "store": {
     "name": "sqlite-receipt-store",
     "kind": "storage",

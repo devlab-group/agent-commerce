@@ -8,6 +8,7 @@ process.env['NODE_ENV'] = 'test';
 
 import type {
   AdapterHealthComponent,
+  AuthorizationProvider,
   BackendExecutor,
   CanonicalRequest,
   Clock,
@@ -399,6 +400,59 @@ describe('createGateway HTTP surface', () => {
     const plain = await wellKnown(createFakePaymentProvider());
     expect(plain.payments.x402).not.toHaveProperty('quote');
     expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
+  });
+
+  it('publishes the AP2 receipt key member by member, and nothing without receipts', async () => {
+    const publicKey = {
+      kty: 'EC',
+      crv: 'P-256',
+      x: 'X-COORDINATE',
+      y: 'Y-COORDINATE',
+      kid: 'KEY-ID',
+      alg: 'ES256',
+      use: 'sig',
+    } as const;
+    const ap2 = (receipts?: object): AuthorizationProvider => {
+      const unused = async (): Promise<never> => {
+        throw new Error('not called');
+      };
+      const provider: AuthorizationProvider = {
+        name: 'ap2',
+        descriptor: {
+          name: 'ap2',
+          kind: 'authorization',
+          implementationVersion: 'test',
+          supportedSpec: 'ap2/v0.2.0',
+          capabilities: [],
+          status: 'experimental',
+        },
+        requirement: { method: 'ap2', version: '0.2.0' },
+        verifyAndReserve: unused,
+        consume: unused,
+        release: unused,
+        markUncertain: unused,
+        health: async () => ({ status: 'pass', checkedAt: '2026-01-01T00:00:00.000Z' }),
+      };
+      return receipts === undefined ? provider : Object.assign(provider, { receipts });
+    };
+    const wellKnown = async (provider: AuthorizationProvider) => {
+      const gateway = await buildGateway({ authorizationProviders: [provider] });
+      return (
+        await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+      ).json();
+    };
+
+    // Include a private `d` field in the fixture to verify discovery omits it
+    const signing = await wellKnown(
+      ap2({ issuer: 'https://merchant.example', publicKey: { ...publicKey, d: 'PRIVATE-D' } }),
+    );
+    expect(signing.authorization).toEqual({
+      ap2: {
+        receipts: { issuer: 'https://merchant.example', keys: [publicKey], status: 'experimental' },
+      },
+    });
+    expect(JSON.stringify(signing)).not.toContain('PRIVATE-D');
+    expect(await wellKnown(ap2())).not.toHaveProperty('authorization');
   });
 
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {

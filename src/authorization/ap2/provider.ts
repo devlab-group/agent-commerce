@@ -260,7 +260,15 @@ export function createAp2AuthorizationProvider(
     descriptor: buildAp2Descriptor(PACKAGE_VERSION, { receipts: receipts !== undefined }),
     requirement,
     verifyAndReserve,
-    ...(receipts !== undefined ? { receipts: { issue: receipts.issue } } : {}),
+    ...(receipts !== undefined
+      ? {
+          receipts: {
+            issuer: receipts.issuer,
+            publicKey: receipts.publicKey,
+            issue: receipts.issue,
+          },
+        }
+      : {}),
 
     consume: (reservationId, context) => finalize('consume', reservationId, context),
     release: (reservationId, context) => finalize('release', reservationId, context),

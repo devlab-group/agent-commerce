@@ -25,7 +25,9 @@ import {
   type PaymentRequirement,
   type ReceiptStore,
 } from '../../../src/core';
+import { buildWellKnownDocument } from '../../../src/gateway/well-known';
 import { createSqliteReceiptStore, type SqliteReceiptStore } from '../../../src/storage/receipts';
+import { makeGatewayConfig } from '../gateway/helpers';
 import {
   assemblePresentation,
   CHECKOUT_ISSUER,
@@ -679,6 +681,29 @@ describe('final receipts', () => {
   async function reserved(ap2: Ap2AuthorizationProvider): Promise<string> {
     return (await ap2.verifyAndReserve(context(await mandate()))).reservationId;
   }
+
+  it('verifies against the key and issuer the well-known document publishes', async () => {
+    const ap2 = provider();
+    const issued = await ap2.receipts?.issue(await reserved(ap2), settled(true));
+    const document = buildWellKnownDocument({
+      config: makeGatewayConfig(),
+      paymentProviders: [],
+      authorizationProviders: [ap2],
+      store,
+      adapters: [],
+    });
+    const published = document.authorization?.ap2.receipts;
+    if (published === undefined) throw new Error('the document publishes no receipt key');
+
+    const { payload } = await jwtVerify(
+      issued?.receipt as string,
+      createLocalJWKSet({ keys: [...published.keys] }),
+      { issuer: published.issuer },
+    );
+    expect(payload['iss']).toBe(ISSUER);
+    // Check that discovery omits the private key material
+    expect(JSON.stringify(document)).not.toContain(JSON.parse(SIGNING_KEY).d);
+  });
 
   it('signs and stores Success with the transaction as order_id', async () => {
     const ap2 = provider();

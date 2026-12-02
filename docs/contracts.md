@@ -652,8 +652,14 @@ persistence must not fail the commerce flow.
     mandate after an `Error` receipt. Signing and write errors are logged
     and reported through `Ap2IssuedReceipt`. A signing failure omits
     `receipt`. A write failure returns the signed receipt with
-    `storeFailed: true`. `./ap2` exports `Ap2ReceiptIssuer` and
-    `Ap2IssuedReceipt`.
+    `storeFailed: true`. `./ap2` exports `Ap2ReceiptIssuer`,
+    `Ap2ReceiptPublicKey` and `Ap2IssuedReceipt`.
+  - `receipts.issuer` supplies the receipt's `iss` claim.
+    `receipts.publicKey` is a public JWK with its RFC 7638 thumbprint as
+    `kid`, plus `alg: 'ES256'` and `use: 'sig'`. The gateway publishes
+    the issuer and public key at `authorization.ap2.receipts` in
+    `/.well-known/agent-commerce` (`WellKnownAp2Receipts`). Pass the
+    public `keys` array as `{ keys }` to jose's `createLocalJWKSet`.
   - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
     receipt code. If signing succeeds, `details.authorizationReceipt`
     contains the compact JWS. The refusal retains its original `reason`.
@@ -1023,6 +1029,37 @@ export interface Ap2AuthorizationProviderOptions {
 
 export interface Ap2AuthorizationProvider extends AuthorizationProvider {
   close(): void;
+  /** Experimental: present when `config.receipts` is set */
+  readonly receipts?: Ap2ReceiptIssuer;
+}
+
+/** Experimental */
+export interface Ap2ReceiptIssuer {
+  readonly issuer: string; // the `iss` claim of every receipt
+  readonly publicKey: Ap2ReceiptPublicKey; // published in /.well-known/agent-commerce
+  issue(
+    reservationId: string,
+    purchase: {
+      readonly requestId: string;
+      readonly transactionId: string;
+      readonly delivered: boolean;
+    },
+  ): Promise<Ap2IssuedReceipt>;
+}
+
+export interface Ap2ReceiptPublicKey {
+  readonly kty: 'EC';
+  readonly crv: 'P-256';
+  readonly x: string;
+  readonly y: string;
+  readonly kid: string; // RFC 7638 thumbprint, the `kid` in every receipt header
+  readonly alg: 'ES256';
+  readonly use: 'sig';
+}
+
+export interface Ap2IssuedReceipt {
+  readonly receipt?: string; // the compact JWS, absent when signing failed
+  readonly storeFailed: boolean;
 }
 
 export function createAp2AuthorizationProvider(
@@ -1044,7 +1081,14 @@ export type Ap2AuthorizationConfig =
       readonly requireMandateExpiry?: boolean;
       /** @deprecated CLI start imports the 2.5 file into the receipt store */
       readonly replay?: { readonly path: string };
+      /** Experimental */
+      readonly receipts?: Ap2ReceiptsConfig;
     };
+
+export interface Ap2ReceiptsConfig {
+  readonly signingKey: string; // private P-256 JWK as JSON, or unencrypted PKCS#8 PEM
+  readonly issuer: string; // defaults to merchant.publicBaseUrl in config
+}
 
 export type EnabledAp2Config = Extract<Ap2AuthorizationConfig, { enabled: true }>;
 

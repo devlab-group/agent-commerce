@@ -38,7 +38,8 @@
     { "name": "merchant-checkout-jwt-binding", "status": "experimental" },
     { "name": "agent-commerce/ap2/checkout/v1", "status": "experimental" },
     { "name": "purchase-binding", "status": "experimental" },
-    { "name": "replay-defence", "status": "experimental" }
+    { "name": "replay-defence", "status": "experimental" },
+    { "name": "checkout-receipts", "status": "experimental" }
   ],
   "exclusions": [
     { "name": "autonomous mode" },
@@ -61,7 +62,6 @@
     { "name": "signature algorithms other than ES256" },
     { "name": "digest algorithms other than sha-256" },
     { "name": "mandate issuance" },
-    { "name": "checkout receipts" },
     {
       "name": "AP2 transport adapter or /.well-known/ap2",
       "note": "HTTP, MCP and A2A carry the mandate in the gateway's own carriers; AP2 v0.2.0 defines none."
