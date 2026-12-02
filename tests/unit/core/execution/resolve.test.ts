@@ -452,7 +452,7 @@ describe('late authorization receipts', () => {
     expect(issued).toEqual([[reference, UNDELIVERED]]);
   });
 
-  it('issues nothing for a delivered purchase whose hold step was lost', async () => {
+  it('issues a delivered Success for a delivered purchase whose hold step was lost', async () => {
     const { reference } = await seed(1, { status: 'settled' });
     await recordBackendSuccess(1, true);
     const { provider, issued } = issuingProvider();
@@ -461,7 +461,7 @@ describe('late authorization receipts', () => {
 
     expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
     expect(replay.stateOf(reference)).toBe('consumed');
-    expect(issued).toEqual([]);
+    expect(issued).toEqual([[reference, { ...UNDELIVERED, delivered: true }]]);
   });
 
   it('issues nothing when the hold is released', async () => {

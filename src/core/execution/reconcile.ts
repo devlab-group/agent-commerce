@@ -559,8 +559,10 @@ async function alignHold(
   return holdEntry(transaction, target, true);
 }
 
-// Treat the purchase as delivered only when the journal reports `delivered`
-// and has a saved receipt ID. A withheld 2xx response can also read as `delivered`.
+// Issue on every consume: the store keeps a receipt saved earlier, and this
+// one fills the gap when the pipeline's write failed. The purchase counts as
+// delivered only when the journal reports `delivered` and has a saved receipt
+// ID, because a withheld 2xx response also reads as `delivered`.
 async function lateReceipt(
   transaction: Transaction,
   provider: AuthorizationProvider,
@@ -572,11 +574,10 @@ async function lateReceipt(
   const delivered =
     transaction.receiptId !== undefined &&
     transactionState(transaction, deps.clock.nowIso()) === 'delivered';
-  if (delivered) return;
   await issueFinalReceipt(
     issuer,
     authorization.reservationId,
-    { requestId: transaction.requestId, transactionId: transaction.id, delivered: false },
+    { requestId: transaction.requestId, transactionId: transaction.id, delivered },
     deps.logger,
   );
 }

@@ -685,10 +685,10 @@ persistence must not fail the commerce flow.
     carries it in `details.authorizationReceipt`.
   - The pipeline skips final receipt issuance if settlement was refused,
     never submitted or uncertain, or if the backend failed before settlement.
-  - When `reconcile` or `resolve` consumes a hold, it requests an
-    undelivered `Success` unless the journal reports `delivered` and has a
-    saved receipt ID. A withheld response can read as `delivered` after
-    a 2xx backend result, so the journal's state alone is insufficient.
+  - When `reconcile` or `resolve` consumes a hold, it requests a `Success`
+    marked delivered only when the journal reports `delivered` and has a
+    saved receipt ID: a withheld response can read as `delivered` after a
+    2xx backend result. The store keeps any receipt saved earlier.
   - An issuer exception or signing failure leaves the purchase outcome
     intact and omits the signed receipt. If the write fails during the
     purchase flow, the pipeline keeps the signed receipt and records
