@@ -378,7 +378,10 @@ The gateway skips receipt issuance for a missing or refused payment proof
 (402), a missing mandate (`AUTHORIZATION_REQUIRED`), an unavailable
 verifier or store (503), or a reserved or uncertain hold (409). It also
 skips issuance when settlement is refused, never submitted or uncertain,
-or the backend fails before settlement.
+or the backend fails before settlement. If no receipt is already stored,
+a refused presentation of a reserved, consumed or uncertain mandate
+produces no `Error` receipt. This avoids inviting an overlapping purchase
+while the mandate is held or already spent.
 
 Some refusals leave the same mandate eligible for another request. A
 purchase mismatch, a missing or extra disclosure, or a token that may
@@ -416,7 +419,9 @@ fixed client message in `error_description`.
 
 The gateway stores eligible refusal receipts only after verifying the
 mandate signature. This lets a later trust change admit a previously
-untrusted issuer or key. SQLite keeps the first receipt for each reference.
+untrusted issuer or key. SQLite keeps the first
+receipt for each reference. If a later write finds that receipt, the
+provider returns the stored receipt or refusal outcome.
 
 ### Carriers
 
@@ -510,7 +515,7 @@ it.
 
 <!-- support-record:begin deviations -->
 
-- **AP2 v0.2.0 `specification.md` §Checkout Mandate, §Verification**: AP2 requires a Checkout Receipt on every accepted or rejected mandate, including each failed verification step. Some refusals leave the mandate available for another request. The gateway releases the hold after a refused or unsubmitted settlement, a backend failure before settlement, or a resolution of `rejected`. A purchase mismatch or a token that may become valid later also leaves the mandate unspent. A final receipt in these cases could prevent a retry or conflict with a later `Success`. Tests: `tests/integration/ap2-x402-conformance.test.ts`, `tests/unit/authorization-ap2/receipts.test.ts`.
+- **AP2 v0.2.0 `specification.md` §Checkout Mandate, §Verification**: AP2 requires a Checkout Receipt on every accepted or rejected mandate, including each failed verification step. Some refusals leave the mandate available for another request. The gateway releases the hold after a refused or unsubmitted settlement, a backend failure before settlement, or a resolution of `rejected`. A purchase mismatch or a token that may become valid later also leaves the mandate unspent. A final receipt in these cases could prevent a retry or conflict with a later `Success`. If no receipt is already stored, the gateway also omits refusal receipts for reserved, consumed or uncertain holds. An `Error` could imply reuse is safe or conflict with the purchase's eventual `Success`. Tests: `tests/integration/ap2-x402-conformance.test.ts`, `tests/unit/authorization-ap2/receipts.test.ts`.
 - **AP2 v0.2.0 `specification.md` §Dispute; `agent_authorization.md` Mandate Receipt `reference`**: The gateway uses the base64url-encoded SHA-256 digest of the closed mandate's issuer-signed JWT. It takes the last `~~` segment up to its first `~`, matching the SDK's `MandateClient.get_closed_mandate_jwt`. The specification uses the `sd_hash` calculation, which includes the presented disclosures and can change with each selection. Reported upstream: [AP2 #405](https://github.com/google-agentic-commerce/AP2/issues/405) and [PR #406](https://github.com/google-agentic-commerce/AP2/pull/406), which proposes using the SDK calculation in §Dispute. Tests: `tests/unit/authorization-ap2/receipts.test.ts`, `tests/unit/authorization-ap2/sdk-vectors.test.ts`.
 - **AP2 v0.2.0 `agent_authorization.md` Mandate Receipt `result`**: The gateway uses `status` with `Success` or `Error`, matching the v0.2.0 `checkout_receipt.json` schema and the SDK's `CheckoutReceipt` model. The specification text uses `result` with `success` or `error`. Reported upstream: [AP2 #374](https://github.com/google-agentic-commerce/AP2/issues/374). Tests: `tests/unit/authorization-ap2/receipts.test.ts`, `tests/unit/authorization-ap2/sdk-vectors.test.ts`.
 - **AP2 v0.2.0 `agent_authorization.md` Errors**: The gateway uses `invalid_mandate` for unsupported mandate types such as `mandate.payment.1`. AP2 has no error specific to an unsupported type. `mandates_not_supported` means the action does not accept mandates at all. An open mandate, a constraint or an agent key binding gets `unresolved_constraint`. Tests: `tests/unit/authorization-ap2/receipts.test.ts`.

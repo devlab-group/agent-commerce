@@ -82,6 +82,7 @@ export async function signReceipt(entry: ReceiptCase, inputs: SigningInputs): Pr
     store: {
       putAuthorizationReceipt: async (record: AuthorizationReceiptRecord) => record,
       getAuthorizationReceipt: async () => undefined,
+      getAuthorizationHoldState: async () => undefined,
     },
     clock: { now: () => at, nowIso: () => at.toISOString(), monotonicMs: () => 0 },
     logger: NOOP_LOGGER,

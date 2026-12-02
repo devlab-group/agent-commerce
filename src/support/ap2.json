@@ -111,7 +111,7 @@
   ],
   "deviations": [
     {
-      "summary": "AP2 requires a Checkout Receipt on every accepted or rejected mandate, including each failed verification step. Some refusals leave the mandate available for another request. The gateway releases the hold after a refused or unsubmitted settlement, a backend failure before settlement, or a resolution of `rejected`. A purchase mismatch or a token that may become valid later also leaves the mandate unspent. A final receipt in these cases could prevent a retry or conflict with a later `Success`.",
+      "summary": "AP2 requires a Checkout Receipt on every accepted or rejected mandate, including each failed verification step. Some refusals leave the mandate available for another request. The gateway releases the hold after a refused or unsubmitted settlement, a backend failure before settlement, or a resolution of `rejected`. A purchase mismatch or a token that may become valid later also leaves the mandate unspent. A final receipt in these cases could prevent a retry or conflict with a later `Success`. If no receipt is already stored, the gateway also omits refusal receipts for reserved, consumed or uncertain holds. An `Error` could imply reuse is safe or conflict with the purchase's eventual `Success`.",
       "spec": "AP2 v0.2.0 `specification.md` §Checkout Mandate, §Verification",
       "tests": [
         "tests/integration/ap2-x402-conformance.test.ts",

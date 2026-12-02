@@ -1,6 +1,6 @@
 /**
- * Sign AP2 Checkout Receipts with the dedicated key. Keep the first stored
- * receipt for each mandate and look it up before verification.
+ * Sign AP2 Checkout Receipts with the dedicated key. Look up stored
+ * receipts before verification and reuse the first record when writes collide.
  *
  * Preserve the purchase or refusal outcome if signing or storage fails.
  * Log either failure. Omit the receipt when signing fails, and return
@@ -35,7 +35,7 @@ export interface Ap2IssuedReceipt {
   readonly storeFailed: boolean;
 }
 
-/** Public JWK used to verify Checkout Receipts. Experimental. */
+/** Public JWK used to verify Checkout Receipts. Experimental */
 export interface Ap2ReceiptPublicKey {
   readonly kty: typeof AP2_KEY_TYPE;
   readonly crv: typeof AP2_JWK_CURVE;
@@ -78,7 +78,9 @@ export interface Ap2Receipts extends Ap2ReceiptIssuer {
 export interface Ap2ReceiptsOptions {
   readonly key: ReceiptSigningKey;
   readonly issuer: string;
-  readonly store: StoreGroupMethods<'authorization_receipts'>;
+  /** Check hold state before signing a refusal receipt */
+  readonly store: StoreGroupMethods<'authorization_receipts'> &
+    Pick<StoreGroupMethods<'authorization_holds'>, 'getAuthorizationHoldState'>;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -88,7 +90,7 @@ type Entry = Omit<AuthorizationReceiptRecord, 'method' | 'receipt' | 'createdAt'
 export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
   const { key, issuer, store, clock, logger } = options;
 
-  // Omit inapplicable claims. The schema rejects null for optional string fields.
+  // Omit inapplicable claims. The schema rejects null for optional string fields
   function claimsOf(entry: Entry, claims: Record<string, unknown>): Record<string, unknown> {
     return {
       status: entry.status === 'success' ? 'Success' : 'Error',
@@ -113,8 +115,12 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
     }
   }
 
-  // The store keeps the first receipt written for a reference
-  async function put(entry: Entry, receipt: string, requestId?: string): Promise<boolean> {
+  // Return the first record stored for this reference, or undefined if the write fails
+  async function put(
+    entry: Entry,
+    receipt: string,
+    requestId?: string,
+  ): Promise<AuthorizationReceiptRecord | undefined> {
     try {
       const kept = await store.putAuthorizationReceipt({
         method: 'ap2',
@@ -130,17 +136,48 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
             kept: kept.error ?? kept.status,
             issued: entry.error ?? entry.status,
           },
-          'A Checkout Receipt is already stored for this mandate; it stays',
+          'A Checkout Receipt is already stored for this mandate; it is returned instead',
         );
       }
-      return true;
+      return kept;
     } catch (err) {
       logger.error(
         { err: redactedErrorText(err), requestId, reference: entry.reference },
         'AP2 Checkout Receipt could not be stored',
       );
-      return false;
+      return undefined;
     }
+  }
+
+  // Suppress refusal receipts while a mandate is held or spent.
+  // An unreadable hold state also blocks issuance.
+  async function held(reference: string, requestId?: string): Promise<boolean> {
+    try {
+      const state = await store.getAuthorizationHoldState(`${REFERENCE_PREFIX}${reference}`);
+      return state !== undefined && state !== 'released';
+    } catch (err) {
+      logger.error(
+        { err: redactedErrorText(err), requestId, reference },
+        'AP2 mandate hold could not be read; the refusal goes out without a Checkout Receipt',
+      );
+      return true;
+    }
+  }
+
+  // Map a stored receipt to the refusal or replay response it represents
+  function outcomeOf(stored: AuthorizationReceiptRecord, context: Ap2ErrorContext): CommerceError {
+    if (stored.status === 'error') {
+      if (!isAp2RejectionReason(stored.reason)) {
+        return ap2Unavailable('stored receipt names an unknown refusal', context);
+      }
+      return withDetails(ap2Rejected(stored.reason, context, 'none'), {
+        ap2Error: stored.error,
+        [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
+      });
+    }
+    return withDetails(ap2Replayed('consumed', context), {
+      [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
+    });
   }
 
   const { kty, crv, x, y } = key.publicJwk;
@@ -168,7 +205,11 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
         purchase.requestId,
       );
       if (receipt === undefined) return { storeFailed: false };
-      return { receipt, storeFailed: !(await put(entry, receipt, purchase.requestId)) };
+      const kept = await put(entry, receipt, purchase.requestId);
+      // Return any earlier stored receipt when this write collides
+      return kept === undefined
+        ? { receipt, storeFailed: true }
+        : { receipt: kept.receipt, storeFailed: false };
     },
 
     async storedOutcome(presentation, context) {
@@ -178,29 +219,20 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
       } catch (cause) {
         return ap2Unavailable('receipt store could not be read', { ...context, cause });
       }
-      if (stored === undefined) return undefined;
-      if (stored.status === 'error') {
-        if (!isAp2RejectionReason(stored.reason)) {
-          return ap2Unavailable('stored receipt names an unknown refusal', context);
-        }
-        return withDetails(ap2Rejected(stored.reason, context, 'none'), {
-          ap2Error: stored.error,
-          [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
-        });
-      }
-      return withDetails(ap2Replayed('consumed', context), {
-        [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
-      });
+      return stored === undefined ? undefined : outcomeOf(stored, context);
     },
 
     async attach(error, presentation, context) {
       const refusal = isCommerceError(error) ? refusalOf(error) : undefined;
       if (refusal === undefined) return error;
+      const reference = receiptReference(presentation);
+      // Leave the held mandate's outcome to the request that reserved it
+      if (await held(reference, context.requestId)) return error;
       const refused = error as CommerceError;
       const reason = refused.details?.['reason'];
       // No transaction: a refusal precedes the payment attempt that creates its record
       const entry: Entry = {
-        reference: receiptReference(presentation),
+        reference,
         status: 'error',
         error: refusal.error,
         ...(typeof reason === 'string' ? { reason } : {}),
@@ -211,7 +243,11 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
         { error: refusal.error, error_description: refused.message },
         context.requestId,
       );
-      if (receipt !== undefined && refusal.stored) await put(entry, receipt, context.requestId);
+      if (receipt !== undefined && refusal.stored) {
+        const kept = await put(entry, receipt, context.requestId);
+        // Another request stored a receipt during verification. Use its outcome
+        if (kept !== undefined && kept.receipt !== receipt) return outcomeOf(kept, context);
+      }
       return withDetails(refused, {
         ap2Error: refusal.error,
         ...(receipt !== undefined ? { [AUTHORIZATION_RECEIPT_DETAIL]: receipt } : {}),

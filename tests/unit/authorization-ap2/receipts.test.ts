@@ -467,6 +467,88 @@ describe('refusal receipts', () => {
   });
 });
 
+describe('a refusal of a held or spent mandate', () => {
+  const expiresSoon = { payloadOverrides: { exp: NOW_SECONDS + 10 } };
+  const afterExpiry = fixedClock(new Date(NOW.getTime() + 120_000));
+  const purchase = { requestId: 'req-1', transactionId: TRANSACTION_ID, delivered: true };
+
+  it.each([
+    ['reserved', async () => {}],
+    [
+      'consumed',
+      (ap2: Ap2AuthorizationProvider, id: string) =>
+        ap2.consume(id, { requestId: 'req-1', resourceId: RESOURCE_ID }),
+    ],
+    [
+      'uncertain',
+      (ap2: Ap2AuthorizationProvider, id: string) =>
+        ap2.markUncertain(id, { requestId: 'req-1', resourceId: RESOURCE_ID }),
+    ],
+  ] as const)('gets no Error receipt while the hold is %s', async (_state, settle) => {
+    const presentation = await mandate(expiresSoon);
+    const ap2 = provider();
+    const { reservationId } = await ap2.verifyAndReserve(context(presentation));
+    await settle(ap2, reservationId);
+
+    const late = await refusal(
+      provider({}, { clock: afterExpiry }).verifyAndReserve(context(presentation)),
+    );
+    expect(late.details).toEqual({ method: 'ap2', reason: 'expired' });
+    expect(await store.getAuthorizationReceipt(receiptReference(presentation))).toBeUndefined();
+  });
+
+  it('keeps the Success a reserved purchase signs after a late refusal', async () => {
+    const presentation = await mandate(expiresSoon);
+    const ap2 = provider();
+    const { reservationId } = await ap2.verifyAndReserve(context(presentation));
+    await refusal(provider({}, { clock: afterExpiry }).verifyAndReserve(context(presentation)));
+
+    await ap2.consume(reservationId, { requestId: 'req-1', resourceId: RESOURCE_ID });
+    const issued = await ap2.receipts?.issue(reservationId, purchase);
+
+    expect((await readReceipt(issued?.receipt))['status']).toBe('Success');
+    const again = await refusal(
+      provider({}, { clock: afterExpiry }).verifyAndReserve(context(presentation)),
+    );
+    expect(again.code).toBe('AUTHORIZATION_REPLAYED');
+    expect(again.details?.['authorizationReceipt']).toBe(issued?.receipt);
+  });
+
+  it('stores an Error for a mandate whose hold was released', async () => {
+    const presentation = await mandate(expiresSoon);
+    const ap2 = provider();
+    const { reservationId } = await ap2.verifyAndReserve(context(presentation));
+    await ap2.release(reservationId, { requestId: 'req-1', resourceId: RESOURCE_ID });
+
+    const late = await refusal(
+      provider({}, { clock: afterExpiry }).verifyAndReserve(context(presentation)),
+    );
+    expect(late.details).toMatchObject({ reason: 'expired', ap2Error: 'invalid_credential' });
+    expect(await store.getAuthorizationReceipt(receiptReference(presentation))).toMatchObject({
+      status: 'error',
+      reason: 'expired',
+    });
+  });
+
+  it('gets no receipt when the hold cannot be read', async () => {
+    const logger = capturingLogger();
+    const broken = Object.assign(Object.create(store), {
+      getAuthorizationHoldState: async () => {
+        throw new Error('disk gone');
+      },
+    }) as ReceiptStore;
+    const presentation = await mandate({ payloadOverrides: { exp: NOW_SECONDS - 120 } });
+
+    const error = await refusal(
+      provider({}, { target: broken, logger }).verifyAndReserve(context(presentation)),
+    );
+
+    expect(error.details).toEqual({ method: 'ap2', reason: 'expired' });
+    expect(await store.getAuthorizationReceipt(receiptReference(presentation))).toBeUndefined();
+    expect(logger.lines.map((line) => line.level)).toEqual(['error']);
+  });
+});
+
 describe('refusals another request could pass get no receipt', () => {
   it('then the genuine presentation buys', async () => {
     const parts = await mintMandateParts(parties.mandateSigner, await checkoutJwt());
@@ -749,16 +831,49 @@ describe('final receipts', () => {
     });
   });
 
-  it('keeps the first stored receipt and warns, returning its own', async () => {
+  it('keeps the first stored receipt, warns and returns it to a later issuance', async () => {
     const logger = capturingLogger();
     const ap2 = provider({}, { logger });
     const reservationId = await reserved(ap2);
     const success = await ap2.receipts?.issue(reservationId, settled(true));
     const late = await ap2.receipts?.issue(reservationId, settled(false));
-    expect((await readReceipt(late?.receipt))['agent_commerce']).toEqual({ delivered: false });
+    expect(late).toEqual({ receipt: success?.receipt, storeFailed: false });
     const stored = await store.getAuthorizationReceipt(reservationId.slice('sha256:'.length));
     expect(stored?.receipt).toBe(success?.receipt);
     expect(logger.lines.filter((line) => line.level === 'warn')).toHaveLength(1);
+  });
+
+  it('answers a refusal with the outcome another request stored first', async () => {
+    const receipts = createAp2Receipts({
+      key,
+      issuer: ISSUER,
+      store,
+      clock: fixedClock(),
+      logger: capturingLogger(),
+    });
+    const presentation = await mandate({ payloadOverrides: { exp: NOW_SECONDS - 120 } });
+    const reference = receiptReference(presentation);
+    const verifier = createAp2MandateVerifier({ config: config(), clock: fixedClock() });
+    const thrown = await refusal(verifier.verify(presentation));
+    // Simulate a receipt stored by another request during verification
+    await store.putAuthorizationReceipt({
+      method: 'ap2',
+      reference,
+      status: 'success',
+      transactionId: TRANSACTION_ID,
+      receipt: 'stored.success.jws',
+      createdAt: NOW.toISOString(),
+    });
+
+    const attached = (await receipts.attach(thrown, presentation, {})) as CommerceError;
+
+    expect(attached.code).toBe('AUTHORIZATION_REPLAYED');
+    expect(attached.details).toEqual({
+      method: 'ap2',
+      reason: 'replayed',
+      state: 'consumed',
+      authorizationReceipt: 'stored.success.jws',
+    });
   });
 
   it('issues nothing for a reservation id that is not a mandate reference', async () => {

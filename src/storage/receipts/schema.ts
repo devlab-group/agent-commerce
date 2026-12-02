@@ -238,7 +238,7 @@ const MIGRATIONS: readonly Migration[] = [
   {
     version: 7,
     up(db) {
-      // Add a table for authorization receipts. Version 2.10.x requires v6 at init().
+      // Add a table for authorization receipts. Version 2.10.x requires v6 at init()
       db.exec(`
         CREATE TABLE IF NOT EXISTS authorization_receipts (
           reference       TEXT PRIMARY KEY,

@@ -652,7 +652,10 @@ persistence must not fail the commerce flow.
     mandate after an `Error` receipt. Signing and write errors are logged
     and reported through `Ap2IssuedReceipt`. A signing failure omits
     `receipt`. A write failure returns the signed receipt with
-    `storeFailed: true`. `./ap2` exports `Ap2ReceiptIssuer`,
+    `storeFailed: true`. If a write finds an existing receipt for the
+    mandate, `issue` returns the stored receipt. A refusal uses that
+    record's outcome if its write finds an existing receipt.
+    `./ap2` exports `Ap2ReceiptIssuer`,
     `Ap2ReceiptPublicKey` and `Ap2IssuedReceipt`.
   - `receipts.issuer` supplies the receipt's `iss` claim.
     `receipts.publicKey` is a public JWK with its RFC 7638 thumbprint as
@@ -662,10 +665,13 @@ persistence must not fail the commerce flow.
     public `keys` array as `{ keys }` to jose's `createLocalJWKSet`.
   - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
     receipt code. If signing succeeds, `details.authorizationReceipt`
-    contains the compact JWS. The refusal retains its original `reason`.
-    A refusal specific to the current presentation or purchase, or one that
-    may pass later, keeps the original details. The provider attempts to
-    store a refusal receipt only after verifying the mandate signature.
+    contains the compact JWS. The original `reason` is retained unless
+    the response uses a previously stored outcome. Refusals specific to the
+    presentation or purchase, or ones that may pass later, keep the original
+    details. If no stored receipt was found, a refusal also keeps its
+    details when the hold is reserved, consumed or uncertain, or its state
+    cannot be read. The provider attempts to store a refusal receipt only
+    after verifying the mandate signature.
   - Before verification, the provider looks up the receipt by a digest of
     the issuer-signed JWT. When it finds a receipt, it repeats the stored
     refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`
