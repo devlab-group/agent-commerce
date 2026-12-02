@@ -9,6 +9,7 @@
 import { SignJWT } from 'jose';
 import type { AuthorizationReceiptRecord, Clock, CommerceError, Logger } from '../../core';
 import { isCommerceError } from '../../core';
+import { AUTHORIZATION_RECEIPT_DETAIL } from '../../core/domain/wire';
 import { redactedErrorText } from '../../core/errors';
 import type { StoreGroupMethods } from '../../core/store-method-groups';
 import { AP2_SIGNING_ALGORITHM } from './constants';
@@ -165,11 +166,11 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
         }
         return withDetails(ap2Rejected(stored.reason, context, 'none'), {
           ap2Error: stored.error,
-          authorizationReceipt: stored.receipt,
+          [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
         });
       }
       return withDetails(ap2Replayed('consumed', context), {
-        authorizationReceipt: stored.receipt,
+        [AUTHORIZATION_RECEIPT_DETAIL]: stored.receipt,
       });
     },
 
@@ -194,7 +195,7 @@ export function createAp2Receipts(options: Ap2ReceiptsOptions): Ap2Receipts {
       if (receipt !== undefined && refusal.stored) await put(entry, receipt, context.requestId);
       return withDetails(refused, {
         ap2Error: refusal.error,
-        ...(receipt !== undefined ? { authorizationReceipt: receipt } : {}),
+        ...(receipt !== undefined ? { [AUTHORIZATION_RECEIPT_DETAIL]: receipt } : {}),
       });
     },
   };

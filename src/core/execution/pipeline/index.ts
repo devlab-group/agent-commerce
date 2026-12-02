@@ -23,7 +23,7 @@ import type { PaymentResult } from '../../domain/payment';
 import type { CommerceReceipt } from '../../domain/receipt';
 import type { CanonicalRequest, ExecutionOutcome, ExecutionPipeline } from '../../domain/request';
 import { type CommerceResource, DEFAULT_BACKEND_TIMEOUT_MS } from '../../domain/resource';
-import { RESERVED_INPUT_FIELDS } from '../../domain/wire';
+import { AUTHORIZATION_RECEIPT_DETAIL, RESERVED_INPUT_FIELDS } from '../../domain/wire';
 import { CommerceError, toCommerceError } from '../../errors';
 import type { BackendResponse } from '../../interfaces/backend';
 import { isRecord } from '../../is-record';
@@ -281,7 +281,9 @@ export function createExecutionPipeline(
                   ? { receipt: paymentResult.metadata['receipt'] }
                   : {}),
               },
-              ...(authorizationReceipt !== undefined ? { authorizationReceipt } : {}),
+              ...(authorizationReceipt !== undefined
+                ? { [AUTHORIZATION_RECEIPT_DETAIL]: authorizationReceipt }
+                : {}),
             },
           },
         );

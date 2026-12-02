@@ -28,6 +28,7 @@ import {
   toErrorEnvelope,
   toPaymentRequiredEnvelope,
 } from '../core';
+import { AUTHORIZATION_RECEIPT_HEADER, authorizationReceiptOf } from '../core/domain/wire';
 import { toLogInfo } from '../core/errors';
 import { journalOf, resolveManually } from '../core/execution/reconcile';
 import { isUsableIdempotencyKey } from '../core/idempotency-key';
@@ -439,6 +440,7 @@ async function handleInvoke(
       // private caching for responses carrying `Payment-Receipt`
       reply.header('cache-control', 'private');
     }
+    sendAuthorizationReceipt(reply, authorizationReceiptOf(outcome));
     // Mark redelivery with the same replay header as ACP
     if (outcome.redelivered === true) reply.header('idempotent-replayed', 'true');
     const contentType = relayedContentType(outcome.headers?.['content-type'], outcome.body);
@@ -508,6 +510,10 @@ const MPP_PROBLEM_CODES: ReadonlySet<string> = new Set([
   'PAYMENT_PROVIDER_UNAVAILABLE',
 ]);
 
+function sendAuthorizationReceipt(reply: FastifyReply, receipt: string | undefined): void {
+  if (receipt !== undefined) reply.header(AUTHORIZATION_RECEIPT_HEADER, receipt);
+}
+
 function sendInvokeError(
   reply: FastifyReply,
   error: CommerceError,
@@ -515,6 +521,7 @@ function sendInvokeError(
 ): void {
   const details = error.details;
   const reason = typeof details?.['reason'] === 'string' ? details['reason'] : undefined;
+  sendAuthorizationReceipt(reply, authorizationReceiptOf(error));
   if (PROVIDER_UNAVAILABLE_CODES.has(error.code)) {
     reply.header('retry-after', String(PROVIDER_RETRY_AFTER_SECONDS));
   }

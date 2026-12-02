@@ -92,6 +92,24 @@ export const PAYMENT_REQUIRED_HEADER = 'payment-required';
  */
 export const DELIVERY_SUMMARY_META_KEY = 'agent-commerce/delivery';
 
+/**
+ * HTTP response header for a compact JWS authorization receipt on a
+ * delivered response or an error.
+ */
+export const AUTHORIZATION_RECEIPT_HEADER = 'agent-authorization-receipt';
+
+/**
+ * MCP `_meta` and A2A artifact metadata key for a signed authorization
+ * receipt. Delivered responses also carry {@link DELIVERY_SUMMARY_META_KEY}.
+ */
+export const AUTHORIZATION_RECEIPT_META_KEY = 'agent-commerce/authorization-receipt';
+
+/**
+ * Internal `CommerceError.details` key for the signed receipt.
+ * {@link toErrorEnvelope} omits this field from the error body.
+ */
+export const AUTHORIZATION_RECEIPT_DETAIL = 'authorizationReceipt';
+
 export interface PaymentRequiredEnvelope {
   readonly status: 'payment-required';
   readonly code: 'PAYMENT_REQUIRED';
@@ -234,14 +252,17 @@ export function toPaymentRequiredEnvelope(
 }
 
 /**
- * Read the signed authorization receipt from a delivered outcome or error.
- * Experimental and subject to change in a minor release.
+ * Read the signed authorization receipt from a delivered outcome or error,
+ * never from a 402. Experimental and subject to change in a minor release.
  */
 export function authorizationReceiptOf(
   source: DeliveredOutcome | CommerceError,
 ): string | undefined {
+  // A 402 leaves the purchase open, and a receipt beside its challenge could
+  // read as a final outcome. Every adapter reads receipts here.
+  if (isCommerceError(source) && source.httpStatus === 402) return undefined;
   const value = isCommerceError(source)
-    ? source.details?.['authorizationReceipt']
+    ? source.details?.[AUTHORIZATION_RECEIPT_DETAIL]
     : source.receipt.authorization?.metadata?.['receipt'];
   return typeof value === 'string' ? value : undefined;
 }
@@ -249,7 +270,7 @@ export function authorizationReceiptOf(
 export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
   const info = error.toInfo();
   // Keep the signed receipt outside the error body. Read it with authorizationReceiptOf.
-  const { authorizationReceipt: _, ...details } = info.details ?? {};
+  const { [AUTHORIZATION_RECEIPT_DETAIL]: _, ...details } = info.details ?? {};
   return {
     status: 'error',
     code: info.code,

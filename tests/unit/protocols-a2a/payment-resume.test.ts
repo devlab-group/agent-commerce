@@ -3,9 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type Clock,
   CommerceError,
+  type ExecutionOutcome,
   type Logger,
   type ProtocolAdapterContext,
 } from '../../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_META_KEY,
+} from '../../../src/core/domain/wire';
 import { createBackgroundRuns } from '../../../src/protocols/a2a/background';
 import { resumePayment } from '../../../src/protocols/a2a/payment-resume';
 import type { A2aTask } from '../../../src/protocols/a2a/types';
@@ -28,12 +33,17 @@ const logger: Logger = {
   child: () => logger,
 };
 
-async function resumeWith(refusal: CommerceError) {
+async function resumeWith(result: CommerceError | ExecutionOutcome) {
   const pendingPayments = createPendingPayments(clock);
   await pendingPayments.put('task-1', { contextId: 'ctx-1', resourceId: 'report', input: {} });
   let n = 0;
   const context = {
-    pipeline: { execute: vi.fn().mockRejectedValue(refusal) },
+    pipeline: {
+      execute: vi.fn(async () => {
+        if (result instanceof CommerceError) throw result;
+        return result;
+      }),
+    },
     logger,
     clock,
     ids: { next: (prefix = 'id') => `${prefix}-${++n}` },
@@ -225,5 +235,50 @@ describe('resumePayment with returnImmediately', () => {
     const task = (response as { result: { task: A2aTask } }).result.task;
     expect(task.status.state).toBe('TASK_STATE_FAILED');
     expect(background.reserve()).toBe(true);
+  });
+});
+
+describe('resumePayment authorization receipts', () => {
+  const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
+
+  it('puts the receipt in the artifact of a paid task', async () => {
+    const { task } = await resumeWith({
+      kind: 'delivered',
+      requestId: 'req-1',
+      resourceId: 'report',
+      backendStatus: 200,
+      body: { ok: true },
+      durationMs: 1,
+      payment: {
+        status: 'settled',
+        provider: 'x402',
+        amount: '0.01',
+        currency: 'USDC',
+        externalReference: '0xabc',
+      },
+      receipt: {
+        id: 'rcpt-1',
+        requestId: 'req-1',
+        resourceId: 'report',
+        deliveredAt: '2026-11-07T00:00:00.000Z',
+        backendStatus: 200,
+        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+      },
+    });
+
+    expect(task.status.state).toBe('TASK_STATE_COMPLETED');
+    expect(task.artifacts[0]?.metadata?.[AUTHORIZATION_RECEIPT_META_KEY]).toBe(RECEIPT);
+  });
+
+  it('puts a refusal receipt in the artifact metadata, not the envelope', async () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const { task, envelope } = await resumeWith(refusal);
+
+    expect(task.status.state).toBe('TASK_STATE_FAILED');
+    expect(task.artifacts[0]?.metadata).toEqual({ [AUTHORIZATION_RECEIPT_META_KEY]: RECEIPT });
+    expect(envelope['details']).toEqual({ reason: 'expired' });
   });
 });

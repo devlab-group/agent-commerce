@@ -694,7 +694,13 @@ persistence must not fail the commerce flow.
     purchase flow, the pipeline keeps the signed receipt and records
     `authorization-receipt` in `persistenceFailures`.
   - `authorizationReceiptOf` reads the signed receipt from a delivered
-    outcome or error. `toErrorEnvelope` omits `details.authorizationReceipt`.
+    outcome or error, and returns nothing for a 402. `toErrorEnvelope`
+    omits `details.authorizationReceipt`.
+  - When an HTTP invocation returns a signed receipt, it uses the
+    `Agent-Authorization-Receipt` header. CORS exposes the header to allowed
+    origins. MCP puts the receipt in `_meta` and A2A puts it in artifact
+    metadata, both under `agent-commerce/authorization-receipt`. The header
+    and metadata key are internal constants in `src/core/domain/wire.ts`.
 
 ### MPP
 
