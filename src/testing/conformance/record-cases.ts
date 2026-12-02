@@ -1,8 +1,8 @@
-// Conformance cases for optional store records: idempotency claims,
-// authorization holds, pending tasks and task records
+// Check how optional receipt-store methods write and read their records
 import assert from 'node:assert/strict';
 import type {
   AuthorizationHoldReservation,
+  AuthorizationReceiptRecord,
   IdempotencyScope,
   PendingTask,
   ReceiptStore,
@@ -17,6 +17,7 @@ const CLAIM_READS = [...CLAIMS, ...STORE_METHOD_GROUPS.response_redelivery];
 const HOLDS = STORE_METHOD_GROUPS.authorization_holds;
 const TASKS = STORE_METHOD_GROUPS.pending_tasks;
 const RECORDS = STORE_METHOD_GROUPS.task_records;
+const RECEIPTS = STORE_METHOD_GROUPS.authorization_receipts;
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -27,11 +28,13 @@ type ClaimReads = Claims & StoreGroupMethods<'response_redelivery'>;
 type Holds = StoreGroupMethods<'authorization_holds'>;
 type Tasks = StoreGroupMethods<'pending_tasks'>;
 type Records = StoreGroupMethods<'task_records'>;
+type Receipts = StoreGroupMethods<'authorization_receipts'>;
 const claims = (store: ReceiptStore) => store as ReceiptStore & Claims;
 const claimReads = (store: ReceiptStore) => store as ReceiptStore & ClaimReads;
 const holds = (store: ReceiptStore) => store as ReceiptStore & Holds;
 const tasks = (store: ReceiptStore) => store as ReceiptStore & Tasks;
 const records = (store: ReceiptStore) => store as ReceiptStore & Records;
+const receipts = (store: ReceiptStore) => store as ReceiptStore & Receipts;
 
 const scope = (key: string, endpoint = '/acp/checkout_sessions'): IdempotencyScope => ({
   deployment: 'https://gateway.example',
@@ -68,6 +71,19 @@ const record = (id: string, fields: Partial<TaskRecord> = {}): TaskRecord => ({
   updatedAt: isoAt(0),
   document: { id, status: { state: 'TASK_STATE_COMPLETED' }, artifacts: [{ data: { ok: true } }] },
   expiresAt: isoAt(10 * MINUTE),
+  ...fields,
+});
+
+const receipt = (
+  reference: string,
+  fields: Partial<AuthorizationReceiptRecord> = {},
+): AuthorizationReceiptRecord => ({
+  method: 'ap2',
+  reference,
+  status: 'success',
+  receipt: `signed-receipt-for-${reference}`,
+  transactionId: `tx-${reference}`,
+  createdAt: isoAt(0),
   ...fields,
 });
 
@@ -933,9 +949,93 @@ const TASK_RECORD_CASES: readonly CaseSpec[] = [
   },
 ];
 
+const RECEIPT_CASES: readonly CaseSpec[] = [
+  {
+    name: 'an authorization receipt reads back by reference with the fields it was stored with',
+    uses: RECEIPTS,
+    async run({ store }) {
+      const s = receipts(store);
+      const refusal = receipt('r1', {
+        status: 'error',
+        error: 'invalid_credential',
+        reason: 'invalid_signature',
+      });
+      const bare: AuthorizationReceiptRecord = {
+        method: 'ap2',
+        reference: 'r2',
+        status: 'success',
+        receipt: 'signed-receipt-for-r2',
+        createdAt: isoAt(0),
+      };
+      assert.deepEqual(await s.putAuthorizationReceipt(refusal), refusal);
+      assert.deepEqual(await s.putAuthorizationReceipt(bare), bare);
+      assert.deepEqual(await s.getAuthorizationReceipt('r1'), refusal);
+      // Optional fields must stay absent on readback
+      assert.deepEqual(await s.getAuthorizationReceipt('r2'), bare);
+    },
+  },
+  {
+    name: 'the first authorization receipt for a reference wins',
+    uses: RECEIPTS,
+    async run({ store, clock }) {
+      const s = receipts(store);
+      const first = receipt('r1');
+      await s.putAuthorizationReceipt(first);
+      clock.advance(MINUTE);
+      const later = receipt('r1', {
+        status: 'error',
+        error: 'invalid_mandate',
+        receipt: 'another-signed-receipt',
+        createdAt: isoAt(MINUTE),
+      });
+      assert.deepEqual(await s.putAuthorizationReceipt(later), first);
+      assert.deepEqual(await s.getAuthorizationReceipt('r1'), first);
+    },
+  },
+  {
+    name: 'an unknown reference has no authorization receipt',
+    uses: RECEIPTS,
+    async run({ store }) {
+      const s = receipts(store);
+      await s.putAuthorizationReceipt(receipt('r1'));
+      assert.equal(await s.getAuthorizationReceipt('r2'), undefined);
+      assert.equal(await s.getAuthorizationReceipt(''), undefined);
+    },
+  },
+  {
+    name: 'concurrent puts of one reference store one authorization receipt',
+    uses: RECEIPTS,
+    async run({ store }) {
+      const s = receipts(store);
+      const results = await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          s.putAuthorizationReceipt(receipt('r1', { receipt: `signed-${i}` })),
+        ),
+      );
+      const stored = await s.getAuthorizationReceipt('r1');
+      assert.ok(stored !== undefined);
+      for (const result of results) assert.deepEqual(result, stored);
+    },
+  },
+  {
+    name: 'authorization receipts survive a reopen',
+    uses: RECEIPTS,
+    needsReopen: true,
+    async run({ store, reopen }) {
+      const s = receipts(store);
+      const stored = receipt('r1', { status: 'error', error: 'invalid_mandate' });
+      await s.putAuthorizationReceipt(stored);
+      const reopened = receipts(await reopen());
+      assert.deepEqual(await reopened.getAuthorizationReceipt('r1'), stored);
+      assert.deepEqual(await reopened.putAuthorizationReceipt(receipt('r1')), stored);
+    },
+  },
+];
+
 export const RECORD_CASES: readonly CaseSpec[] = [
   ...CLAIM_CASES,
   ...HOLD_CASES,
   ...TASK_CASES,
   ...TASK_RECORD_CASES,
+  ...RECEIPT_CASES,
 ];

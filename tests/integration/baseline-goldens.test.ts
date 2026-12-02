@@ -50,6 +50,15 @@ const NONCE = `0x${'42'.repeat(32)}` as const;
 const VALID_BEFORE = 4_102_444_800;
 const TX = `0x${'ab'.repeat(32)}`;
 const GOLDEN = './goldens/2.7.2';
+// Use a fixed P-256 key so the discovery snapshots stay stable.
+// LOCAL DEVELOPMENT ONLY - DO NOT FUND
+const RECEIPT_SIGNING_KEY = JSON.stringify({
+  kty: 'EC',
+  crv: 'P-256',
+  x: 'gSZVkEESZf_JtPCPeAo6T5v2YZyoJM_HT1ob-swwHEI',
+  y: 'nqbHqJ9BekY7C1_aQLlf-gGwDCP0AaLsAvRwPpm31ik',
+  d: 'N4MmmaubDnNQggF4mVAoPgo42477gwLqHRYS5hMoG1c',
+});
 
 // Capture raw facilitator request bodies by route
 const facilitatorBodies: Record<string, string[]> = { verify: [], settle: [] };
@@ -267,6 +276,8 @@ async function goldenConfig(
             mandateIssuers: parties.mandateIssuers,
             checkoutIssuers: parties.checkoutIssuers,
           },
+          // Enable receipts so doctor can give the healthy fixture a full score
+          receipts: { enabled: true, signingKey: RECEIPT_SIGNING_KEY },
         },
       },
     },

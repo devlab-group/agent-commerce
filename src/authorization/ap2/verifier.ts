@@ -52,8 +52,9 @@ export function createAp2MandateVerifier(options: Ap2VerifierOptions): Ap2Mandat
       presentation: string,
       context: Ap2ErrorContext = {},
     ): Promise<VerifiedCheckoutMandate> {
+      // A missing presentation gives the receipt no mandate to reference
       if (typeof presentation !== 'string' || presentation.length === 0) {
-        throw ap2Rejected('malformed_presentation', context);
+        throw ap2Rejected('malformed_presentation', context, 'none');
       }
 
       const mandate = await verifyMandate(presentation, mandatePolicy, context);

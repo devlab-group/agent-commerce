@@ -15,11 +15,12 @@
 import type { AuthorizationProvider } from '../domain/authorization';
 import type { PaymentProvider, PaymentReconciliationResult } from '../domain/payment';
 import type { PaymentAttempt } from '../domain/receipt';
-import type { Transaction } from '../domain/transaction';
+import { type Transaction, transactionState } from '../domain/transaction';
 import { CommerceError, redactedErrorText } from '../errors';
 import type { Logger } from '../interfaces/logger';
 import type { Clock } from '../interfaces/runtime';
 import type { ReceiptStore } from '../interfaces/store';
+import { issueFinalReceipt, receiptIssuerOf } from './pipeline/context';
 
 /** Default age threshold for reserved attempts, to reduce races with a running gateway */
 export const DEFAULT_RECONCILE_MIN_AGE_MS = 15 * 60 * 1000;
@@ -74,7 +75,8 @@ export interface HoldEntry {
   readonly written: boolean;
   /**
    * Why the journal hold remains pending; `journal_error` means the provider
-   * call succeeded but the journal write failed
+   * call succeeded but its journal update failed. A failed receipt write
+   * is reported as `provider_error`.
    */
   readonly reason?: 'provider_not_enabled' | 'provider_error' | 'journal_error';
 }
@@ -247,6 +249,7 @@ async function alignPendingHolds(
     for (const transaction of page.transactions) {
       const target = holdTarget(transaction);
       if (target === undefined) continue;
+      if (awaitsOwnReceipt(transaction, deps)) continue;
       if (holds.length >= limit) return;
       holds.push(
         dryRun ? holdEntry(transaction, target, false) : await alignHold(transaction, target, deps),
@@ -255,6 +258,19 @@ async function alignPendingHolds(
     cursor = page.nextCursor;
     if (cursor === undefined) return;
   }
+}
+
+// Let a purchase with a receipt issuer complete its own hold update while
+// delivery is in progress. After a crash, that state lasts until the backend deadline.
+function awaitsOwnReceipt(transaction: Transaction, deps: AlignDeps): boolean {
+  const provider = deps.authorizationProviders.find(
+    (candidate) => candidate.name === transaction.authorization?.method,
+  );
+  return (
+    provider !== undefined &&
+    receiptIssuerOf(provider) !== undefined &&
+    transactionState(transaction, deps.clock.nowIso()) === 'delivery-started'
+  );
 }
 
 // A hold with no payment attempt keeps blocking reuse until it is released.
@@ -536,6 +552,11 @@ async function alignHold(
     );
     return holdEntry(transaction, target, false, 'provider_error');
   }
+  // Keep the journal hold pending if receipt storage fails.
+  // A retry reuses any receipt already stored.
+  if (target === 'consumed' && !(await lateReceipt(transaction, provider, deps))) {
+    return holdEntry(transaction, target, false, 'provider_error');
+  }
   // If the provider call succeeded but journaling fails, report the pending
   // journal update so a later run can retry both calls
   try {
@@ -553,6 +574,29 @@ async function alignHold(
     return holdEntry(transaction, target, false, 'journal_error');
   }
   return holdEntry(transaction, target, true);
+}
+
+// Attempt issuance on each consume to recover from an interrupted or failed write.
+// A delivered journal state needs a saved receipt ID to count as delivery.
+// Return false if the issuer reports a storage failure.
+async function lateReceipt(
+  transaction: Transaction,
+  provider: AuthorizationProvider,
+  deps: AlignDeps,
+): Promise<boolean> {
+  const issuer = receiptIssuerOf(provider);
+  const authorization = transaction.authorization;
+  if (issuer === undefined || authorization === undefined) return true;
+  const delivered =
+    transaction.receiptId !== undefined &&
+    transactionState(transaction, deps.clock.nowIso()) === 'delivered';
+  const issued = await issueFinalReceipt(
+    issuer,
+    authorization.reservationId,
+    { requestId: transaction.requestId, transactionId: transaction.id, delivered },
+    deps.logger,
+  );
+  return !issued.storeFailed;
 }
 
 // Include uncertain and legacy `failed` attempts, plus `reserved` attempts

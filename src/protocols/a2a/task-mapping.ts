@@ -23,6 +23,7 @@ import {
   toErrorEnvelope,
   toPaymentRequiredEnvelope,
 } from '../../core';
+import { AUTHORIZATION_RECEIPT_META_KEY, authorizationReceiptOf } from '../../core/domain/wire';
 import { isRecord } from '../../core/is-record';
 import {
   A2A_JSON_MEDIA_TYPE,
@@ -73,12 +74,15 @@ function task(
 }
 
 export function completedTask(outcome: DeliveredOutcome, identity: TaskIdentity): A2aTask {
+  const receipt = authorizationReceiptOf(outcome);
   return task(identity, A2A_TASK_STATE_COMPLETED, {
     name: outcome.resourceId,
     parts: [{ data: dataPayload(outcome.body), mediaType: A2A_JSON_MEDIA_TYPE }],
-    // Same meta key MCP attaches its summary under, so a buyer reads the
-    // record of their own purchase the same way on either protocol
-    metadata: { [DELIVERY_SUMMARY_META_KEY]: { ...toDeliverySummary(outcome) } },
+    // Use MCP's metadata keys for the delivery summary and authorization receipt
+    metadata: {
+      [DELIVERY_SUMMARY_META_KEY]: { ...toDeliverySummary(outcome) },
+      ...(receipt !== undefined ? { [AUTHORIZATION_RECEIPT_META_KEY]: receipt } : {}),
+    },
   });
 }
 
@@ -142,9 +146,11 @@ export function withStatusMessage(
 /** Put the error envelope in the artifact and its message in task status */
 export function failedTask(error: CommerceError, identity: TaskIdentity): A2aTask {
   const envelope = toErrorEnvelope(error);
+  const receipt = authorizationReceiptOf(error);
   return withStatusMessage(
     task(identity, A2A_TASK_STATE_FAILED, {
       parts: [{ data: { ...envelope }, mediaType: A2A_JSON_MEDIA_TYPE }],
+      ...(receipt !== undefined ? { metadata: { [AUTHORIZATION_RECEIPT_META_KEY]: receipt } } : {}),
     }),
     envelope.message,
     identity.statusMessageId,

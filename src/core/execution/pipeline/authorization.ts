@@ -6,7 +6,7 @@ import type { CanonicalRequest } from '../../domain/request';
 import type { CommerceResource } from '../../domain/resource';
 import { CommerceError, describeError, isCommerceError } from '../../errors';
 import type { Flow } from '../journal';
-import type { AuthorizationHold, PipelineContext } from './context';
+import { type AuthorizationHold, type PipelineContext, receiptIssuerOf } from './context';
 
 // The provider for each method a resource requires, in the resource's order.
 // Config refuses a method that is not enabled at load; it is checked again
@@ -128,6 +128,7 @@ export function createAuthorizeAndReserve(ctx: PipelineContext): AuthorizeAndRes
     );
 
     const context = { requestId: request.requestId, resourceId: resource.id };
+    const receipts = receiptIssuerOf(provider);
     return {
       record: {
         method: verification.method,
@@ -149,6 +150,7 @@ export function createAuthorizeAndReserve(ctx: PipelineContext): AuthorizeAndRes
           return false;
         }
       },
+      ...(receipts !== undefined ? { receipts } : {}),
     };
   }
 

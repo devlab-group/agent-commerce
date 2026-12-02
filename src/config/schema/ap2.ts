@@ -12,10 +12,13 @@ import {
   AP2_SIGNING_ALGORITHM,
   AP2_SPEC_VERSION,
 } from '../../authorization/ap2/constants';
+import { checkReceiptIssuer, parseReceiptSigningKey } from '../../authorization/ap2/receipt-key';
 import type {
   Ap2AuthorizationConfig,
   Ap2Mode,
+  Ap2ReceiptsConfig,
   Ap2TrustedIssuer,
+  EnabledAp2Config,
 } from '../../authorization/ap2/types';
 import {
   type AuthorizationMethodName,
@@ -39,7 +42,10 @@ function ap2Invalid(
   return new CommerceError('CONFIG_INVALID', message, { details: { path, ...extra } });
 }
 
-export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | undefined {
+export function normalizeAp2(
+  raw: RawAp2 | undefined,
+  publicBaseUrl: string,
+): Ap2AuthorizationConfig | undefined {
   if (raw === undefined) return undefined;
   if (!toBoolean(raw.enabled, 'authorization.ap2.enabled')) return { enabled: false };
 
@@ -73,6 +79,7 @@ export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | 
     raw.trust?.checkoutIssuers,
     'authorization.ap2.trust.checkoutIssuers',
   );
+  const receipts = normalizeReceipts(raw, { mandateIssuers, checkoutIssuers }, publicBaseUrl);
 
   return {
     enabled: true,
@@ -93,7 +100,34 @@ export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | 
       'authorization.ap2.requireMandateExpiry',
     ),
     ...(raw.replay !== undefined ? { replay: { path: raw.replay.path } } : {}),
+    ...(receipts !== undefined ? { receipts } : {}),
   };
+}
+
+// Skip signing key and issuer validation when receipts are disabled
+function normalizeReceipts(
+  raw: RawAp2,
+  trust: EnabledAp2Config['trust'],
+  publicBaseUrl: string,
+): Ap2ReceiptsConfig | undefined {
+  const at = 'authorization.ap2.receipts';
+  const block = raw.receipts;
+  if (block === undefined || !toBoolean(block.enabled, `${at}.enabled`)) return undefined;
+  if (raw.replay !== undefined) {
+    throw ap2Invalid(
+      at,
+      `${at} cannot be enabled while the deprecated authorization.ap2.replay.path is set. Start once with receipts off to import that file, remove the key, then enable receipts.`,
+    );
+  }
+  if (block.signingKey === undefined) {
+    throw ap2Invalid(`${at}.signingKey`, `${at}.signingKey is required when receipts are enabled`);
+  }
+  parseReceiptSigningKey(block.signingKey, trust, `${at}.signingKey`);
+  const issuer =
+    block.issuer !== undefined
+      ? checkReceiptIssuer(block.issuer, `${at}.issuer`)
+      : checkReceiptIssuer(publicBaseUrl, 'merchant.publicBaseUrl');
+  return { signingKey: block.signingKey, issuer };
 }
 
 // Both issuer lists must be non-empty when AP2 is on: verification checks the
@@ -160,7 +194,7 @@ function validateJwk(
     // operator needs to hear about specifically
     if (member === 'd' || member === 'k') {
       fail(
-        `carries private key material ("${member}"). The gateway verifies signatures and never produces them; publish only the public half. Treat the pasted key as compromised and rotate it.`,
+        `carries private key material ("${member}"). The gateway verifies issuer signatures with public keys only: publish only the public half. Its own receipt signing key goes in authorization.ap2.receipts.signingKey. Treat the pasted key as compromised and rotate it.`,
       );
     }
     fail(

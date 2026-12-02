@@ -336,6 +336,21 @@ persistence must not fail the commerce flow.
   experimental Sharp Labs scoring produces an entry. The entry includes
   `scorer` and `durationMs` alongside the fields listed in
   [Sharp Labs](integrations/sharp-labs.md#x402-payments).
+- 2.11.0 adds the experimental `authorization_receipts` group to
+  `STORE_METHOD_GROUPS`. Stores that opt in must implement both methods.
+  Existing 2.10 stores need no changes. SQLite supports both methods in
+  schema v7.
+  - `putAuthorizationReceipt` must atomically insert the record when its
+    `reference` is new and return the stored record. If the reference
+    already exists, return the first record without changing it.
+  - `getAuthorizationReceipt` returns the record for a reference, or
+    `undefined` if the store has no match.
+  - `AuthorizationReceiptRecord` holds the signed `receipt`, its `method`,
+    `reference`, `status` (`success` or `error`) and `createdAt`.
+    For an error receipt, `error` holds the receipt's code. The optional
+    `reason` carries the provider's refusal reason, and `transactionId`
+    links the receipt to a transaction.
+  - The methods and record type may change in a minor release.
 
 ### Protocols and gateway
 
@@ -606,6 +621,107 @@ persistence must not fail the commerce flow.
     collected so far and identifies the scan in `ReconcileReport.failedScans`.
     Saved resolutions remain committed and appear in `entries`.
     `agent-commerce reconcile` then exits 1.
+- 2.11.0 adds experimental Checkout Receipt settings to
+  `EnabledAp2Config.receipts`. The config loader sets this field when AP2
+  and `authorization.ap2.receipts.enabled` are both on. The `./ap2`
+  entry point exports `Ap2ReceiptsConfig`, which holds the `signingKey`
+  and `issuer`.
+  - Use a dedicated private P-256 key as a JSON JWK or an unencrypted
+    PKCS#8 PEM. Config loading rejects keys whose public half appears in
+    either AP2 trust list. Key validation errors identify the setting and
+    omit the key.
+  - `issuer` defaults to `merchant.publicBaseUrl`. Use a URI for values
+    containing `:`.
+  - Config loading rejects enabled receipts while the deprecated
+    `replay.path` is set.
+  - The gateway logger redacts `signingKey` at the top level or one field
+    down. It also redacts `signingKey` under `authorization.ap2.receipts`,
+    `ap2.receipts` and `receipts`, with or without one enclosing field.
+- In 2.11.0, `createAp2AuthorizationProvider` enables experimental Checkout
+  Receipt signing when `config.receipts` is set.
+  - Supply one store with both the `authorization_holds` and
+    `authorization_receipts` groups. The constructor revalidates the
+    signing key and issuer. It throws `CONFIG_INVALID` if either method
+    group is missing or if `replayStore` or `config.replay` is set.
+  - Call `Ap2AuthorizationProvider.receipts.issue(reservationId,
+    { requestId, transactionId, delivered })` to sign and attempt to store
+    the `Success` receipt for a reserved mandate whose payment settled.
+    With `delivered: false`, the receipt adds
+    `agent_commerce: { delivered: false }`. It stays a `Success` because the
+    payment spent the mandate, and AP2 lets an agent present an overlapping
+    mandate after an `Error` receipt. Signing and write errors are logged
+    and reported through `Ap2IssuedReceipt`. A signing failure omits
+    `receipt`. A write failure returns the signed receipt with
+    `storeFailed: true`. If a write finds an existing receipt for the
+    mandate, `issue` returns the stored receipt. A refusal uses that
+    record's outcome if its write finds an existing receipt.
+    `./ap2` exports `Ap2ReceiptIssuer`,
+    `Ap2ReceiptPublicKey` and `Ap2IssuedReceipt`.
+  - `receipts.issuer` supplies the receipt's `iss` claim.
+    `receipts.publicKey` is a public JWK with its RFC 7638 thumbprint as
+    `kid`, plus `alg: 'ES256'` and `use: 'sig'`. The gateway publishes
+    the issuer and public key at `authorization.ap2.receipts` in
+    `/.well-known/agent-commerce` (`WellKnownAp2Receipts`). Pass the
+    public `keys` array as `{ keys }` to jose's `createLocalJWKSet`.
+  - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
+    receipt code. If signing succeeds, `details.authorizationReceipt`
+    contains the compact JWS. The original `reason` is retained unless
+    the response uses a previously stored outcome. Refusals specific to the
+    presentation or purchase, or ones that may pass later, keep the original
+    details. If no stored receipt was found, a refusal also keeps its
+    details when the hold is reserved, consumed or uncertain, or its state
+    cannot be read. Only failures in signed content qualify an eligible
+    refusal receipt for storage. Refusals that depend on configured trust
+    lists, keys or audience can be signed and returned.
+  - Before verification, the provider looks up the receipt by a digest of
+    the issuer-signed JWT. When it finds a receipt, it repeats the stored
+    refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`
+    for a stored `Success`. Both include the stored receipt.
+  - A `Success` receipt carries the transaction ID as `order_id`. A
+    refusal receipt names no transaction: the refusal comes before the
+    payment attempt that creates the transaction record.
+  - `buildAp2Descriptor(version, { receipts: true })` adds the
+    `checkout-receipts` capability.
+  - With receipts disabled, mandate verification refusals use the original
+    `{ method, reason }` details.
+- In 2.11.0, the pipeline can issue experimental authorization receipts
+  through a provider's optional `receipts.issue` method. AP2 exposes it when
+  receipts are enabled. The base `AuthorizationProvider` interface stays the
+  same.
+  - After settlement and a successful backend call, the pipeline issues
+    a delivered `Success` and attaches the signed receipt at
+    `receipt.authorization.metadata.receipt` on the delivered outcome.
+    Redelivery reuses the original receipt.
+  - If the backend fails after upfront settlement, the pipeline issues an
+    undelivered `Success`. The undelivered commerce receipt carries the
+    signed receipt in its authorization metadata, and the `BACKEND_ERROR`
+    carries it in `details.authorizationReceipt`.
+  - The pipeline skips final receipt issuance if settlement was refused,
+    never submitted or uncertain, or if the backend failed before settlement.
+  - When `reconcile` or `resolve` consumes a hold, it requests a `Success`
+    marked delivered only when the journal reports `delivered` and has a
+    saved receipt ID: a withheld response can read as `delivered` after a
+    2xx backend result. The store keeps any receipt saved earlier.
+    If the provider exposes `receipts.issue`, `reconcile` skips hold
+    alignment while the transaction remains in `delivery-started`.
+  - An issuer exception or signing failure leaves the purchase outcome
+    intact and omits the signed receipt. If the write fails during the
+    purchase flow, the pipeline keeps the signed receipt and records
+    `authorization-receipt` in `persistenceFailures`.
+  - With a receipt issuer, successful hold consumption defers the journal
+    update until the issuer returns without reporting `storeFailed`.
+    A failed receipt write or a stop before issuance leaves the journal
+    hold pending for `reconcile`. Reconciliation reports
+    `provider_error` if the receipt write fails again. A signing failure
+    or issuer exception omits the receipt but permits the hold update.
+  - `authorizationReceiptOf` reads the signed receipt from a delivered
+    outcome or error, and returns nothing for a 402. `toErrorEnvelope`
+    omits `details.authorizationReceipt`.
+  - When an HTTP invocation returns a signed receipt, it uses the
+    `Agent-Authorization-Receipt` header. CORS exposes the header to allowed
+    origins. MCP puts the receipt in `_meta` and A2A puts it in artifact
+    metadata, both under `agent-commerce/authorization-receipt`. The header
+    and metadata key are internal constants in `src/core/domain/wire.ts`.
 
 ### MPP
 
@@ -675,9 +791,9 @@ export function createSqliteReceiptStore(
 ): SqliteReceiptStore;
 ```
 
-Creating the store migrates older files to schema v6. `init()` requires v6.
-A 2.8.x store requires v5 and rejects v6 files. To downgrade below 2.9.0,
-restore a copy made before migration.
+`createSqliteReceiptStore` migrates older databases to schema v7. `init()`
+checks that the database is at v7. Version 2.10.x requires schema v6. To
+downgrade below 2.11.0, restore a backup made before migration.
 
 The store removes the top-level `_payment` and `_authorization` fields from
 pending task input before writing it. Hold `metadata` values under
@@ -928,6 +1044,37 @@ export interface Ap2AuthorizationProviderOptions {
 
 export interface Ap2AuthorizationProvider extends AuthorizationProvider {
   close(): void;
+  /** Experimental: present when `config.receipts` is set */
+  readonly receipts?: Ap2ReceiptIssuer;
+}
+
+/** Experimental */
+export interface Ap2ReceiptIssuer {
+  readonly issuer: string; // the `iss` claim of every receipt
+  readonly publicKey: Ap2ReceiptPublicKey; // published in /.well-known/agent-commerce
+  issue(
+    reservationId: string,
+    purchase: {
+      readonly requestId: string;
+      readonly transactionId: string;
+      readonly delivered: boolean;
+    },
+  ): Promise<Ap2IssuedReceipt>;
+}
+
+export interface Ap2ReceiptPublicKey {
+  readonly kty: 'EC';
+  readonly crv: 'P-256';
+  readonly x: string;
+  readonly y: string;
+  readonly kid: string; // RFC 7638 thumbprint, the `kid` in every receipt header
+  readonly alg: 'ES256';
+  readonly use: 'sig';
+}
+
+export interface Ap2IssuedReceipt {
+  readonly receipt?: string; // the compact JWS, absent when signing failed
+  readonly storeFailed: boolean;
 }
 
 export function createAp2AuthorizationProvider(
@@ -949,7 +1096,14 @@ export type Ap2AuthorizationConfig =
       readonly requireMandateExpiry?: boolean;
       /** @deprecated CLI start imports the 2.5 file into the receipt store */
       readonly replay?: { readonly path: string };
+      /** Experimental */
+      readonly receipts?: Ap2ReceiptsConfig;
     };
+
+export interface Ap2ReceiptsConfig {
+  readonly signingKey: string; // private P-256 JWK as JSON, or unencrypted PKCS#8 PEM
+  readonly issuer: string; // defaults to merchant.publicBaseUrl in config
+}
 
 export type EnabledAp2Config = Extract<Ap2AuthorizationConfig, { enabled: true }>;
 

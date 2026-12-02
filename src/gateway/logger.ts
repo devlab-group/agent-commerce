@@ -49,6 +49,15 @@ const SECRET_FIELD_NAMES = [
   'apiKey',
   'adminToken',
   'token',
+  'signingKey',
+] as const;
+
+// Cover the AP2 receipt key in config objects and their subobjects.
+// REDACT_PATHS also covers these paths under one enclosing field.
+const SECRET_CONFIG_PATHS = [
+  'authorization.ap2.receipts.signingKey',
+  'ap2.receipts.signingKey',
+  'receipts.signingKey',
 ] as const;
 
 // Proof headers use wire constants so renames stay redacted. agent-authorization
@@ -64,6 +73,8 @@ export const REDACT_PATHS: readonly string[] = [
   ...SECRET_HEADERS.map((name) => `req.headers[${JSON.stringify(name)}]`),
   ...SECRET_FIELD_NAMES,
   ...SECRET_FIELD_NAMES.map((name) => `*.${name}`),
+  ...SECRET_CONFIG_PATHS,
+  ...SECRET_CONFIG_PATHS.map((path) => `*.${path}`),
 ];
 
 export interface CreateGatewayLoggerOptions {

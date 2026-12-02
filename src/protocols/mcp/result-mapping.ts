@@ -17,6 +17,7 @@ import {
   toErrorEnvelope,
   toPaymentRequiredEnvelope,
 } from '../../core';
+import { AUTHORIZATION_RECEIPT_META_KEY, authorizationReceiptOf } from '../../core/domain/wire';
 import { isRecord } from '../../core/is-record';
 import {
   MPP_MCP_PAYMENT_REQUIRED_META_KEY,
@@ -44,6 +45,7 @@ function deliveredResult(outcome: DeliveredOutcome): CallToolResult {
   const payment = outcome.payment;
   const receipt =
     payment?.provider === 'mpp' ? receiptObject(payment.metadata?.['receipt']) : undefined;
+  const authorizationReceipt = authorizationReceiptOf(outcome);
   return {
     content: [{ type: 'text', text }],
     ...(isRecord(body) ? { structuredContent: body } : {}),
@@ -53,6 +55,9 @@ function deliveredResult(outcome: DeliveredOutcome): CallToolResult {
         ? { [X402_MCP_PAYMENT_RESPONSE_META_KEY]: settlementResponse(payment) }
         : {}),
       ...(receipt !== undefined ? { [MPP_MCP_RECEIPT_META_KEY]: receipt } : {}),
+      ...(authorizationReceipt !== undefined
+        ? { [AUTHORIZATION_RECEIPT_META_KEY]: authorizationReceipt }
+        : {}),
     },
   };
 }
@@ -142,6 +147,10 @@ export function errorResult(error: CommerceError, rail?: PaymentMethodName): Cal
       detail: error.message,
     });
     if (required !== undefined) meta = { [MPP_MCP_PAYMENT_REQUIRED_META_KEY]: required };
+  }
+  const authorizationReceipt = authorizationReceiptOf(error);
+  if (authorizationReceipt !== undefined) {
+    meta = { ...meta, [AUTHORIZATION_RECEIPT_META_KEY]: authorizationReceipt };
   }
   return structuredError(structured, `${envelope.code}: ${envelope.message}`, meta);
 }

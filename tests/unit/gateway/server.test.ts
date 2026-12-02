@@ -8,20 +8,28 @@ process.env['NODE_ENV'] = 'test';
 
 import type {
   AdapterHealthComponent,
+  AuthorizationProvider,
   BackendExecutor,
   CanonicalRequest,
   Clock,
+  ExecutionOutcome,
   ExecutionPipeline,
   IdGenerator,
   Logger,
   ReceiptStore,
 } from '../../../src/core';
 import {
+  AUTHORIZATION_HEADER,
+  CommerceError,
   DELIVERY_SUMMARY_META_KEY,
   PAYMENT_HEADER,
   PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
 } from '../../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_HEADER,
+} from '../../../src/core/domain/wire';
 import type { PaymentScorer } from '../../../src/core/execution/pipeline/context';
 import { MOUNT_BODY_LIMIT_BYTES } from '../../../src/gateway/adapters';
 import { createGateway, type GatewayInstance } from '../../../src/gateway/server';
@@ -392,6 +400,59 @@ describe('createGateway HTTP surface', () => {
     const plain = await wellKnown(createFakePaymentProvider());
     expect(plain.payments.x402).not.toHaveProperty('quote');
     expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
+  });
+
+  it('publishes the AP2 receipt key member by member, and nothing without receipts', async () => {
+    const publicKey = {
+      kty: 'EC',
+      crv: 'P-256',
+      x: 'X-COORDINATE',
+      y: 'Y-COORDINATE',
+      kid: 'KEY-ID',
+      alg: 'ES256',
+      use: 'sig',
+    } as const;
+    const ap2 = (receipts?: object): AuthorizationProvider => {
+      const unused = async (): Promise<never> => {
+        throw new Error('not called');
+      };
+      const provider: AuthorizationProvider = {
+        name: 'ap2',
+        descriptor: {
+          name: 'ap2',
+          kind: 'authorization',
+          implementationVersion: 'test',
+          supportedSpec: 'ap2/v0.2.0',
+          capabilities: [],
+          status: 'experimental',
+        },
+        requirement: { method: 'ap2', version: '0.2.0' },
+        verifyAndReserve: unused,
+        consume: unused,
+        release: unused,
+        markUncertain: unused,
+        health: async () => ({ status: 'pass', checkedAt: '2026-01-01T00:00:00.000Z' }),
+      };
+      return receipts === undefined ? provider : Object.assign(provider, { receipts });
+    };
+    const wellKnown = async (provider: AuthorizationProvider) => {
+      const gateway = await buildGateway({ authorizationProviders: [provider] });
+      return (
+        await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+      ).json();
+    };
+
+    // Include a private `d` field in the fixture to verify discovery omits it
+    const signing = await wellKnown(
+      ap2({ issuer: 'https://merchant.example', publicKey: { ...publicKey, d: 'PRIVATE-D' } }),
+    );
+    expect(signing.authorization).toEqual({
+      ap2: {
+        receipts: { issuer: 'https://merchant.example', keys: [publicKey], status: 'experimental' },
+      },
+    });
+    expect(JSON.stringify(signing)).not.toContain('PRIVATE-D');
+    expect(await wellKnown(ap2())).not.toHaveProperty('authorization');
   });
 
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {
@@ -2029,5 +2090,119 @@ describe('a scorer carried by a payment provider', () => {
     await expect(gateway.close()).resolves.toBeUndefined();
 
     expect(errors).toEqual([expect.objectContaining({ scorer: 'test-scorer' })]);
+  });
+});
+
+describe('the authorization receipt on an HTTP response', () => {
+  const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
+
+  function delivered(redelivered?: true): ExecutionOutcome {
+    return {
+      kind: 'delivered',
+      requestId: 'req-1',
+      resourceId: 'market_report',
+      backendStatus: 200,
+      body: { ok: true },
+      durationMs: 1,
+      ...(redelivered !== undefined ? { redelivered } : {}),
+      receipt: {
+        id: 'rcpt-1',
+        requestId: 'req-1',
+        resourceId: 'market_report',
+        deliveredAt: '2026-01-01T00:00:00.000Z',
+        backendStatus: 200,
+        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+      },
+    };
+  }
+
+  async function invokeWith(result: ExecutionOutcome | CommerceError) {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    (gateway.pipeline as { execute: ExecutionPipeline['execute'] }).execute = async () => {
+      if (result instanceof CommerceError) throw result;
+      return result;
+    };
+    return gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+  }
+
+  it('sends the receipt in its header on a delivered response', async () => {
+    const res = await invokeWith(delivered());
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+  });
+
+  it('sends the stored receipt again on a redelivered response', async () => {
+    const res = await invokeWith(delivered(true));
+
+    expect(res.headers['idempotent-replayed']).toBe('true');
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+  });
+
+  it('sends a refusal receipt in the header and keeps it out of the error body', async () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { method: 'ap2', reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const res = await invokeWith(refusal);
+
+    expect(res.statusCode).toBe(403);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+    expect(res.json().details).toEqual({ method: 'ap2', reason: 'expired' });
+    expect(res.body).not.toContain(RECEIPT);
+  });
+
+  // Reject a malformed header before the request reaches the pipeline
+  it('refuses a malformed authorization header without a receipt or an execution', async () => {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    const executed = spyOnPipelineExecute(gateway);
+
+    const res = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      headers: { [AUTHORIZATION_HEADER]: 'not-base64url-json' },
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe('AUTHORIZATION_INVALID');
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(executed).toEqual([]);
+  });
+
+  it('sends no receipt header on a 402 error, whatever its details carry', async () => {
+    const refused = new CommerceError('PAYMENT_INVALID', 'Payment refused', {
+      httpStatus: 402,
+      details: { [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const res = await invokeWith(refused);
+
+    expect(res.statusCode).toBe(402);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(res.body).not.toContain(RECEIPT);
+  });
+
+  it('sends no receipt header on a 402 challenge or a delivery without one', async () => {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    const challenge = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+    const free = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/weather_basic/invoke',
+      payload: { city: 'Paris' },
+    });
+
+    expect(challenge.statusCode).toBe(402);
+    expect(challenge.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(free.statusCode).toBe(200);
+    expect(free.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
   });
 });

@@ -32,10 +32,10 @@ export function createTrustStore(issuers: readonly Ap2TrustedIssuer[]) {
 
   function issuerByName(iss: unknown, context: Ap2ErrorContext): Ap2TrustedIssuer {
     if (typeof iss !== 'string' || iss.length === 0) {
-      throw ap2Rejected('invalid_claims', context);
+      throw ap2Rejected('invalid_claims', context, 'invalid_credential');
     }
     const issuer = byIssuer.get(iss);
-    if (issuer === undefined) throw ap2Rejected('untrusted_issuer', context);
+    if (issuer === undefined) throw ap2Rejected('untrusted_issuer', context, 'invalid_credential');
     return issuer;
   }
 
@@ -44,7 +44,8 @@ export function createTrustStore(issuers: readonly Ap2TrustedIssuer[]) {
   function issuerByKid(kid: string, context: Ap2ErrorContext): Ap2TrustedIssuer {
     const matches = issuers.filter((entry) => entry.keys.some((key) => key.kid === kid));
     const [only] = matches;
-    if (matches.length !== 1 || only === undefined) throw ap2Rejected('unknown_key', context);
+    if (matches.length !== 1 || only === undefined)
+      throw ap2Rejected('unknown_key', context, 'invalid_credential');
     return only;
   }
 
@@ -58,11 +59,11 @@ export function createTrustStore(issuers: readonly Ap2TrustedIssuer[]) {
       // Not defaulted to the issuer's only key: mid-rotation there are two,
       // and the gateway should not guess which one signed this
       if (typeof kid !== 'string' || kid.length === 0) {
-        throw ap2Rejected('unknown_key', context);
+        throw ap2Rejected('unknown_key', context, 'invalid_credential');
       }
       const issuer = iss === undefined ? issuerByKid(kid, context) : issuerByName(iss, context);
       const trusted = issuer.keys.find((candidate) => candidate.kid === kid);
-      if (trusted === undefined) throw ap2Rejected('unknown_key', context);
+      if (trusted === undefined) throw ap2Rejected('unknown_key', context, 'invalid_credential');
 
       // JSON, not a joined string: both halves are operator-chosen and could
       // contain whatever separator we picked

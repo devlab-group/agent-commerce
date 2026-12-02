@@ -13,6 +13,7 @@ export const STORE_METHOD_GROUPS = {
   ],
   pending_tasks: ['putPendingTask', 'getPendingTask', 'takePendingTask'],
   task_records: ['putTaskRecord', 'getTaskRecord', 'listTaskRecords'],
+  authorization_receipts: ['putAuthorizationReceipt', 'getAuthorizationReceipt'],
   // Separate from `idempotency_claims`: a store can support claims without redelivery
   response_redelivery: ['getIdempotencyKey'],
 } as const satisfies Record<string, readonly (keyof ReceiptStore)[]>;

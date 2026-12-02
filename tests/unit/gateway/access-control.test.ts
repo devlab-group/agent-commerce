@@ -186,6 +186,7 @@ describe('buildAccessControlHook (Host and CORS only)', () => {
         'retry-after',
         'a2a-extensions',
         'x-a2a-extensions',
+        'agent-authorization-receipt',
       ]),
     );
   });

@@ -21,6 +21,10 @@ import type {
   TaskRecord,
 } from '../../../src/core';
 import { CommerceError, DELIVERY_SUMMARY_META_KEY, PAYMENT_INPUT_FIELD } from '../../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_META_KEY,
+} from '../../../src/core/domain/wire';
 import { createResourceRegistry } from '../../../src/core/execution';
 import { createA2aAdapter } from '../../../src/protocols/a2a';
 import type { A2aTask } from '../../../src/protocols/a2a/types';
@@ -612,5 +616,67 @@ describe('A2A request limits and lifecycle', () => {
     expect(status).toBe(503);
     expect(body.error?.code).toBe(-32603);
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('the authorization receipt on an A2A task', () => {
+  const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
+
+  async function sendAndRead(outcome: ExecutionOutcome | Error) {
+    const { context } = setup(outcome);
+    const adapter = createA2aAdapter();
+    await adapter.start(context);
+    const response = await send(adapter, { resource: 'market_report', input: { symbol: 'ETH' } });
+    const read = await post(
+      adapter,
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'req-2',
+        method: 'GetTask',
+        params: { id: task(response).id },
+      }),
+    );
+    return { response, read: read.body.result as A2aTask | undefined };
+  }
+
+  it('puts the receipt in the completed artifact, and GetTask returns it', async () => {
+    const signed: DeliveredOutcome = {
+      ...(delivered as DeliveredOutcome),
+      receipt: {
+        ...receipt,
+        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+      },
+    };
+
+    const { response, read } = await sendAndRead(signed);
+
+    const metadata = task(response).artifacts[0]?.metadata;
+    expect(metadata?.[AUTHORIZATION_RECEIPT_META_KEY]).toBe(RECEIPT);
+    expect(metadata?.[DELIVERY_SUMMARY_META_KEY]).toMatchObject({ resourceId: 'market_report' });
+    expect(read?.artifacts[0]?.metadata?.[AUTHORIZATION_RECEIPT_META_KEY]).toBe(RECEIPT);
+  });
+
+  it('puts a refusal receipt in the failed artifact, not its envelope, and GetTask returns it', async () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const { response, read } = await sendAndRead(refusal);
+
+    expect(task(response).artifacts[0]?.metadata).toEqual({
+      [AUTHORIZATION_RECEIPT_META_KEY]: RECEIPT,
+    });
+    expect(artifactData(response)['details']).toEqual({ reason: 'expired' });
+    expect(JSON.stringify(task(response).artifacts[0]?.parts)).not.toContain(RECEIPT);
+    expect(read).toEqual(task(response));
+  });
+
+  it('carries no receipt on a payment-required task, a delivery without one or another failure', async () => {
+    for (const outcome of [paymentRequired, delivered, new CommerceError('BACKEND_ERROR', 'x')]) {
+      const { response } = await sendAndRead(outcome);
+      expect(task(response).artifacts[0]?.metadata ?? {}).not.toHaveProperty(
+        AUTHORIZATION_RECEIPT_META_KEY,
+      );
+    }
   });
 });

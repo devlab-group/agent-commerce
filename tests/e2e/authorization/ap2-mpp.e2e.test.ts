@@ -3,9 +3,12 @@
  * gateway. It checks that a missing or mismatched mandate stops MPP settlement
  * the way `ap2-x402.e2e.test.ts` shows it stops x402 settlement.
  *
- * The chain is an ephemeral Anvil this file spawns; the merchant backend is
- * stubbed.
+ * Start a fresh local Anvil chain and use a stub merchant backend.
+ * Verify signed Checkout Receipts with the key and issuer from gateway
+ * discovery.
  */
+import { generateKeyPairSync } from 'node:crypto';
+import { createLocalJWKSet, type JWK, jwtVerify } from 'jose';
 import { Challenge } from 'mppx';
 import { charge as clientCharge } from 'mppx/evm/client';
 import { getAddress } from 'viem';
@@ -21,9 +24,11 @@ import { parseConfig } from '../../../src/config';
 import {
   AUTHORIZATION_HEADER,
   type BackendExecutor,
+  CommerceError,
   NOOP_LOGGER,
   type ReceiptStore,
 } from '../../../src/core';
+import { AUTHORIZATION_RECEIPT_HEADER } from '../../../src/core/domain/wire';
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
 import { createConfiguredPaymentProviders } from '../../../src/gateway/payment-providers';
 import { type AnvilHandle, deployLocalChain, startAnvil } from '../../../src/payments/x402/testing';
@@ -54,10 +59,12 @@ let gateway: GatewayInstance;
 let store: ReceiptStore;
 let authorization: Ap2AuthorizationProvider;
 let backendCalls = 0;
+let backendFails = false;
 
 const backend: BackendExecutor = {
   async call() {
     backendCalls += 1;
+    if (backendFails) throw new CommerceError('BACKEND_ERROR', 'merchant backend unavailable');
     return { status: 200, body: { report: 'ok' }, headers: {}, durationMs: 1 };
   },
 };
@@ -115,7 +122,13 @@ function rawConfig(): Record<string, unknown> {
           checkoutIssuers: issuers(parties.checkoutIssuers),
         },
         clockSkewSeconds: 60,
-        replay: { path: ':memory:' },
+        // Generate a fresh P-256 key for receipt signing
+        receipts: {
+          enabled: true,
+          signingKey: JSON.stringify(
+            generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
+          ),
+        },
       },
     },
   };
@@ -178,6 +191,21 @@ async function invoke(headers: Record<string, string> = {}): Promise<Invocation>
   return { statusCode: res.statusCode, headers: res.headers, body: res.json() };
 }
 
+// Check the receipt signature and issuer against the discovery document
+async function receiptClaims(answer: Invocation) {
+  const receipt = answer.headers[AUTHORIZATION_RECEIPT_HEADER];
+  const published = (
+    await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+  ).json<{ authorization: { ap2: { receipts: { issuer: string; keys: JWK[] } } } }>().authorization
+    .ap2.receipts;
+  const { payload } = await jwtVerify(
+    typeof receipt === 'string' ? receipt : '',
+    createLocalJWKSet({ keys: published.keys }),
+    { issuer: published.issuer },
+  );
+  return payload;
+}
+
 // Asks for the resource unpaid, then pays the MPP challenge with the mppx client
 async function freshCredential(): Promise<string> {
   const challenged = await invoke();
@@ -220,7 +248,7 @@ beforeAll(async () => {
 
   store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
-  authorization = createAp2AuthorizationProvider({ config: ap2, clock: fixedClock() });
+  authorization = createAp2AuthorizationProvider({ config: ap2, clock: fixedClock(), store });
   gateway = await createGateway({
     config,
     store,
@@ -290,6 +318,12 @@ describe('AP2-gated purchase over MPP - real local chain', () => {
     const [receipt] = await store.listReceipts({ limit: 1 });
     expect(receipt?.payment?.provider).toBe('mpp');
     expect(receipt?.authorization?.reference).toMatch(/^sha256:[\w-]+$/);
+    // Match the signed order ID to the stored commerce receipt's transaction ID
+    expect(await receiptClaims(delivered)).toMatchObject({
+      status: 'Success',
+      order_id: receipt?.transactionId,
+    });
+    expect(await receiptClaims(delivered)).not.toHaveProperty('agent_commerce');
     await expectRealSettlement({
       rpcUrl: anvil.rpcUrl,
       asset: deployment.asset,
@@ -316,5 +350,38 @@ describe('AP2-gated purchase over MPP - real local chain', () => {
       409,
       'AUTHORIZATION_REPLAYED',
     );
+  });
+
+  it('6. a settlement whose backend fails gets an undelivered Success', async () => {
+    const credential = await freshCredential();
+    const presentation = await mandate();
+    const before = await balances();
+    backendFails = true;
+
+    const failed = await invoke({
+      authorization: credential,
+      [AUTHORIZATION_HEADER]: carrier(presentation),
+    }).finally(() => {
+      backendFails = false;
+    });
+
+    expect(failed.statusCode).toBe(502);
+    expect(failed.body['code']).toBe('BACKEND_ERROR');
+    const [receipt] = await store.listReceipts({ limit: 1 });
+    await expectRealSettlement({
+      rpcUrl: anvil.rpcUrl,
+      asset: deployment.asset,
+      buyer: deployment.buyer.address,
+      merchant: deployment.merchant.address,
+      before,
+      after: await balances(),
+      amountBaseUnits: 1_000_000n,
+      txHash: receipt?.payment?.externalReference as string,
+    });
+    expect(await receiptClaims(failed)).toMatchObject({
+      status: 'Success',
+      order_id: receipt?.transactionId,
+      agent_commerce: { delivered: false },
+    });
   });
 });

@@ -66,9 +66,9 @@ function sameCoordinate(declared: unknown, expected: string | undefined): boolea
 }
 
 /**
- * Throws on the first mismatch with one coarse reason. Which field disagreed
- * is not reported: a caller able to ask about one field at a time can read a
- * mandate's contents out of the gateway by elimination.
+ * Throw the same refusal for every mismatch to avoid exposing which
+ * purchase field differed. Leave the mandate eligible for the purchase
+ * it approved by omitting a receipt.
  */
 export async function bindMandateToPurchase(
   mandate: VerifiedCheckoutMandate,
@@ -76,12 +76,12 @@ export async function bindMandateToPurchase(
   errorContext: Ap2ErrorContext,
 ): Promise<void> {
   const profile = mandate.checkoutClaims['agent_commerce'];
-  if (!isRecord(profile)) throw ap2Rejected('purchase_mismatch', errorContext);
+  if (!isRecord(profile)) throw ap2Rejected('purchase_mismatch', errorContext, 'none');
 
   for (const claim of REQUIRED_PROFILE_CLAIMS) {
     const value = profile[claim];
     if (typeof value !== 'string' || value.length === 0) {
-      throw ap2Rejected('purchase_mismatch', errorContext);
+      throw ap2Rejected('purchase_mismatch', errorContext, 'none');
     }
   }
 
@@ -100,7 +100,7 @@ export async function bindMandateToPurchase(
   ];
 
   for (const [claim, expected] of mustMatch) {
-    if (profile[claim] !== expected) throw ap2Rejected('purchase_mismatch', errorContext);
+    if (profile[claim] !== expected) throw ap2Rejected('purchase_mismatch', errorContext, 'none');
   }
 
   // Checked whenever EITHER side names one, which is the fail-closed reading.
@@ -113,6 +113,7 @@ export async function bindMandateToPurchase(
   ] as const) {
     const declared = profile[claim];
     if (declared === undefined && expected === undefined) continue;
-    if (!sameCoordinate(declared, expected)) throw ap2Rejected('purchase_mismatch', errorContext);
+    if (!sameCoordinate(declared, expected))
+      throw ap2Rejected('purchase_mismatch', errorContext, 'none');
   }
 }

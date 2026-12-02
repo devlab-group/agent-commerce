@@ -32,13 +32,20 @@ export const AP2_CAPABILITIES: readonly string[] = [
  */
 export const AP2_UNSUPPORTED: readonly string[] = exclusionNames(record);
 
-export function buildAp2Descriptor(implementationVersion: string): AdapterDescriptor {
+/** Capability advertised when Checkout Receipts are enabled */
+export const AP2_RECEIPTS_CAPABILITY = 'checkout-receipts';
+
+export function buildAp2Descriptor(
+  implementationVersion: string,
+  options: { readonly receipts?: boolean } = {},
+): AdapterDescriptor {
   return {
     name: 'ap2',
     kind: 'authorization',
     implementationVersion,
     supportedSpec: `ap2/v${AP2_SPEC_VERSION} mode=direct`,
-    capabilities: AP2_CAPABILITIES,
+    capabilities:
+      options.receipts === true ? [...AP2_CAPABILITIES, AP2_RECEIPTS_CAPABILITY] : AP2_CAPABILITIES,
     status: descriptorStatus(record),
     unsupported: AP2_UNSUPPORTED,
   };

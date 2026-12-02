@@ -97,6 +97,12 @@ settlement failure or a backend failure after settlement also includes
 `_meta["x402/payment-response"]`. Every failure retains the gateway's error
 envelope in `structuredContent`.
 
+A delivered result, a mandate refusal or a backend failure after
+`upfront` settlement can carry an AP2
+[Checkout Receipt](ap2.md#checkout-receipts) in
+`_meta["agent-commerce/authorization-receipt"]`. Payment-required
+results omit this field.
+
 On a resource with [`idempotency.redelivery`](../configuration.md#resources)
 (experimental), x402 can redeliver a stored result for the same
 [payment identifier](x402.md#payment-identifier) and input. The result includes
@@ -168,6 +174,17 @@ only and reports a response with another name as a difference in `name`.
 | `@modelcontextprotocol/server` | `2.3.0`, optional peer                                                                                                                                             |
 | `@modelcontextprotocol/client` | `2.3.0`, tests only                                                                                                                                                |
 | `@modelcontextprotocol/sdk`    | `1.32.0`, tests only                                                                                                                                               |
+
+<!-- support-record:end -->
+
+## Deviations
+
+Each entry identifies a difference from the pinned MCP revisions and the
+tests that cover it.
+
+<!-- support-record:begin deviations -->
+
+- **MCP `2025-11-25` and `2026-07-28` `_meta` key names**: Both MCP revisions recommend reverse DNS prefixes for `_meta` keys. The gateway uses `agent-commerce/delivery` and `agent-commerce/authorization-receipt` and keeps those wire names if the npm package is renamed. [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic#_meta), [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic#_meta) Tests: `tests/unit/core/domain/authorization-wire.test.ts`, `tests/conformance/mcp/mcp-conformance.test.ts`.
 
 <!-- support-record:end -->
 

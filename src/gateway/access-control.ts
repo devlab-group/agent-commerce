@@ -14,6 +14,7 @@
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AUTHORIZATION_HEADER, PAYMENT_HEADER } from '../core';
+import { AUTHORIZATION_RECEIPT_HEADER } from '../core/domain/wire';
 import { createBearerCheck } from '../protocols/http';
 
 /** Health route path; GET and HEAD requests skip the Host check */
@@ -55,6 +56,7 @@ const CORS_EXPOSED_HEADERS = [
   'retry-after',
   'a2a-extensions',
   'x-a2a-extensions',
+  AUTHORIZATION_RECEIPT_HEADER,
 ].join(',');
 
 export interface AccessControlOptions {

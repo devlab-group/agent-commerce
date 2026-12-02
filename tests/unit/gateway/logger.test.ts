@@ -254,6 +254,7 @@ describe('redaction depth', () => {
     'apiKey',
     'adminToken',
     'token',
+    'signingKey',
   ])('redacts a "%s" field at the top level and one level down', (name) => {
     // `'*.privateKey'` matches `{wallet:{privateKey}}` but not `{privateKey}`,
     // so the bare path is generated too
@@ -263,6 +264,25 @@ describe('redaction depth', () => {
       [name]: '[REDACTED]',
       wallet: { [name]: '[REDACTED]' },
     });
+  });
+
+  it('redacts the AP2 receipt key wherever a config object nests it', () => {
+    const key = 'RECEIPT-KEY-MUST-NOT-APPEAR';
+    const receipts = { enabled: true, signingKey: key, issuer: 'https://merchant.example' };
+    const ap2 = { enabled: true, receipts };
+    const authorization = { ap2 };
+    for (const payload of [
+      { config: { authorization } },
+      authorization,
+      { authorization },
+      { ap2 },
+      { receipts },
+      receipts,
+    ]) {
+      const out = logAndCapture(payload);
+      expect(out).not.toContain(key);
+      expect(out).toContain('https://merchant.example');
+    }
   });
 
   it('documents its limit: depth two is NOT redacted', () => {

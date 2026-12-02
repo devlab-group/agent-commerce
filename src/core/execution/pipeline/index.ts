@@ -23,7 +23,7 @@ import type { PaymentResult } from '../../domain/payment';
 import type { CommerceReceipt } from '../../domain/receipt';
 import type { CanonicalRequest, ExecutionOutcome, ExecutionPipeline } from '../../domain/request';
 import { type CommerceResource, DEFAULT_BACKEND_TIMEOUT_MS } from '../../domain/resource';
-import { RESERVED_INPUT_FIELDS } from '../../domain/wire';
+import { AUTHORIZATION_RECEIPT_DETAIL, RESERVED_INPUT_FIELDS } from '../../domain/wire';
 import { CommerceError, toCommerceError } from '../../errors';
 import type { BackendResponse } from '../../interfaces/backend';
 import { isRecord } from '../../is-record';
@@ -34,8 +34,10 @@ import { compileJsonSchema, type Validator } from '../validation';
 import { createPaymentAdmission } from './admission';
 import { createAuthorizeAndReserve } from './authorization';
 import {
+  type AuthorizationHold,
   type CreateExecutionPipelineOptions,
   createPipelineContext,
+  issueFinalReceipt,
   type SettleArgs,
 } from './context';
 import { createRetryGate } from './retry';
@@ -236,6 +238,7 @@ export function createExecutionPipeline(
         // any settlement reference in the buyer's error. Attempt to save the
         // merchant's undelivered receipt before backend.failed so that event
         // can report a failed save.
+        const authorizationReceipt = await finalReceipt(flow, settleArgs?.hold, false);
         const failedReceipt: CommerceReceipt = {
           id: options.ids.next('receipt'),
           requestId: request.requestId,
@@ -244,7 +247,9 @@ export function createExecutionPipeline(
           backendStatus: backendErrorStatus(commerceError),
           protocol: request.protocol,
           payment: paymentResult,
-          ...(authorization !== undefined ? { authorization } : {}),
+          ...(authorization !== undefined
+            ? { authorization: withReceipt(authorization, authorizationReceipt) }
+            : {}),
           metadata: { delivered: false, backendErrorCode: commerceError.code },
           transactionId: flow.transactionId,
         };
@@ -276,6 +281,9 @@ export function createExecutionPipeline(
                   ? { receipt: paymentResult.metadata['receipt'] }
                   : {}),
               },
+              ...(authorizationReceipt !== undefined
+                ? { [AUTHORIZATION_RECEIPT_DETAIL]: authorizationReceipt }
+                : {}),
             },
           },
         );
@@ -302,6 +310,7 @@ export function createExecutionPipeline(
     if (deferredSettlement !== undefined) {
       paymentResult = await settle(deferredSettlement);
     }
+    const authorizationReceipt = await finalReceipt(flow, settleArgs?.hold, true);
 
     // 7. persist receipt, emit final event, return outcome
     const receipt: CommerceReceipt = {
@@ -313,7 +322,9 @@ export function createExecutionPipeline(
       durationMs: backendResponse.durationMs,
       protocol: request.protocol,
       ...(paymentResult !== undefined ? { payment: paymentResult } : {}),
-      ...(authorization !== undefined ? { authorization } : {}),
+      ...(authorization !== undefined
+        ? { authorization: withReceipt(authorization, authorizationReceipt) }
+        : {}),
       transactionId: flow.transactionId,
     };
 
@@ -357,6 +368,30 @@ export function createExecutionPipeline(
     };
   }
 
+  // Complete the deferred hold update unless the issuer reports a failed write.
+  // Preserve the purchase outcome and track any receipt storage failure.
+  async function finalReceipt(
+    flow: Flow,
+    hold: AuthorizationHold | undefined,
+    delivered: boolean,
+  ): Promise<string | undefined> {
+    if (hold?.receipts === undefined) return undefined;
+    const issued = await issueFinalReceipt(
+      hold.receipts,
+      hold.reservationId,
+      { requestId: flow.request.requestId, transactionId: flow.transactionId, delivered },
+      options.logger,
+    );
+    if (issued.storeFailed) {
+      if (!flow.persistenceFailures.includes(RECEIPT_STORE_FAILURE)) {
+        flow.persistenceFailures.push(RECEIPT_STORE_FAILURE);
+      }
+    } else if (flow.receiptPending) {
+      await recordStep(flow, { kind: 'hold', hold: 'consumed' });
+    }
+    return issued.receipt;
+  }
+
   async function saveReceipt(flow: Flow, receipt: CommerceReceipt, label: string): Promise<void> {
     if (await safePersist(flow, () => options.store.saveReceipt(receipt), label, 'receipt')) {
       await recordStep(flow, { kind: 'receipt', receiptId: receipt.id });
@@ -364,6 +399,17 @@ export function createExecutionPipeline(
   }
 
   return { execute };
+}
+
+// Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt
+const RECEIPT_STORE_FAILURE = 'authorization-receipt';
+
+// Store the signed receipt in authorization metadata for redelivery to reuse
+function withReceipt(
+  record: AuthorizationRecord,
+  receipt: string | undefined,
+): AuthorizationRecord {
+  return receipt === undefined ? record : { ...record, metadata: { ...record.metadata, receipt } };
 }
 
 // Add a scheduling margin to the backend timeout when setting the journal's

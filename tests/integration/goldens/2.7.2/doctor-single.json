@@ -66,6 +66,11 @@
       "detail": "mandate issuers: https://trusted-surface.example (1 key) · checkout issuers: https://merchant.example (1 key)"
     },
     {
+      "name": "AP2 receipts",
+      "status": "PASS",
+      "detail": "Checkout Receipts (experimental) - iss=https://gateway.example, kid=c2sg_rprn6NOtB7VvWZA92T5SVozz11lt7K1pTcoRQY"
+    },
+    {
       "name": "AP2 replay store",
       "status": "PASS",
       "detail": "mandate holds in the receipt database"
@@ -78,7 +83,7 @@
     {
       "name": "AP2 unsupported",
       "status": "INFO",
-      "detail": "autonomous mode, open checkout mandates (mandate.checkout.open.1), payment mandates (mandate.payment.1), spending constraint evaluation, cnf-bound agent keys, user credential delegation (OpenID4VP), delegation chains and key-binding JWTs, JWKS and any key discovery by URL (jku, x5u), issuer metadata fetching, remote revocation, key rotation without a config change, signature algorithms other than ES256, digest algorithms other than sha-256, mandate issuance, checkout receipts, AP2 transport adapter or /.well-known/ap2, AP2 as a payment rail, AP2 over the ACP checkout adapter"
+      "detail": "autonomous mode, open checkout mandates (mandate.checkout.open.1), payment mandates (mandate.payment.1), spending constraint evaluation, cnf-bound agent keys, user credential delegation (OpenID4VP), delegation chains and key-binding JWTs, JWKS and any key discovery by URL (jku, x5u), issuer metadata fetching, remote revocation, key rotation without a config change, signature algorithms other than ES256, digest algorithms other than sha-256, mandate issuance, AP2 transport adapter or /.well-known/ap2, AP2 as a payment rail, AP2 over the ACP checkout adapter, Payment Receipts, receipt verification, earlier receipt keys after a rotation, receipt key discovery outside /.well-known/agent-commerce, receipts for a mandate on a resource that requires none, checking checkout_hash against the merchant's latest checkout JWT, the mandates_not_supported receipt error, presentations kept as dispute evidence"
     },
     {
       "name": "Payments",
@@ -103,7 +108,7 @@
     {
       "name": "Storage",
       "status": "PASS",
-      "detail": "sqlite schema v6 writable; receipts=0"
+      "detail": "sqlite schema v7 writable; receipts=0"
     },
     {
       "name": "Transactions",
@@ -117,8 +122,8 @@
     }
   ],
   "score": {
-    "passed": 20,
-    "total": 20
+    "passed": 21,
+    "total": 21
   },
   "exitCode": 0
 }

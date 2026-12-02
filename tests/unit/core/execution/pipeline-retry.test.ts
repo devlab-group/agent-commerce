@@ -13,9 +13,10 @@ import type { CommerceEvent } from '../../../../src/core/domain/event';
 import type { PaymentProvider } from '../../../../src/core/domain/payment';
 import type { CanonicalRequest, DeliveredOutcome } from '../../../../src/core/domain/request';
 import type { CommerceResource } from '../../../../src/core/domain/resource';
-import { toErrorEnvelope } from '../../../../src/core/domain/wire';
+import { authorizationReceiptOf, toErrorEnvelope } from '../../../../src/core/domain/wire';
 import { CommerceError, isCommerceError } from '../../../../src/core/errors';
 import { createExecutionPipeline } from '../../../../src/core/execution/pipeline';
+import type { AuthorizationReceiptIssuer } from '../../../../src/core/execution/pipeline/context';
 import { assertRetrySupport } from '../../../../src/core/execution/pipeline/retry';
 import { createResourceRegistry } from '../../../../src/core/execution/registry';
 import type { BackendRequest, BackendResponse } from '../../../../src/core/interfaces/backend';
@@ -111,6 +112,7 @@ interface Setup {
   readonly backend?: (request: BackendRequest) => Promise<BackendResponse>;
   readonly path?: string;
   readonly authorization?: boolean;
+  readonly receipts?: AuthorizationReceiptIssuer;
   readonly verifyBarrier?: Promise<void>;
 }
 
@@ -128,6 +130,8 @@ function setup(options: Setup = {}) {
     calls.ap2 += 1;
     return verifyAndReserve(ctx);
   };
+  const withReceipts =
+    options.receipts !== undefined ? Object.assign(auth, { receipts: options.receipts }) : auth;
   const base = createFakePaymentProvider({
     ...(options.settleAfterBackend ? { requirementMetadata: { settleAfterBackend: true } } : {}),
   });
@@ -170,7 +174,7 @@ function setup(options: Setup = {}) {
   const pipeline = createExecutionPipeline({
     resources: createResourceRegistry([makeResource({ ...OPTED_IN, ...options.resource })]),
     paymentProviders: [provider],
-    authorizationProviders: options.authorization ? [auth] : [],
+    authorizationProviders: options.authorization ? [withReceipts] : [],
     store,
     backend: createFakeBackendExecutor(async (_handler, request) => {
       calls.backend += 1;
@@ -374,6 +378,31 @@ describe.each([
     expect(calls.settle).toBe(1);
     expect(again.redelivered).toBe(true);
     expect(again.body).toEqual(first.body);
+  });
+
+  it('redelivers the original Success receipt without signing another', async () => {
+    let issued = 0;
+    const { pipeline } = setup({
+      settleAfterBackend,
+      authorization: true,
+      receipts: {
+        async issue() {
+          issued += 1;
+          return { receipt: `jws-${issued}`, storeFailed: false };
+        },
+      },
+      resource: { authorization: { required: ['ap2'] } },
+    });
+    const authorization = { method: 'ap2', payload: 'mandate' } as const;
+    const first = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    const again = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    expect(again.redelivered).toBe(true);
+    expect(authorizationReceiptOf(first)).toBe('jws-1');
+    // Check that the signed receipt survives SQLite persistence and redaction
+    expect(authorizationReceiptOf(again)).toBe('jws-1');
+    expect(issued).toBe(1);
   });
 
   it('serves a fresh proof from the same payer, verifying it with no AP2 or settle', async () => {

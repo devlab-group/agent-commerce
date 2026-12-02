@@ -235,6 +235,24 @@ const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    up(db) {
+      // Add a table for authorization receipts. Version 2.10.x requires v6 at init()
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS authorization_receipts (
+          reference       TEXT PRIMARY KEY,
+          method          TEXT NOT NULL,
+          status          TEXT NOT NULL CHECK (status IN ('success', 'error')),
+          error           TEXT,
+          reason          TEXT,
+          transaction_id  TEXT,
+          receipt         TEXT NOT NULL,
+          created_at      TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 /** Target schema version: the version of the last migration */

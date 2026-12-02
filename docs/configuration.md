@@ -431,6 +431,45 @@ there would be none; and a `clockSkewSeconds` above the ceiling.
 Spent mandates are held in the receipt database. `replay.path` is deprecated;
 see [Deprecated store files](storage.md#deprecated-store-files).
 
+### AP2 Checkout Receipts
+
+[Checkout Receipts](protocols/ap2.md#checkout-receipts) are experimental and
+off by default. Enable them to sign eligible outcomes for a mandate.
+
+```yaml
+authorization:
+  ap2:
+    receipts:
+      enabled: true
+      signingKey: ${AP2_RECEIPT_SIGNING_KEY} # dedicated private P-256 key
+      issuer: https://merchant.example       # default: merchant.publicBaseUrl
+```
+
+`signingKey` takes a private P-256 key as a JSON JWK or an unencrypted
+PKCS#8 PEM. Use it only for receipts and keep it separate from payment
+keys. Anyone with the private key can sign receipts as the merchant.
+The gateway keeps the key in memory and publishes the public half at
+`/.well-known/agent-commerce`. Key errors name the setting and omit the
+key value.
+
+When receipts are enabled, config loading returns `CONFIG_INVALID` in
+these cases.
+
+- `signingKey` is missing, blank, public-only or otherwise fails to parse as
+  a private key.
+- The key uses a different key type or curve, such as secp256k1 for EVM
+  wallets.
+- The key's public half appears in either AP2 trust list.
+- `issuer` is blank or contains `:` without being a URI.
+- The deprecated `replay.path` is still set. Start once with receipts
+  disabled to import the file, then remove `replay.path` and enable receipts.
+
+`reconcile` and `resolve` can sign a receipt when they consume a hold for a
+settled payment. Both commands load and validate the same config, so make
+the signing key available wherever they run. Restart the gateway after
+rotating the key. If `doctor` can read discovery, it reports a mismatch
+between the published issuer or key ID and the local config.
+
 ## Payments
 
 ```yaml

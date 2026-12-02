@@ -266,6 +266,13 @@ payments:
 #           keys:
 #             - kid: checkout-2026-01
 #               jwk: { kty: EC, crv: P-256, x: "...", y: "..." }
+#     # Checkout Receipts are experimental and off by default. Use a private
+#     # P-256 key dedicated to receipts, separate from payment and AP2 trust keys.
+#     # See docs/configuration.md#ap2-checkout-receipts.
+#     receipts:
+#       enabled: true
+#       signingKey: ${AP2_RECEIPT_SIGNING_KEY}
+#       issuer: https://merchant.example   # default: merchant.publicBaseUrl
 #
 # Then require it on a paid resource, under `resources:`:
 #

@@ -17,6 +17,9 @@ across restarts:
   which can name the payer address and transaction hash. The adapter does not
   separately attach request input, payment proofs or AP2 mandates; merchant
   content is stored without redaction (see [A2A tasks](protocols/a2a.md#tasks));
+- the first signed AP2 receipt for each mandate reference, when
+  [Checkout Receipts](protocols/ap2.md#checkout-receipts) are enabled
+  (2.11.0 onward);
 - a record of each deprecated store file it imported.
 
 The gateway creates the file at 0600, and any missing directory at 0700, and
@@ -67,14 +70,13 @@ since a 2.5 in-memory store retained nothing across restarts. If no file is
 available and the check passes, `start` records that result so later starts
 can omit the key. A file supplied later can still be imported.
 
-`agent-commerce doctor` opens the receipt file read-only, without migrating
-its schema or importing legacy records. For schemas older than v6, including
-2.5 and 2.8 databases, it warns that the next `start` will migrate the file. For
-each enabled AP2 or ACP feature, it checks legacy settings against recorded
-imports and past-use evidence. It reports recorded imports and warns when
-it cannot check whether an existing file was imported. It reports `FAIL` for
-a changed source path or an unset key or missing file that fails the
-past-use check. It also checks for past use in a 2.5 database.
+`agent-commerce doctor` opens the receipt database read-only. If the schema
+is older than v7, as in databases from 2.5, 2.8 and 2.10, it warns that the
+next `start` will migrate it. For each enabled AP2 or ACP feature, it checks
+legacy settings against recorded imports and past-use evidence. It reports
+recorded imports and warns when it cannot check whether an existing file was
+imported. It reports `FAIL` if the source path changed or an unset key or
+missing file fails the past-use check. That check also covers 2.5 databases.
 
 ## Backup
 
@@ -89,10 +91,10 @@ does not migrate or import records, or take a write lock on the sources.
 - `--out` must name a new or empty directory. To create a new one, its parent
   must exist; the command creates it at 0700. An existing directory keeps its
   permissions.
-- It writes `receipts.sqlite`, a consistent snapshot taken with
-  `VACUUM INTO`. Supported receipt schemas are v4 (2.5), v5 (2.6 to 2.8)
-  and v6 (2.9); other versions are refused. The snapshot includes
-  unencrypted stored responses and A2A tasks.
+- `backup` uses `VACUUM INTO` to write a consistent `receipts.sqlite`
+  snapshot. It accepts schema v4 (2.5), v5 (2.6 to 2.8), v6 (2.9 and 2.10)
+  and v7 (2.11). The snapshot includes any unencrypted stored responses,
+  A2A task records and authorization receipts in the database.
 - For enabled AP2 or ACP, it also copies any configured legacy file that
   exists, is not `:memory:` and has no recorded import. The copies are named
   `ap2-replay.sqlite` or `acp-idempotency.sqlite`. Before the first 2.6.0
@@ -141,9 +143,10 @@ Restoring a backup discards local records written after its snapshot:
 A transaction recorded as unresolved in the backup still needs `reconcile`
 or `resolve` to establish its outcome.
 
-Gateways reject receipt schemas newer than they support. A 2.5 gateway
-rejects a database migrated by 2.6.0; gateways from 2.6 to 2.8 reject one
-migrated by 2.9.0. To roll back, restore a backup made before migration.
+To roll back after a schema upgrade, restore a backup made before migration.
+Gateway 2.5 supports up to schema v4, 2.6 through 2.8 require v5 after
+migration, and 2.9 and 2.10 require v6. A database migrated to v7 by 2.11.0
+requires a gateway that supports v7.
 
 ## Shutdown
 

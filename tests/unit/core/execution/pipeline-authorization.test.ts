@@ -3,7 +3,7 @@
  * ordering rather than return values: "the resource was refused" is worth
  * little if the payment settled on the way to refusing it
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { AuthorizationMethodName } from '../../../../src/core/domain/common';
 import type { CommerceEvent } from '../../../../src/core/domain/event';
 import type {
@@ -11,12 +11,24 @@ import type {
   DeliveredOutcome,
   PaymentRequiredOutcome,
 } from '../../../../src/core/domain/request';
+import {
+  authorizationReceiptOf,
+  toDeliverySummary,
+  toErrorEnvelope,
+} from '../../../../src/core/domain/wire';
 import { CommerceError, isCommerceError } from '../../../../src/core/errors';
 import {
   type CreateExecutionPipelineOptions,
   createExecutionPipeline,
 } from '../../../../src/core/execution/pipeline';
+import type {
+  AuthorizationReceiptIssuer,
+  IssuedAuthorizationReceipt,
+  SettledPurchase,
+} from '../../../../src/core/execution/pipeline/context';
+import { runReconcile } from '../../../../src/core/execution/reconcile';
 import { createResourceRegistry } from '../../../../src/core/execution/registry';
+import { createSqliteReceiptStore } from '../../../../src/storage/receipts';
 import {
   createCapturingLogger,
   createFakeAuthorizationProvider,
@@ -25,6 +37,7 @@ import {
   createFakeIdGenerator,
   createFakePaymentProvider,
   createFakeStore,
+  type FakePaymentProviderOptions,
   type FakeStore,
   makeResource,
 } from './helpers';
@@ -687,5 +700,427 @@ describe('execution pipeline offer selection', () => {
       network: 'eip155:2',
       asset: '0xTOKEN2',
     });
+  });
+});
+
+type IssueAnswer = (purchase: SettledPurchase) => Promise<IssuedAuthorizationReceipt>;
+
+const label = (purchase: SettledPurchase) => (purchase.delivered ? 'delivered' : 'undelivered');
+
+const signed: IssueAnswer = async (purchase) => ({
+  receipt: `jws-${label(purchase)}`,
+  storeFailed: false,
+});
+
+function fakeIssuer(answer: IssueAnswer = signed) {
+  const issued: unknown[][] = [];
+  const issuer: AuthorizationReceiptIssuer = {
+    async issue(reservationId, purchase) {
+      issued.push([reservationId, purchase]);
+      return answer(purchase);
+    },
+  };
+  return { issuer, issued };
+}
+
+interface ReceiptSetup {
+  readonly answer?: IssueAnswer;
+  readonly settle?: FakePaymentProviderOptions['settle'];
+  readonly backendFails?: boolean;
+  readonly verifyAndReserve?: () => Promise<never>;
+}
+
+// Exercise both settlement flows with a provider that issues authorization receipts
+function receiptPipeline(flow: 'upfront' | 'authorization', options: ReceiptSetup = {}) {
+  const order: string[] = [];
+  const { issuer, issued } = fakeIssuer(async (purchase) => {
+    order.push(`issue.${label(purchase)}`);
+    return (options.answer ?? signed)(purchase);
+  });
+  const auth = createFakeAuthorizationProvider({
+    onCall: (action) => order.push(`auth.${action}`),
+    ...(options.verifyAndReserve !== undefined
+      ? { verifyAndReserve: options.verifyAndReserve }
+      : {}),
+  });
+  const provider = { ...auth, receipts: issuer };
+  const logger = createCapturingLogger();
+  const built = buildPipeline({
+    authorizationProviders: [provider],
+    paymentProviders: [
+      createFakePaymentProvider({
+        ...(flow === 'authorization' ? { requirementMetadata: { settleAfterBackend: true } } : {}),
+        ...(options.settle !== undefined ? { settle: options.settle } : {}),
+      }),
+    ],
+    backend: createFakeBackendExecutor(async () => {
+      order.push('backend');
+      if (options.backendFails) {
+        throw new CommerceError('BACKEND_ERROR', 'merchant returned 500', {
+          details: { status: 500 },
+        });
+      }
+      return { status: 200, body: { ok: true }, headers: {}, durationMs: 1 };
+    }),
+    logger,
+  });
+  return { ...built, auth, issued, order, logger };
+}
+
+async function refusal(run: Promise<unknown>): Promise<CommerceError> {
+  try {
+    await run;
+  } catch (error) {
+    if (isCommerceError(error)) return error;
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+const rejectedSettlement = async () =>
+  ({ status: 'rejected', provider: 'x402', amount: '0.01', currency: 'USDC' }) as const;
+
+describe('authorization receipts', () => {
+  describe.each(['upfront', 'authorization'] as const)('%s flow', (flow) => {
+    it('signs Success once after consuming, onto the delivered receipt the store keeps', async () => {
+      const { pipeline, store, issued, order } = receiptPipeline(flow);
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(issued).toEqual([
+        [
+          'reservation-1',
+          { requestId: 'req-1', transactionId: outcome.transactionId, delivered: true },
+        ],
+      ]);
+      expect(authorizationReceiptOf(outcome)).toBe('jws-delivered');
+      expect(outcome.receipt.authorization).toEqual({
+        method: 'ap2',
+        reference: 'sha256:REFERENCE',
+        metadata: { checkoutId: 'checkout-1', receipt: 'jws-delivered' },
+      });
+      expect(store.receipts).toEqual([outcome.receipt]);
+      expect(order).toEqual(
+        flow === 'upfront'
+          ? ['auth.verifyAndReserve', 'auth.consume', 'backend', 'issue.delivered']
+          : ['auth.verifyAndReserve', 'backend', 'auth.consume', 'issue.delivered'],
+      );
+      expect(outcome.persistenceFailures).toBeUndefined();
+    });
+
+    it.each([
+      ['refused', rejectedSettlement, 'PAYMENT_SETTLEMENT_FAILED', 'release'],
+      [
+        'not submitted',
+        async () => {
+          throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'facilitator down', {
+            details: { settlementNotSubmitted: true },
+          });
+        },
+        'PAYMENT_PROVIDER_UNAVAILABLE',
+        'release',
+      ],
+      [
+        'uncertain',
+        async () => {
+          throw new Error('confirmation timed out');
+        },
+        'PAYMENT_SETTLEMENT_FAILED',
+        'markUncertain',
+      ],
+    ] as const)('signs nothing when settlement is %s', async (_name, settle, code, action) => {
+      const { pipeline, issued, auth } = receiptPipeline(flow, { settle });
+
+      const error = await refusal(pipeline.execute(makeRequest()));
+
+      expect(error.code).toBe(code);
+      expect(authorizationReceiptOf(error)).toBeUndefined();
+      expect(auth.calls).toEqual(['verifyAndReserve', action]);
+      expect(issued).toEqual([]);
+    });
+
+    it.each([
+      ['throws', async () => Promise.reject(new Error('receipt store locked'))],
+      ['cannot sign', async () => ({ storeFailed: false })],
+    ] as const)('delivers without a receipt when the issuer %s', async (name, answer) => {
+      const { pipeline, store, logger } = receiptPipeline(flow, { answer });
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(outcome.kind).toBe('delivered');
+      expect(authorizationReceiptOf(outcome)).toBeUndefined();
+      expect(store.receipts[0]?.authorization?.metadata).toEqual({ checkoutId: 'checkout-1' });
+      expect(outcome.persistenceFailures).toBeUndefined();
+      expect(logger.errors.length).toBe(name === 'throws' ? 1 : 0);
+    });
+
+    it('delivers with the receipt and reports a failed receipt write', async () => {
+      const { pipeline, store } = receiptPipeline(flow, {
+        answer: async (purchase) => ({ receipt: `jws-${label(purchase)}`, storeFailed: true }),
+      });
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(authorizationReceiptOf(outcome)).toBe('jws-delivered');
+      expect(outcome.persistenceFailures).toEqual(['authorization-receipt']);
+      // A failed authorization receipt write still allows the commerce receipt to be saved
+      expect(toDeliverySummary(outcome).receiptCommitted).toBeUndefined();
+      expect(store.events.find((e) => e.type === 'resource.delivered')?.data).toEqual({
+        persistenceFailures: ['authorization-receipt'],
+      });
+    });
+  });
+
+  it('signs Success marked undelivered when the backend fails after upfront settlement', async () => {
+    const { pipeline, store, issued } = receiptPipeline('upfront', { backendFails: true });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe('BACKEND_ERROR');
+    expect(issued).toEqual([
+      [
+        'reservation-1',
+        { requestId: 'req-1', transactionId: store.receipts[0]?.transactionId, delivered: false },
+      ],
+    ]);
+    expect(authorizationReceiptOf(error)).toBe('jws-undelivered');
+    expect(store.receipts[0]?.metadata).toMatchObject({ delivered: false });
+    expect(store.receipts[0]?.authorization?.metadata).toEqual({
+      checkoutId: 'checkout-1',
+      receipt: 'jws-undelivered',
+    });
+    const envelope = toErrorEnvelope(error);
+    expect(envelope.details).not.toHaveProperty('authorizationReceipt');
+    expect(envelope.details).toHaveProperty('payment');
+  });
+
+  it('keeps BACKEND_ERROR when the issuer throws after upfront settlement', async () => {
+    const { pipeline } = receiptPipeline('upfront', {
+      backendFails: true,
+      answer: async () => Promise.reject(new Error('receipt store locked')),
+    });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe('BACKEND_ERROR');
+    expect(error.details).not.toHaveProperty('authorizationReceipt');
+  });
+
+  it('signs nothing when the backend fails before settlement in the authorization flow', async () => {
+    const { pipeline, issued, auth } = receiptPipeline('authorization', { backendFails: true });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe('BACKEND_ERROR');
+    expect(authorizationReceiptOf(error)).toBeUndefined();
+    expect(auth.calls).toEqual(['verifyAndReserve', 'release']);
+    expect(issued).toEqual([]);
+  });
+
+  it('signs nothing for a challenge or a missing mandate', async () => {
+    const { pipeline, issued } = receiptPipeline('upfront');
+
+    const challenge = await pipeline.execute(without(makeRequest(), 'payment'));
+    const missing = await refusal(pipeline.execute(without(makeRequest(), 'authorization')));
+
+    expect(challenge.kind).toBe('payment-required');
+    expect(missing.code).toBe('AUTHORIZATION_REQUIRED');
+    expect(issued).toEqual([]);
+  });
+
+  it.each([
+    ['AUTHORIZATION_PROVIDER_UNAVAILABLE', 'replay store locked'],
+    ['AUTHORIZATION_REPLAYED', 'mandate already reserved'],
+  ] as const)('passes a %s refusal through and signs nothing', async (code, message) => {
+    const { pipeline, issued, auth } = receiptPipeline('upfront', {
+      verifyAndReserve: async () => {
+        throw new CommerceError(code, message);
+      },
+    });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe(code);
+    expect(authorizationReceiptOf(error)).toBeUndefined();
+    expect(auth.calls).toEqual(['verifyAndReserve']);
+    expect(issued).toEqual([]);
+  });
+
+  it("keeps a provider refusal's receipt for the adapter and out of the envelope body", async () => {
+    const thrown = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: {
+        method: 'ap2',
+        reason: 'wrong_audience',
+        ap2Error: 'invalid_credential',
+        authorizationReceipt: 'jws-refusal',
+      },
+    });
+    const { pipeline, issued } = receiptPipeline('upfront', {
+      verifyAndReserve: async () => {
+        throw thrown;
+      },
+    });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error).toBe(thrown);
+    expect(authorizationReceiptOf(error)).toBe('jws-refusal');
+    expect(toErrorEnvelope(error).details).toEqual({
+      method: 'ap2',
+      reason: 'wrong_audience',
+      ap2Error: 'invalid_credential',
+    });
+    expect(issued).toEqual([]);
+  });
+
+  it('signs nothing for a mandate on a resource that requires none', async () => {
+    const { issuer, issued } = fakeIssuer();
+    const provider = { ...createFakeAuthorizationProvider(), receipts: issuer };
+    const { pipeline } = buildPipeline({
+      resources: createResourceRegistry([
+        makeResource({ pricing: PAID.pricing, paymentMethods: ['x402'] }),
+      ]),
+      authorizationProviders: [provider],
+    });
+
+    const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+    expect(authorizationReceiptOf(outcome)).toBeUndefined();
+    expect(outcome.receipt.authorization).toBeUndefined();
+    expect(issued).toEqual([]);
+  });
+});
+
+describe('the journal hold of an authorization with a receipt issuer', () => {
+  const AT = '2026-01-01T00:00:00.000Z';
+  // Advance beyond the default backend timeout and its scheduling margin
+  const LATER = '2026-01-01T01:00:00.000Z';
+  const opened: { close(): Promise<void> }[] = [];
+
+  afterEach(async () => {
+    for (const store of opened.splice(0)) await store.close();
+  });
+
+  async function journaled(
+    answer: IssueAnswer,
+    backend?: Parameters<typeof createFakeBackendExecutor>[0],
+    flow: 'upfront' | 'authorization' = 'upfront',
+  ) {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    opened.push(store);
+    const { issuer, issued } = fakeIssuer(answer);
+    const auth = createFakeAuthorizationProvider();
+    const provider = { ...auth, receipts: issuer };
+    const pipeline = createExecutionPipeline({
+      resources: createResourceRegistry([makeResource({ ...PAID })]),
+      paymentProviders: [
+        createFakePaymentProvider(
+          flow === 'authorization' ? { requirementMetadata: { settleAfterBackend: true } } : {},
+        ),
+      ],
+      backend: createFakeBackendExecutor(backend),
+      logger: createCapturingLogger(),
+      clock: createFakeClock(AT),
+      ids: createFakeIdGenerator(),
+      authorizationProviders: [provider],
+      store,
+      events: { emit: async () => {} },
+    });
+    const reconcileAt = (at: string) =>
+      runReconcile({
+        store,
+        providers: [],
+        authorizationProviders: [provider],
+        clock: createFakeClock(at),
+        actor: 'ops',
+      });
+    const holdOf = async (transactionId: string | undefined) =>
+      (await store.getTransaction(transactionId ?? ''))?.authorization?.hold;
+    return { store, pipeline, auth, issued, reconcileAt, holdOf };
+  }
+
+  it.each(['upfront', 'authorization'] as const)(
+    'records consumed once the receipt is stored (%s flow)',
+    async (flow) => {
+      const { pipeline, holdOf } = await journaled(signed, undefined, flow);
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(await holdOf(outcome.transactionId)).toBe('consumed');
+    },
+  );
+
+  it('records consumed once the undelivered receipt is stored after a backend failure', async () => {
+    const { store, pipeline, issued, holdOf } = await journaled(signed, async () => {
+      throw new CommerceError('BACKEND_ERROR', 'merchant returned 500', {
+        details: { status: 500 },
+      });
+    });
+
+    const error = await refusal(pipeline.execute(makeRequest()));
+
+    expect(error.code).toBe('BACKEND_ERROR');
+    const [transaction] = (await store.listTransactions({})).transactions;
+    expect(issued).toEqual([
+      ['reservation-1', { requestId: 'req-1', transactionId: transaction?.id, delivered: false }],
+    ]);
+    expect(await holdOf(transaction?.id)).toBe('consumed');
+  });
+
+  it('leaves the hold pending after a failed receipt write, for reconcile to retry', async () => {
+    let storeFailed = true;
+    const { pipeline, issued, reconcileAt, holdOf } = await journaled(async (purchase) => ({
+      receipt: `jws-${label(purchase)}`,
+      storeFailed,
+    }));
+
+    const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+    expect(await holdOf(outcome.transactionId)).toBe('reserved');
+
+    const failed = await reconcileAt(LATER);
+    expect(failed.holds).toEqual([
+      expect.objectContaining({ hold: 'consumed', written: false, reason: 'provider_error' }),
+    ]);
+    expect(await holdOf(outcome.transactionId)).toBe('reserved');
+
+    storeFailed = false;
+    const retried = await reconcileAt(LATER);
+    expect(retried.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(await holdOf(outcome.transactionId)).toBe('consumed');
+    expect(issued.at(-1)).toEqual([
+      'reservation-1',
+      { requestId: 'req-1', transactionId: outcome.transactionId, delivered: true },
+    ]);
+  });
+
+  it('lets reconcile sign Success marked undelivered after a stop during the backend call', async () => {
+    let dispatched!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      dispatched = resolve;
+    });
+    const { store, pipeline, auth, issued, reconcileAt, holdOf } = await journaled(signed, () => {
+      dispatched();
+      // Leave the backend call unresolved to simulate a stopped gateway
+      return new Promise(() => {});
+    });
+
+    void pipeline.execute(makeRequest());
+    await reached;
+    expect(auth.calls).toEqual(['verifyAndReserve', 'consume']);
+    const [transaction] = (await store.listTransactions({})).transactions;
+    if (transaction === undefined) throw new Error('the purchase journaled nothing');
+    expect(await holdOf(transaction.id)).toBe('reserved');
+
+    // While delivery is in progress, leave hold finalization to the purchase
+    expect((await reconcileAt(AT)).holds).toEqual([]);
+    expect(issued).toEqual([]);
+
+    const report = await reconcileAt(LATER);
+    expect(report.holds).toEqual([expect.objectContaining({ hold: 'consumed', written: true })]);
+    expect(issued).toEqual([
+      ['reservation-1', { requestId: 'req-1', transactionId: transaction.id, delivered: false }],
+    ]);
+    expect(await holdOf(transaction.id)).toBe('consumed');
   });
 });

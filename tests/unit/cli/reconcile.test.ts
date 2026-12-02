@@ -117,6 +117,29 @@ describe('runReconcileCommand flag checks', () => {
       after.close();
     }
   });
+
+  it('refuses a 2.10 database without migrating it', async () => {
+    const path = join(tempDir(), 'receipts.sqlite');
+    const v6 = new Database(path);
+    v6.exec(
+      readFileSync(
+        new URL('../storage-receipts/fixtures/receipts-v6.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    v6.close();
+    const config = makeGatewayConfig({ storage: { receipts: { driver: 'sqlite', path } } });
+    const io = createCapturingIo();
+
+    expect(await runReconcileCommand({}, io, { loadConfig: async () => config })).toBe(1);
+    expect(io.err.join('\n')).toMatch(/schema v6.*agent-commerce backup/);
+    const after = new Database(path, { readonly: true });
+    try {
+      expect(after.pragma('user_version', { simple: true })).toBe(6);
+    } finally {
+      after.close();
+    }
+  });
 });
 
 describe('runReconcileCommand report', () => {

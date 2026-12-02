@@ -60,7 +60,24 @@ export type Ap2AuthorizationConfig =
        * @deprecated Use the receipt store; removal of this key is planned for 3.0.0.
        */
       readonly replay?: { readonly path: string };
+      /**
+       * Settings for signing Checkout Receipts for accepted or refused
+       * mandates. Config loading includes them when receipts are enabled.
+       * Experimental and subject to change in a minor release.
+       */
+      readonly receipts?: Ap2ReceiptsConfig;
     };
+
+/** Experimental Checkout Receipt settings that may change in a minor release */
+export interface Ap2ReceiptsConfig {
+  /**
+   * A dedicated private P-256 signing key as a JSON JWK or an unencrypted
+   * PKCS#8 PEM. Keep the key out of logs and receipt data.
+   */
+  readonly signingKey: string;
+  /** The receipt's `iss`, which defaults to `merchant.publicBaseUrl` in config */
+  readonly issuer: string;
+}
 
 /** The enabled half, which is all the verifier ever runs against */
 export type EnabledAp2Config = Extract<Ap2AuthorizationConfig, { enabled: true }>;

@@ -1,4 +1,4 @@
-// Test schema v6 upgrades using a fixed 2.8.0 (schema v5) SQL fixture
+// Upgrade a fixed 2.8.0 database from schema v5 to the current schema
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -55,9 +55,10 @@ describe('schema v6 migration', () => {
       await store.close();
     }
 
-    const { task_records: added, ...existing } = dumpTables(path);
+    const { task_records: added, authorization_receipts: receipts, ...existing } = dumpTables(path);
     expect(versionOf(path)).toBe(SCHEMA_VERSION);
     expect(added).toEqual([]);
+    expect(receipts).toEqual([]);
     expect(existing).toStrictEqual(before);
   });
 

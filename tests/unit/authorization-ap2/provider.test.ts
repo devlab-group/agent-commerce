@@ -4,6 +4,7 @@
  * for each kind of failure, the reservation lifecycle, and a health probe that
  * tells the truth about a store it cannot read.
  */
+import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +27,10 @@ import type {
   ReceiptStore,
 } from '../../../src/core';
 import { isCommerceError } from '../../../src/core';
+import {
+  type AuthorizationReceiptIssuer,
+  receiptIssuerOf,
+} from '../../../src/core/execution/pipeline/context';
 import { createSqliteReceiptStore, type SqliteReceiptStore } from '../../../src/storage/receipts';
 import {
   checkoutPayload,
@@ -610,3 +615,131 @@ function recordingStore(reserved: string[]): Ap2ReplayStore {
     },
   };
 }
+
+describe('createAp2AuthorizationProvider with receipts', () => {
+  const signingKey = JSON.stringify(
+    generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
+  );
+  const receipts = { signingKey, issuer: 'https://merchant.example' };
+  let store: SqliteReceiptStore;
+
+  beforeEach(async () => {
+    store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+  });
+
+  afterEach(async () => {
+    await store.close();
+  });
+
+  function build(overrides: Partial<EnabledAp2Config>, target?: ReceiptStore) {
+    const { replay: _, ...withoutReplay } = config();
+    return () =>
+      createAp2AuthorizationProvider({
+        config: { ...withoutReplay, receipts, ...overrides },
+        clock: fixedClock(),
+        ...(target !== undefined ? { store: target } : {}),
+      });
+  }
+
+  function refusalAt(run: () => unknown): Record<string, unknown> {
+    try {
+      run();
+    } catch (error) {
+      expect(isCommerceError(error) && error.code).toBe('CONFIG_INVALID');
+      return { message: (error as Error).message, ...(error as { details: object }).details };
+    }
+    return expect.unreachable('expected CONFIG_INVALID') as never;
+  }
+
+  it('lists checkout-receipts and hands the pipeline its issuer', () => {
+    const provider = build({}, store)();
+    expect(provider.descriptor.capabilities).toContain('checkout-receipts');
+    // Check that the AP2 issuer still satisfies the core type
+    const issuer: AuthorizationReceiptIssuer | undefined = provider.receipts;
+    expect(receiptIssuerOf(provider)).toBe(issuer);
+    expect(typeof issuer?.issue).toBe('function');
+  });
+
+  it('has neither without receipts', () => {
+    const provider = makeProvider();
+    expect(provider.descriptor.capabilities).not.toContain('checkout-receipts');
+    expect(provider.receipts).toBeUndefined();
+    provider.close();
+  });
+
+  it.each([
+    ['the deprecated replay path', { replay: { path: ':memory:' } }, true],
+    ['no receipt store', {}, false],
+  ] as const)('refuses receipts with %s', (_label, overrides, withStore) => {
+    const refused = refusalAt(build(overrides, withStore ? store : undefined));
+    expect(refused['path']).toBe('authorization.ap2.receipts');
+  });
+
+  it('refuses receipts beside an injected replay store', () => {
+    const { replay: _, ...withoutReplay } = config();
+    const run = () =>
+      createAp2AuthorizationProvider({
+        config: { ...withoutReplay, receipts },
+        store,
+        replayStore: createAp2ReplayStore({ path: ':memory:' }),
+      });
+    expect(refusalAt(run)['path']).toBe('authorization.ap2.receipts');
+  });
+
+  it.each(['putAuthorizationReceipt', 'reserveAuthorizationHold'])(
+    'refuses a store without %s',
+    (method) => {
+      const partial = Object.assign(Object.create(store), { [method]: undefined }) as ReceiptStore;
+      expect(refusalAt(build({}, partial))['message']).toContain(
+        'authorization_holds and authorization_receipts',
+      );
+    },
+  );
+
+  it('refuses a key that signs mandates, naming the setting and not the key', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwk = publicKey.export({ format: 'jwk' }) as Record<string, string>;
+    const shared = JSON.stringify(privateKey.export({ format: 'jwk' }));
+    const refused = refusalAt(
+      build(
+        {
+          receipts: { ...receipts, signingKey: shared },
+          trust: {
+            mandateIssuers: parties.mandateIssuers.map((issuer) => ({
+              ...issuer,
+              keys: [{ kid: 'k', jwk }],
+            })),
+            checkoutIssuers: parties.checkoutIssuers,
+          },
+        },
+        store,
+      ),
+    );
+    expect(refused['path']).toBe('authorization.ap2.receipts.signingKey');
+    expect(String(refused['message'])).not.toContain(privateKey.export({ format: 'jwk' }).d);
+  });
+
+  it('keeps refusal details exactly as they were when receipts are off', async () => {
+    const provider = makeProvider();
+    const checkout = await signCheckoutJwt(parties.checkoutSigner);
+    for (const [payload, reason] of [
+      [
+        await mintMandate(parties.stranger, checkout, {
+          header: { kid: parties.mandateSigner.kid },
+        }),
+        'invalid_signature',
+      ],
+      [
+        await mintMandate(parties.mandateSigner, checkout, {
+          payloadOverrides: { aud: 'elsewhere' },
+        }),
+        'wrong_audience',
+      ],
+    ] as const) {
+      const error = await errorOf(() => provider.verifyAndReserve(context(payload)));
+      expect(isCommerceError(error) && error.details).toEqual({ method: 'ap2', reason });
+    }
+    provider.close();
+  });
+});
