@@ -1,3 +1,4 @@
+import { PERMIT2_ADDRESS } from '@x402/evm';
 import { Challenge, Credential, Method } from 'mppx';
 import { Methods, Types } from 'mppx/evm';
 import { charge as clientCharge } from 'mppx/evm/client';
@@ -21,6 +22,7 @@ import {
 } from '../../../src/payments/mpp/provider';
 import { createX402PaymentProvider } from '../../../src/payments/x402/provider';
 import { computeReplayKey } from '../../../src/payments/x402/replay-key';
+import { expectStoredLocator, locatorOf } from '../../fixtures/x402/locator';
 import {
   createCapturingLogger,
   createFakeBackendExecutor,
@@ -56,6 +58,7 @@ vi.mock('mppx', async (importOriginal) => {
 const ASSET = '0x1111111111111111111111111111111111111111' as const;
 const OTHER_ASSET = '0x2222222222222222222222222222222222222222' as const;
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' as const;
+const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as const;
 const AUTHORIZATION = { name: 'MockUSDC', version: '2' };
 const SECRET = 's'.repeat(32);
 const recipient = privateKeyToAccount(generatePrivateKey()).address;
@@ -69,7 +72,7 @@ interface ChargeRequest {
   readonly amount: string;
   readonly currency: `0x${string}`;
   readonly recipient: `0x${string}`;
-  readonly methodDetails: { readonly chainId: number };
+  readonly methodDetails: { readonly chainId: number; readonly permit2Address?: string };
 }
 
 function movableClock(start = Date.now()): Clock & { advance(ms: number): void } {
@@ -325,20 +328,32 @@ describe('MPP createRequirement', () => {
     );
   });
 
-  it('issues the challenge for the configured network', async () => {
-    const provider = makeProvider({
-      network: 'eip155:8453',
-      rpcUrl: 'https://base.example',
-      asset: BASE_USDC,
-      assetName: 'USD Coin',
-      allowMainnet: true,
-      allowUnauthenticatedFacilitator: true,
-    });
-    const requirement = await requirementFor(provider);
-    const request = issuedChallenge(requirement).request as unknown as ChargeRequest;
-    expect(requirement.network).toBe('eip155:8453');
-    expect(request.methodDetails.chainId).toBe(8453);
-  });
+  it.each<[string, number, Partial<MppProviderOptions>]>([
+    [
+      'eip155:84532',
+      84532,
+      { rpcUrl: 'https://sepolia.base.example', asset: BASE_SEPOLIA_USDC, assetName: 'USDC' },
+    ],
+    [
+      'eip155:8453',
+      8453,
+      {
+        rpcUrl: 'https://base.example',
+        asset: BASE_USDC,
+        assetName: 'USD Coin',
+        allowMainnet: true,
+        allowUnauthenticatedFacilitator: true,
+      },
+    ],
+  ])(
+    'issues the challenge for %s with the canonical Permit2 address',
+    async (network, chainId, overrides) => {
+      const requirement = await requirementFor(makeProvider({ network, ...overrides }));
+      const request = issuedChallenge(requirement).request as unknown as ChargeRequest;
+      expect(requirement.network).toBe(network);
+      expect(request.methodDetails).toMatchObject({ chainId, permit2Address: PERMIT2_ADDRESS });
+    },
+  );
 
   function withExtra(r: PaymentRequirement, patch: Record<string, unknown>): PaymentRequirement {
     const accepted = r.challenge.accepts[0] as Record<string, unknown>;
@@ -474,6 +489,36 @@ describe('MPP verify', () => {
     expect(facilitator.verify).toHaveBeenCalledTimes(1);
     expect(facilitator.settle).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('locates the authorization exactly as the x402 provider does for it', async () => {
+    const x402 = x402Settlement();
+    const seen: PaymentResult[] = [];
+    const provider = withSettlement({
+      ...x402,
+      async verify(context) {
+        const result = await x402.verify(context);
+        seen.push(result);
+        return result;
+      },
+    });
+    const requirement = await requirementFor(provider);
+    const credential = await clientCredential(requirement);
+    const { nonce } = Credential.deserialize(credential).payload as { nonce: string };
+
+    const locator = locatorOf(await verifyWith(provider, requirement, credential));
+
+    expect(seen).toHaveLength(1);
+    expect(locator).toStrictEqual(locatorOf(seen[0] as PaymentResult));
+    expect(locator).toMatchObject({
+      network: 'eip155:31337',
+      method: 'eip3009',
+      asset: ASSET,
+      from: buyer.address,
+      to: recipient,
+      nonce: nonce.toLowerCase(),
+    });
+    await expectStoredLocator(locator, 'eip3009');
   });
 
   it('throws the retryable PAYMENT_PROVIDER_UNAVAILABLE when the facilitator cannot be reached', async () => {
@@ -685,6 +730,13 @@ describe('MPP verify', () => {
         { splits: [{ amount: '1', recipient: stranger.address }] },
         'unsupported_credential',
       ],
+      // Older challenges may omit permit2Address
+      [
+        'no Permit2 address',
+        'gateway.test',
+        { permit2Address: undefined },
+        'unsupported_credential',
+      ],
       ['an external id', 'gateway.test', { externalId: 'order-1' }, 'wrong_terms'],
     ])(
       'checks a challenge from a gateway sharing the secret, with %s',
@@ -701,6 +753,7 @@ describe('MPP verify', () => {
             chainId: 31337,
             decimals: 6,
             credentialTypes: ['authorization'],
+            permit2Address: PERMIT2_ADDRESS,
             ...request,
           },
         });
@@ -726,6 +779,12 @@ describe('MPP verify', () => {
       clock.advance(61_000);
       const result = await verifyWith(provider, requirement, credential);
       expect(result.rejectionReason).toBe('challenge_expired');
+      // This key lets the pipeline return 409 without a fresh challenge for
+      // an uncertain settlement
+      const { nonce } = Credential.deserialize(credential).payload as { nonce: `0x${string}` };
+      expect(result.replayKey).toBe(
+        computeReplayKey({ chainId: 31337, asset: ASSET, from: buyer.address, nonce }),
+      );
     });
   });
 
@@ -738,6 +797,23 @@ describe('MPP verify', () => {
       });
       const result = await verifyWith(provider, requirement, permit2);
       expect(result.rejectionReason).toBe('unsupported_credential');
+    });
+
+    it.each([
+      ['a payer that is not an address', { from: 'not-an-address' }],
+      ['a nonce that is not 32 bytes', { nonce: '0x1234' }],
+    ])('rejects %s without a replay key, rather than throwing', async (_label, fields) => {
+      const provider = makeProvider();
+      const requirement = await requirementFor(provider);
+      const malformed = altered(await clientCredential(requirement), (credential) => {
+        Object.assign(credential.payload, fields);
+      });
+
+      const result = await verifyWith(provider, requirement, malformed);
+
+      expect(result.status).toBe('rejected');
+      expect(result).not.toHaveProperty('replayKey');
+      expect(facilitator.verify).not.toHaveBeenCalled();
     });
 
     it('refuses a nonce that is not the challenge hash', async () => {

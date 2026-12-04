@@ -6,7 +6,7 @@
  * shapes. The ACP adapter maps errors to ACP's own error format instead.
  */
 
-import { CommerceError, type CommerceErrorCode } from '../errors';
+import { CommerceError, type CommerceErrorCode, isCommerceError } from '../errors';
 import { isRecord } from '../is-record';
 import type { AuthorizationRequirement, AuthorizationSubmission } from './authorization';
 import type { DecimalAmount, IsoTimestamp, PaymentMethodName } from './common';
@@ -92,6 +92,24 @@ export const PAYMENT_REQUIRED_HEADER = 'payment-required';
  */
 export const DELIVERY_SUMMARY_META_KEY = 'agent-commerce/delivery';
 
+/**
+ * HTTP response header for a compact JWS authorization receipt on a
+ * delivered response or an error.
+ */
+export const AUTHORIZATION_RECEIPT_HEADER = 'agent-authorization-receipt';
+
+/**
+ * MCP `_meta` and A2A artifact metadata key for a signed authorization
+ * receipt. Delivered responses also carry {@link DELIVERY_SUMMARY_META_KEY}.
+ */
+export const AUTHORIZATION_RECEIPT_META_KEY = 'agent-commerce/authorization-receipt';
+
+/**
+ * Internal `CommerceError.details` key for the signed receipt.
+ * {@link toErrorEnvelope} omits this field from the error body.
+ */
+export const AUTHORIZATION_RECEIPT_DETAIL = 'authorizationReceipt';
+
 export interface PaymentRequiredEnvelope {
   readonly status: 'payment-required';
   readonly code: 'PAYMENT_REQUIRED';
@@ -104,13 +122,19 @@ export interface PaymentRequiredEnvelope {
     readonly amount: DecimalAmount;
     readonly currency: string;
     /**
-     * @deprecated Read each offer's `payTo` in `accepts`. Absent when the
-     * challenge offers several destinations.
+     * @deprecated Read `accepts`: x402 offers use `payTo`; MPP challenges use
+     * `request.recipient`. Omitted for multi-offer x402 challenges.
      */
     readonly destination?: string;
-    /** @deprecated Read each offer's `network` in `accepts` */
+    /**
+     * @deprecated Read `accepts`: x402 offers use `network`; MPP challenges use
+     * the numeric `request.methodDetails.chainId`
+     */
     readonly network?: string;
-    /** @deprecated Read each offer's `asset` in `accepts` */
+    /**
+     * @deprecated Read `accepts`: x402 offers use `asset`; MPP challenges use
+     * `request.currency`
+     */
     readonly asset?: string;
     readonly expiresAt?: IsoTimestamp;
     /** Provider-native requirement objects, passed through verbatim */
@@ -154,6 +178,8 @@ export interface DeliverySummary {
   readonly requestId: string;
   readonly resourceId: string;
   readonly receiptId: string;
+  /** `false` marks a failed receipt write; do not treat `receiptId` as proof of persistence */
+  readonly receiptCommitted?: false;
   readonly deliveredAt: IsoTimestamp;
   readonly payment?: {
     readonly status: 'verified' | 'settled' | 'rejected';
@@ -163,6 +189,11 @@ export interface DeliverySummary {
     readonly externalReference?: string;
     readonly network?: string;
   };
+  /**
+   * True when this request reuses a stored response without another charge.
+   * Experimental: may change in a minor release.
+   */
+  readonly redelivered?: boolean;
 }
 
 /** Build the payer-facing summary of a delivered outcome */
@@ -172,6 +203,7 @@ export function toDeliverySummary(outcome: DeliveredOutcome): DeliverySummary {
     requestId: outcome.requestId,
     resourceId: outcome.resourceId,
     receiptId: outcome.receipt.id,
+    ...(outcome.persistenceFailures?.includes('receipt') ? { receiptCommitted: false } : {}),
     deliveredAt: outcome.receipt.deliveredAt,
     ...(p !== undefined
       ? {
@@ -186,6 +218,8 @@ export function toDeliverySummary(outcome: DeliveredOutcome): DeliverySummary {
           },
         }
       : {}),
+    // Omit the flag from original deliveries to preserve the existing summary shape
+    ...(outcome.redelivered === true ? { redelivered: true } : {}),
   };
 }
 
@@ -217,8 +251,26 @@ export function toPaymentRequiredEnvelope(
   };
 }
 
+/**
+ * Read the signed authorization receipt from a delivered outcome or error,
+ * never from a 402. Experimental and subject to change in a minor release.
+ */
+export function authorizationReceiptOf(
+  source: DeliveredOutcome | CommerceError,
+): string | undefined {
+  // A 402 leaves the purchase open, and a receipt beside its challenge could
+  // read as a final outcome. Every adapter reads receipts here.
+  if (isCommerceError(source) && source.httpStatus === 402) return undefined;
+  const value = isCommerceError(source)
+    ? source.details?.[AUTHORIZATION_RECEIPT_DETAIL]
+    : source.receipt.authorization?.metadata?.['receipt'];
+  return typeof value === 'string' ? value : undefined;
+}
+
 export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
   const info = error.toInfo();
+  // Keep the signed receipt outside the error body. Read it with authorizationReceiptOf
+  const { [AUTHORIZATION_RECEIPT_DETAIL]: _, ...details } = info.details ?? {};
   return {
     status: 'error',
     code: info.code,
@@ -226,7 +278,7 @@ export function toErrorEnvelope(error: CommerceError): ErrorEnvelope {
     retryable: info.retryable,
     ...(info.requestId !== undefined ? { requestId: info.requestId } : {}),
     ...(info.resourceId !== undefined ? { resourceId: info.resourceId } : {}),
-    ...(info.details !== undefined ? { details: info.details } : {}),
+    ...(info.details !== undefined ? { details } : {}),
   };
 }
 

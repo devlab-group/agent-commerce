@@ -73,7 +73,7 @@ describe('payments.x402 forms', () => {
     expect(refusal(withX402({ ...operational(), options: [] })).message).toContain('is empty');
     // A schema refusal names its path in the message
     expect(refusal(withX402({ ...operational(), options: MINIMAL })).message).toContain(
-      '"payments.x402.options": Expected array',
+      '"payments.x402.options": Invalid input: expected array',
     );
   });
 
@@ -194,15 +194,56 @@ describe('asset overrides', () => {
     expect(pathOf(unknown)).toBe('payments.x402.assetTransferMethod');
   });
 
-  it('refuses another token on a public network, testnet or mainnet', () => {
-    const token = { asset: OTHER_TOKEN, assetName: 'Other', assetVersion: '1', assetDecimals: 6 };
-    expect(refusal(withX402({ ...base, ...MINIMAL, ...token })).message).toContain(
-      'is not USDC on Base Sepolia',
-    );
+  it('accepts custom tokens and price labels on built-in EVM testnets and mainnets', () => {
+    const token = { asset: OTHER_TOKEN, assetName: 'Other', assetVersion: '1', assetDecimals: 18 };
+    const price = { amount: '1.00', currency: 'EURC' };
+    const testnet = parseConfig(withX402({ ...base, ...MINIMAL, ...token }, price), {});
+    expect(testnet.payments.x402).toMatchObject({ network: 'eip155:84532', ...token });
     const mainnet = { ...base, allowMainnet: true, network: 'eip155:1', payTo: MERCHANT };
-    expect(refusal(withX402({ ...mainnet, ...token })).message).toContain(
-      'is not USDC on Ethereum',
+    expect(parseConfig(withX402({ ...mainnet, ...token }, price), {}).payments.x402).toMatchObject({
+      network: 'eip155:1',
+      ...token,
+    });
+  });
+
+  it('requires domain metadata for custom EIP-3009 tokens on built-in networks', () => {
+    const error = refusal(
+      withX402(
+        { ...base, ...MINIMAL, asset: OTHER_TOKEN, assetDecimals: 18 },
+        { amount: '1.00', currency: 'EURC' },
+      ),
     );
+    expect(error.message).toContain('a token other than USDC on Base Sepolia needs assetName');
+  });
+
+  it('rejects other tokens on Solana and NEAR', () => {
+    const { rpcUrl: _shared, ...shared } = operational();
+    const networks = {
+      'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1': { rpcUrl: 'https://solana-devnet.example' },
+      'near:testnet': { rpcUrl: 'https://near-testnet.example' },
+    };
+    const solana = {
+      network: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+      payTo: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
+      asset: 'So11111111111111111111111111111111111111112',
+      assetDecimals: 9,
+    };
+    const near = {
+      network: 'near:testnet',
+      payTo: 'merchant.testnet',
+      asset: 'token.testnet',
+      assetDecimals: 18,
+    };
+    for (const option of [solana, near]) {
+      const error = refusal(
+        withX402(
+          { ...shared, facilitator: REMOTE, networks, options: [option] },
+          { amount: '1.00', currency: 'EURC' },
+        ),
+      );
+      expect(error.message).toContain(`Only an EVM network accepts another token`);
+      expect(pathOf(error)).toBe('payments.x402.asset');
+    }
   });
 });
 
@@ -619,3 +660,45 @@ describe('resource offers (x402.accepts)', () => {
     );
   });
 });
+
+describe('payments.x402.quote', () => {
+  // Test-only key, never funded
+  const QUOTE_KEY = `0x${'33'.repeat(32)}`;
+  const quoteOf = (quote: Record<string, unknown>) =>
+    parseConfig(withX402({ ...validX402(), quote }), {}).payments.x402?.quote;
+
+  it('passes the key on when quotes are enabled, including through an env string', () => {
+    expect(quoteOf({ enabled: true, signerPrivateKey: QUOTE_KEY })).toEqual({
+      signerPrivateKey: QUOTE_KEY,
+    });
+    expect(quoteOf({ enabled: 'true', signerPrivateKey: QUOTE_KEY })).toEqual({
+      signerPrivateKey: QUOTE_KEY,
+    });
+  });
+
+  it('drops a disabled block, which needs no key', () => {
+    expect(quoteOf({ enabled: false, signerPrivateKey: QUOTE_KEY })).toBeUndefined();
+    expect(quoteOf({ enabled: false })).toBeUndefined();
+    expect(parseConfig(withX402(validX402()), {}).payments.x402).not.toHaveProperty('quote');
+  });
+
+  it('refuses enabled quotes without a key, naming the path', () => {
+    const error = refusal(withX402({ ...validX402(), quote: { enabled: true } }));
+    expect(pathOf(error)).toBe('payments.x402.quote.signerPrivateKey');
+  });
+
+  it('refuses an unknown field, without echoing the key', () => {
+    const error = refusal(
+      withX402({ ...validX402(), quote: { enabled: true, signerPrivateKey: QUOTE_KEY, ttl: 60 } }),
+    );
+    expect(error.message).toContain('ttl');
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain(
+      QUOTE_KEY,
+    );
+  });
+});
+
+// Complete x402 block from the config fixture
+function validX402(): Record<string, unknown> {
+  return { ...(validRawConfig()['payments'] as { x402: Record<string, unknown> }).x402 };
+}

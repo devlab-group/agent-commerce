@@ -36,6 +36,7 @@ const manifest = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'))
 
 // Node builtins as they appear when imported without the `node:` prefix
 const BUILTINS = new Set([
+  'assert',
   'fs',
   'path',
   'url',
@@ -159,36 +160,22 @@ describe('published package metadata', () => {
     // and CI install with `npm ci`, which fails without package-lock.json.
     expect(existsSync(resolve(pkgRoot, 'package-lock.json'))).toBe(true);
     expect(existsSync(resolve(pkgRoot, 'pnpm-lock.yaml'))).toBe(false);
-  });
-
-  it('pins zod for the x402 packages, per package rather than repo-wide', () => {
-    // Two zod majors in one graph break `instanceof` across module
-    // boundaries, so every package that shares zod values with ours resolves
-    // to *our* zod. Not repo-wide: `@scalar/openapi-parser` and `mppx` need
-    // zod 4 and get their own nested copies, and only plain values cross those
-    // seams.
-    const overrides = manifest.overrides as Record<string, unknown> | undefined;
-    expect(overrides?.['zod']).toBeUndefined();
-    for (const pkg of ['@x402/core', '@x402/evm', '@coinbase/x402']) {
-      expect((overrides?.[pkg] as Record<string, string> | undefined)?.['zod']).toBe(
-        manifest.dependencies?.['zod'],
-      );
-    }
     expect(manifest.pnpm).toBeUndefined();
   });
 
-  it('pins every @x402 package to one version older than 2.26.0', () => {
+  it('pins every @x402 package to one version outside 2.26.0-2.28.0', () => {
     // Keep the @x402 pins aligned. The EVM facilitator in 2.26.0-2.28.0 can
-    // leave a failed `eth_getCode` promise unhandled, exiting Node. Raise the
-    // bound only for a release that fixes this
+    // leave a failed `eth_getCode` promise unhandled, exiting Node; 2.29.0
+    // attaches a handler
     const versions = new Set(
       Object.entries({ ...manifest.peerDependencies, ...manifest.devDependencies })
         .filter(([name]) => name.startsWith('@x402/'))
         .map(([, version]) => version),
     );
     expect(versions.size).toBe(1);
-    const [major, minor] = ([...versions][0] as string).split('.').map(Number);
-    expect(major === 2 && (minor as number) < 26).toBe(true);
+    const [major, minor] = ([...versions][0] as string).split('.').map(Number) as [number, number];
+    expect(major).toBe(2);
+    expect(minor < 26 || minor > 28).toBe(true);
   });
 
   it('keeps the AP2 crypto libraries optional and exactly pinned', () => {
@@ -224,7 +211,6 @@ describe('published package metadata', () => {
       expect(exportsField?.[subpath]).toBeDefined();
     }
     for (const peer of [
-      '@coinbase/x402',
       '@modelcontextprotocol/server',
       '@sd-jwt/core',
       '@solana/kit',
@@ -310,7 +296,16 @@ describe.skipIf(!built)('built executable', () => {
 
   it('offers every documented command', () => {
     const help = run('--help');
-    for (const command of ['init', 'import', 'validate', 'start', 'doctor', 'demo', 'version']) {
+    for (const command of [
+      'init',
+      'import',
+      'validate',
+      'start',
+      'doctor',
+      'reconcile',
+      'demo',
+      'version',
+    ]) {
       expect(help).toContain(command);
     }
   });
@@ -322,6 +317,43 @@ describe.skipIf(!built)('built executable', () => {
     const help = run('import', 'openapi', '--help');
     expect(help).toContain('--expose');
     expect(help).toContain('--base-url');
+  });
+
+  it('runs reconcile from the built binary against an empty receipt database', () => {
+    // Exercise reconcile's dynamic imports in the built CLI to catch missing chunks
+    const dir = mkdtempSync(join(tmpdir(), 'agent-commerce-reconcile-'));
+    try {
+      const configPath = join(dir, 'config.yaml');
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          version: 1,
+          merchant: { id: 'reconcile-smoke', name: 'Reconcile', publicBaseUrl: 'http://localhost' },
+          server: { port: 0, host: '127.0.0.1' },
+          storage: { receipts: { driver: 'sqlite', path: join(dir, 'receipts.sqlite') } },
+          protocols: { http: { enabled: true }, mcp: { enabled: false, mountPath: '/mcp' } },
+          resources: {
+            hello: {
+              name: 'Hello',
+              backend: { type: 'http', method: 'GET', url: 'http://127.0.0.1:1/hello' },
+              pricing: { type: 'free' },
+              expose: ['http'],
+            },
+          },
+          payments: {},
+        }),
+      );
+      const result = spawnSync(process.execPath, [distEntry, 'reconcile', '--config', configPath], {
+        encoding: 'utf8',
+      });
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(
+        'reconcile: 0 candidates, 0 settled, 0 not settled, 0 unknown, 0 resolved',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('resolves its own version without reading a manifest by relative path', () => {
@@ -595,11 +627,9 @@ describe.skipIf(!existsSync(libEntry))('optional-peer subpaths', () => {
 
   it('imports only its own peer, in each subpath', () => {
     expect(bareImportsOf(mcpEntry)).toEqual(['@modelcontextprotocol/server']);
-    // Dynamic imports: `@coinbase/x402` loads only for facilitator auth.type
-    // `cdp`, `@x402/svm` and `@solana/kit` only for a Solana offer,
-    // `@x402/near` only for a NEAR offer
+    // Dynamic imports: `@x402/svm` and `@solana/kit` load only for a Solana
+    // offer, `@x402/near` only for a NEAR offer
     expect(bareImportsOf(x402Entry).sort()).toEqual([
-      '@coinbase/x402',
       '@solana/kit',
       '@x402/core',
       '@x402/evm',
@@ -609,7 +639,6 @@ describe.skipIf(!existsSync(libEntry))('optional-peer subpaths', () => {
     ]);
     // MPP settles through an x402 facilitator, so its entry also imports the x402 peers
     expect(bareImportsOf(mppEntry).sort()).toEqual([
-      '@coinbase/x402',
       '@solana/kit',
       '@x402/core',
       '@x402/evm',
@@ -666,5 +695,42 @@ describe.skipIf(!existsSync(libEntry))('optional-peer subpaths', () => {
       { encoding: 'utf8' },
     );
     expect(out).toBe('true');
+  });
+});
+
+describe.skipIf(!existsSync(libEntry))('the ./testing entry', () => {
+  it('imports no peer, no test runner and no SQLite driver', () => {
+    const entry = join(pkgRoot, 'dist', 'testing.js');
+    // Check existence because the import scanner ignores missing files
+    expect(existsSync(entry)).toBe(true);
+    expect(bareImportsOf(entry)).toEqual([]);
+  });
+
+  it('runs every case against the built SQLite store through the exports map', () => {
+    // Import by package name to check the exports map as a consumer would
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { receipts } from '@devlab.group/agent-commerce';
+         import { receiptStoreConformanceCases } from '@devlab.group/agent-commerce/testing';
+         const cases = await receiptStoreConformanceCases(({ clock }) => ({
+           store: receipts({ path: ':memory:', clock }),
+         }));
+         const result = { passed: 0, skips: [], failed: [] };
+         for (const c of cases) {
+           if (c.skip !== undefined) { result.skips.push(c.skip); continue; }
+           try { await c.run(); result.passed++; } catch (e) { result.failed.push(c.name); }
+         }
+         process.stdout.write(JSON.stringify(result));`,
+      ],
+      { cwd: pkgRoot, encoding: 'utf8' },
+    );
+    const result = JSON.parse(out) as { passed: number; skips: string[]; failed: string[] };
+    expect(result.failed).toEqual([]);
+    expect(result.passed).toBeGreaterThan(0);
+    // An in-memory store cannot reopen; nothing else may skip
+    expect(new Set(result.skips)).toEqual(new Set(['the factory supplies no reopen()']));
   });
 });

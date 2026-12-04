@@ -150,6 +150,10 @@ A resource requiring authorization adds `authorization.verified` (or
 types are the same whatever the method, so reading the audit trail never
 requires knowing what AP2 is.
 
+Sharp Labs scoring adds the advisory result to the existing `payment.verified`
+event as `data.score`. See
+[Sharp Labs](integrations/sharp-labs.md).
+
 ## Adapter isolation
 
 An adapter that fails to start is marked unhealthy without stopping other
@@ -178,7 +182,7 @@ public RPC or real funds.
 | config schema, loader, env substitution                                 | `src/config`                   |
 | Fastify server, routes, adapter mounting                                | `src/gateway`                  |
 | MCP adapter                                                             | `src/protocols/mcp`            |
-| A2A adapter (experimental)                                              | `src/protocols/a2a`            |
+| A2A adapter                                                             | `src/protocols/a2a`            |
 | ACP checkout adapter (experimental)                                     | `src/protocols/acp`            |
 | shared bearer check, body reader, URL join                              | `src/protocols/http.ts`        |
 | x402 provider + local/remote facilitator                                | `src/payments/x402`            |

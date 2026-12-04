@@ -5,6 +5,8 @@ import type { MppNetwork } from '../../payments/mpp/constants';
 import type { X402FacilitatorConfig } from '../../payments/x402/guardrails';
 import type { CustomNetworks } from '../../payments/x402/networks';
 import type { X402PaymentFlow } from '../../payments/x402/payment-flow';
+import type { X402ProviderOptions } from '../../payments/x402/provider/types';
+import type { SharpLabsOptions } from '../../payments/x402/sharp-labs/options';
 import type { AcpCheckoutOperation } from '../../protocols/acp/constants';
 
 /** Optional ACP discovery metadata. Absent fields are omitted from the document */
@@ -26,7 +28,11 @@ export type AcpProtocolConfig =
       readonly mountPath: string;
       readonly auth: { readonly type: 'bearer'; readonly token: string };
       readonly idempotency: {
-        readonly path: string;
+        /**
+         * Legacy file for CLI import or an ACP adapter's file fallback.
+         * @deprecated Use the receipt store; removal of this key is planned for 3.0.0.
+         */
+        readonly path?: string;
         readonly retentionHours: number;
         readonly merchantIdempotent: boolean;
       };
@@ -63,8 +69,8 @@ export interface GatewayConfig {
   readonly storage: { readonly receipts: { readonly driver: 'sqlite'; readonly path: string } };
   readonly protocols: {
     readonly http: { readonly enabled: boolean };
-    readonly mcp: { readonly enabled: boolean; readonly mountPath: string };
-    readonly a2a: { readonly enabled: boolean; readonly mountPath: string };
+    readonly mcp: McpProtocolConfig;
+    readonly a2a: A2aProtocolConfig;
     readonly acp: AcpProtocolConfig;
   };
   /** Canonical resources, already normalized */
@@ -89,6 +95,18 @@ export interface GatewayConfig {
       readonly resourcePaymentFlows?: Readonly<Record<string, X402PaymentFlow>>;
       /** Resources that set `mimeType`, by resource id; others declare `application/json` */
       readonly resourceMimeTypes?: Readonly<Record<string, string>>;
+      /**
+       * Experimental. With `publicResourceUrl: true`, config normalization maps
+       * each x402 resource's exposed HTTP, MCP and A2A surfaces to its invoke
+       * route or protocol mount under `merchant.publicBaseUrl`.
+       */
+      readonly resourceUrls?: NonNullable<X402ProviderOptions['resourceUrls']>;
+      /**
+       * Experimental. With `bazaar.enabled: true`, config normalization fills
+       * this map for HTTP and MCP entries in `resourceUrls` that pass the
+       * metadata checks
+       */
+      readonly resourceBazaar?: NonNullable<X402ProviderOptions['resourceBazaar']>;
       readonly facilitator: X402FacilitatorConfig;
       readonly allowMainnet?: boolean;
       readonly allowUnauthenticatedFacilitator?: boolean;
@@ -104,6 +122,11 @@ export interface GatewayConfig {
        * Absent when no resource overrides its offers.
        */
       readonly resourceOptions?: Readonly<Record<string, readonly X402OptionConfig[]>>;
+      /**
+       * Experimental ERC-8409 quotes. Config loading includes this field only
+       * when `quote.enabled` is true. The signing key must not hold funds.
+       */
+      readonly quote?: { readonly signerPrivateKey: string };
     };
     readonly mpp?: {
       readonly enabled: boolean;
@@ -127,11 +150,39 @@ export interface GatewayConfig {
   };
   /** Absent when no `authorization:` block is configured */
   readonly authorization?: { readonly ap2: Ap2AuthorizationConfig };
+  /** Enabled integrations from the normalized config */
+  readonly integrations?: {
+    /** Experimental. Normalization includes these settings with defaults when scoring is enabled */
+    readonly sharpLabs?: Required<SharpLabsOptions>;
+  };
+}
+
+/** `protocols.a2a` after normalization */
+export interface A2aProtocolConfig {
+  readonly enabled: boolean;
+  readonly mountPath: string;
+  /** Set only when `protocols.a2a.tasks` is configured; unset limits stay absent */
+  readonly tasks?: { readonly retentionHours?: number; readonly maxRetained?: number };
+}
+
+/** `protocols.mcp` after normalization */
+export interface McpProtocolConfig {
+  readonly enabled: boolean;
+  readonly mountPath: string;
+  /**
+   * Experimental listing fields for `agent-commerce export mcp-registry` and
+   * `doctor --registry`; the MCP adapter does not use them
+   */
+  readonly registry?: {
+    readonly name: string;
+    readonly version: string;
+    readonly description: string;
+  };
 }
 
 export interface NormalizedProtocols {
   readonly http: { readonly enabled: boolean };
-  readonly mcp: { readonly enabled: boolean; readonly mountPath: string };
-  readonly a2a: { readonly enabled: boolean; readonly mountPath: string };
+  readonly mcp: McpProtocolConfig;
+  readonly a2a: A2aProtocolConfig;
   readonly acp: AcpProtocolConfig;
 }

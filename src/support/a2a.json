@@ -1,0 +1,449 @@
+{
+  "name": "a2a",
+  "kind": "protocol",
+  "title": "A2A",
+  "status": "supported",
+  "role": "Transport that carries x402 and MPP payments in `SendMessage`, including through the x402 extension.",
+  "subset": "Agent Card, `SendMessage` with `returnImmediately`, `GetTask`, `ListTasks`, `CancelTask` and the paid flow",
+  "spec": {
+    "revisions": ["1.0.1"],
+    "display": "v1.0.1; negotiation `1.0`; `JSONRPC` binding",
+    "source": {
+      "repo": "a2aproject/A2A",
+      "commit": "3303592588e388e62e0f69f701af531d2f4e3991"
+    },
+    "stable": true,
+    "statement": "the first stable, production-ready version",
+    "checked": "2026-11-17"
+  },
+  "packages": [{ "name": "@a2a-js/sdk", "use": "test" }],
+  "artifacts": [],
+  "features": [
+    { "name": "agent-card", "status": "supported" },
+    { "name": "jsonrpc", "status": "supported" },
+    { "name": "SendMessage", "status": "supported" },
+    { "name": "GetTask", "status": "supported" },
+    { "name": "ListTasks", "status": "supported" },
+    { "name": "CancelTask", "status": "supported" },
+    { "name": "returnImmediately", "status": "supported" },
+    {
+      "name": "x402-extension",
+      "status": "experimental",
+      "spec": {
+        "revisions": ["v0.1"],
+        "display": "v0.1.0, commit `a5590226`",
+        "source": {
+          "repo": "google-agentic-commerce/a2a-x402",
+          "commit": "a5590226fc4190fe7a9d2c13ab70128714db3125"
+        },
+        "stable": null,
+        "statement": "A2A Protocol: x402 Payments Extension v0.1",
+        "checked": "2026-11-26"
+      },
+      "title": "A2A x402 extension",
+      "alias": "a2a-x402 extension",
+      "role": "A2A feature: x402 payment inside a task, through status message metadata and a follow-up payment message.",
+      "subset": "`TASK_STATE_INPUT_REQUIRED` with x402 v2 requirements, payment by a follow-up message on the task, receipts in the final status; A2A 1.0 wire forms, x402 only",
+      "conformance": {
+        "suite": "Our tests against the MUST statements of a2a-x402 v0.1; upstream's tests cover only its Python library.",
+        "tests": [
+          "tests/integration/a2a-x402-extension.test.ts",
+          "tests/unit/protocols-a2a/x402-extension.test.ts",
+          "tests/unit/protocols-a2a/payment-resume.test.ts",
+          "tests/unit/protocols-a2a/agent-card.test.ts",
+          "tests/unit/core/execution/pipeline.test.ts",
+          "tests/unit/cli/doctor.test.ts"
+        ],
+        "skipped": []
+      }
+    }
+  ],
+  "exclusions": [
+    { "name": "SendStreamingMessage" },
+    { "name": "SubscribeToTask" },
+    { "name": "CreateTaskPushNotificationConfig" },
+    { "name": "GetTaskPushNotificationConfig" },
+    { "name": "ListTaskPushNotificationConfigs" },
+    { "name": "DeleteTaskPushNotificationConfig" },
+    { "name": "GetExtendedAgentCard" },
+    { "name": "HTTP+JSON/REST binding" },
+    { "name": "gRPC binding" },
+    { "name": "SSE" },
+    {
+      "name": "resuming a background task after a restart",
+      "note": "A task the gateway stopped in reads as failed; any payment is in the gateway records."
+    },
+    { "name": "task resumption other than an x402 extension payment" },
+    { "name": "push notifications" },
+    { "name": "multi-turn conversational continuation" },
+    {
+      "name": "client-chosen contextId",
+      "note": "A `contextId` without a task gets `UnsupportedOperationError`; each new task opens a context the gateway generates."
+    },
+    {
+      "name": "listing tasks across contexts",
+      "note": "`ListTasks` reads only the given `contextId`; without one, the page is empty."
+    },
+    {
+      "name": "task history",
+      "note": "Tasks omit `history`; `historyLength` is validated but has nothing to cap."
+    },
+    { "name": "non-empty tenant" },
+    { "name": "text parts" },
+    { "name": "file and URL parts (including inline bytes)" },
+    { "name": "multi-part messages" },
+    { "name": "message roles other than ROLE_USER" },
+    { "name": "authenticated extended agent cards" },
+    { "name": "A2A authentication schemes" },
+    { "name": "artifact types beyond Agent Commerce outcome data" },
+    {
+      "name": "tasks across gateway instances",
+      "note": "Instances with separate receipt stores cannot read, cancel or pay each other's tasks."
+    }
+  ],
+  "deviations": [
+    {
+      "summary": "A `ListTasks` page with no matching task has an empty `tasks` array. The proto marks `tasks` REQUIRED, and §5.7 requires a REQUIRED array to hold an element, but an empty result has none to return.",
+      "spec": "A2A 1.0.1 §5.7; `ListTasksResponse.tasks`",
+      "tests": ["tests/conformance/a2a/tasks.test.ts"]
+    },
+    {
+      "summary": "The x402 extension uses A2A 1.0 wire forms, such as `TASK_STATE_INPUT_REQUIRED` and `ROLE_USER`, not the A2A 0.3 forms of the v0.1 examples. A payment message with `role: \"user\"` gets `-32602`, and the task still waits for payment.",
+      "spec": "a2a-x402 v0.1 examples",
+      "tests": ["tests/integration/a2a-x402-extension.test.ts"]
+    },
+    {
+      "summary": "The gateway uses x402 v2 for the A2A extension. `x402.payment.required` sets `x402Version: 2` and lists each offer's `amount`. Section 5.2 of v0.1 calls that field `maxAmountRequired`. To pay, send a v2 payload with the chosen offer in `accepted`. A v1 payload fails with `invalid_x402_version`.",
+      "spec": "a2a-x402 v0.1 §5.1-§5.3",
+      "tests": ["tests/integration/a2a-x402-extension.test.ts"]
+    }
+  ],
+  "conformance": {
+    "suite": "Our tests against the A2A 1.0.1 specification, and the A2A TCK at MUST level in CI.",
+    "tests": [
+      "tests/conformance/a2a/agent-card.test.ts",
+      "tests/conformance/a2a/errors.test.ts",
+      "tests/conformance/a2a/free-resource.test.ts",
+      "tests/conformance/a2a/paid-resource.test.ts",
+      "tests/conformance/a2a/params.test.ts",
+      "tests/conformance/a2a/protocol-version.test.ts",
+      "tests/conformance/a2a/tasks.test.ts"
+    ],
+    "skipped": [],
+    "upstream": {
+      "repo": "a2aproject/a2a-tck",
+      "commit": "5e6f37c2d38eb3d7684686243c34d365c83df49b",
+      "command": "run_tck.py --sut-host http://127.0.0.1:8099 --transport jsonrpc --level must",
+      "workflow": ".github/workflows/ci.yml",
+      "job": "tck",
+      "results": [
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-SEND-001-jsonrpc]",
+          "id": "CORE-SEND-001",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-EXECUTION-MODE-001-jsonrpc]",
+          "id": "CORE-EXECUTION-MODE-001",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-EXECUTION-MODE-002-jsonrpc]",
+          "id": "CORE-EXECUTION-MODE-002",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-001a-jsonrpc]",
+          "id": "CORE-MULTI-001a",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-003-jsonrpc]",
+          "id": "CORE-MULTI-003",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_requirements::test_must_requirement[CORE-MULTI-002a-jsonrpc]",
+          "id": "CORE-MULTI-002a",
+          "outcome": "failed",
+          "message": "Multi-turn conversational continuation is not supported",
+          "reason": "The adapter refuses the client contextId with -32004, as the requirement asks, but the requirement sets no expected error and the runner fails on any error. Its sample input also sends a text part.",
+          "spec": "A2A 1.0.1 §3.4.1",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/202; fix proposed in https://github.com/a2aproject/a2a-tck/pull/203"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_transport_behavior.TestJsonRpcFormat::test_response_validates_jsonrpc_envelope",
+          "id": "JSONRPC-FMT-001",
+          "outcome": "failed",
+          "message": "Text parts are not supported",
+          "reason": "The test sends a text part, and the Agent Card declares only application/json input",
+          "upstream": "https://github.com/a2aproject/a2a-tck/issues/286; fix proposed in https://github.com/a2aproject/a2a-tck/pull/287"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_artifacts.TestTextArtifact::test_task_has_text_artifact[jsonrpc]",
+          "id": "DM-ART-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_artifacts.TestFileArtifact::test_task_has_file_artifact[jsonrpc]",
+          "id": "DM-ART-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_artifacts.TestFileUrlArtifact::test_task_has_file_url_artifact[jsonrpc]",
+          "id": "DM-ART-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_artifacts.TestDataArtifact::test_task_has_data_artifact[jsonrpc]",
+          "id": "DM-ART-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_artifacts.TestMessageResponse::test_returns_message_with_text_part[jsonrpc]",
+          "id": "DM-MSG-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_history.TestHistoryLengthLimit::test_get_task_history_does_not_exceed_limit[jsonrpc]",
+          "id": "CORE-HIST-002",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestGetTask::test_get_task_returns_current_state[jsonrpc]",
+          "id": "CORE-GET-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestCancelTask::test_cancel_task_returns_updated_state[jsonrpc]",
+          "id": "CORE-CANCEL-001",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestCancelTask::test_cancel_terminal_task_returns_error[jsonrpc]",
+          "id": "CORE-CANCEL-002",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_send_message_to_terminal_task[jsonrpc]",
+          "id": "CORE-SEND-002",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_infer_context_from_task[jsonrpc]",
+          "id": "CORE-MULTI-005",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_task_lifecycle.TestMultiTurn::test_reject_mismatching_context[jsonrpc]",
+          "id": "CORE-MULTI-006",
+          "outcome": "skipped",
+          "message": "send_message failed: Text parts are not supported",
+          "reason": "The test creates its task with a text part, which the adapter refuses",
+          "upstream": "An expected skip, which https://github.com/a2aproject/a2a-tck/issues/286 notes"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_data_model.TestSendMessageResponseSchema::test_response_validates_against_schema",
+          "outcome": "skipped",
+          "message": "No successful send_message responses",
+          "reason": "Every message in the run sends a text part, which leaves no successful response to check",
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_data_model.TestCamelCaseFieldNames::test_no_snake_case_keys",
+          "id": "DM-SERIAL-001",
+          "outcome": "skipped",
+          "message": "No successful send_message responses",
+          "reason": "Every message in the run sends a text part, which leaves no successful response to check",
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_data_model.TestEnumSerialization::test_enum_values_are_strings",
+          "id": "DM-SERIAL-002",
+          "outcome": "skipped",
+          "message": "No successful send_message responses",
+          "reason": "Every message in the run sends a text part, which leaves no successful response to check",
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
+        },
+        {
+          "test": "tests.compatibility.core_operations.test_data_model.TestTimestampFormat::test_timestamps_are_iso8601_utc",
+          "id": "DM-SERIAL-003",
+          "outcome": "skipped",
+          "message": "No successful send_message responses",
+          "reason": "Every message in the run sends a text part, which leaves no successful response to check",
+          "upstream": "Not reported: an expected skip when no SendMessage with a text part succeeds"
+        }
+      ],
+      "skipClasses": [
+        {
+          "reason": "The gateway serves only the JSON-RPC binding",
+          "messages": [
+            "Transport 'http_json' not configured",
+            "Transport 'grpc' not configured",
+            "Transport 'grpc' not configured (filtered by --transport)",
+            "Transport 'http_json' not configured (filtered by --transport)",
+            "HTTP+JSON transport not configured",
+            "gRPC transport not configured"
+          ]
+        },
+        {
+          "reason": "The Agent Card declares streaming false (excluded)",
+          "messages": [
+            "Agent does not support streaming",
+            "Agent card does not declare capabilities for: ['streaming']",
+            "Streaming not supported: A2A method \"SendStreamingMessage\" is not supported by this deployment."
+          ]
+        },
+        {
+          "reason": "The Agent Card declares push notifications false (excluded)",
+          "messages": ["Agent does not support push notifications"]
+        },
+        {
+          "reason": "The Agent Card declares no extended card (excluded)",
+          "messages": ["Agent does not declare extendedAgentCard capability"]
+        },
+        {
+          "reason": "The TCK's probe for an agent that requires its test extension; this card requires none",
+          "messages": ["Agent card does not declare urn:a2a:tck:required-extension as required"]
+        }
+      ]
+    }
+  },
+  "gaps": [
+    {
+      "requirement": "§3.1: GetTask, ListTasks and CancelTask, which every agent implements",
+      "state": "closed"
+    },
+    {
+      "requirement": "§3.2.2: returnImmediately as well as the blocking default",
+      "state": "closed"
+    },
+    {
+      "requirement": "§3.3.2: validate all input parameters, including tenant and configuration",
+      "state": "closed"
+    },
+    {
+      "requirement": "§7.1: encrypted communication in production; config accepts an http merchant.publicBaseUrl, and doctor warns when its host is not loopback",
+      "state": "closed"
+    },
+    {
+      "requirement": "A2A x402 extension §2: use the extension URI to declare and activate the extension",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §3: declare the extension in the Agent Card's capabilities.extensions, which the card does when a skill selects x402",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §3.1: clients understand x402 when the extension is required; the card declares it optional, and clients without it pay with _payment",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §4.5: the payment message carries taskId; the adapter finds the task by taskId alone, and an unknown id gets TaskNotFoundError",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §4.5: the final status message carries every receipt of the task; a task allows one settlement attempt",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §6: append each settlement attempt to x402.payment.receipts, never replace one",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §7: clients activate with X-A2A-Extensions; the adapter also accepts A2A-Extensions",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §7: echo the extension URI in the response headers of an activating request; the adapter echoes it on every JSON-RPC result, never on a JSON-RPC error",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §8: on failure, payment-failed and a reason in the status message text and metadata",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §9: private keys stay with trusted entities, never an LLM; the gateway holds no buyer or merchant key and runs no model",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §9: verify every signature before settlement",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §9: validate all payment data structures",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §9: track used nonces against replay",
+      "state": "closed",
+      "feature": "x402-extension"
+    },
+    {
+      "requirement": "A2A x402 extension §9: all A2A traffic over HTTPS/TLS; TLS is the deployment's, and doctor warns on a public http base URL",
+      "state": "closed",
+      "feature": "x402-extension"
+    }
+  ],
+  "docs": ["docs/protocols/a2a.md"]
+}

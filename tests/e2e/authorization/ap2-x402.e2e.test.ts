@@ -8,9 +8,12 @@
  * mandate moves no money. Balance deltas read back off the chain, never a log
  * line claiming success.
  *
- * The chain is an ephemeral Anvil this file spawns; the merchant backend is
- * stubbed, because what is under test is everything in front of it.
+ * Start a fresh local Anvil chain and use a stub merchant backend.
+ * Verify signed Checkout Receipts with the key and issuer from gateway
+ * discovery.
  */
+import { generateKeyPairSync } from 'node:crypto';
+import { createLocalJWKSet, type JWK, jwtVerify } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Ap2AuthorizationProvider,
@@ -20,7 +23,8 @@ import { AP2_CHECKOUT_PROFILE } from '../../../src/authorization/ap2/constants';
 import { computeInputHash } from '../../../src/authorization/ap2/profile';
 import { type GatewayConfig, parseConfig } from '../../../src/config';
 import type { BackendExecutor, ReceiptStore } from '../../../src/core';
-import { AUTHORIZATION_HEADER, PAYMENT_HEADER } from '../../../src/core';
+import { AUTHORIZATION_HEADER, CommerceError, PAYMENT_HEADER } from '../../../src/core';
+import { AUTHORIZATION_RECEIPT_HEADER } from '../../../src/core/domain/wire';
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
 import { createPaymentProof, createX402PaymentProvider } from '../../../src/payments/x402';
 import { type AnvilHandle, deployLocalChain, startAnvil } from '../../../src/payments/x402/testing';
@@ -37,6 +41,8 @@ import {
 
 const PORT = 18791;
 const RESOURCE_ID = 'market_report';
+// Use upfront settlement to test a backend failure after payment
+const UPFRONT_ID = 'upfront_report';
 const INPUT = { city: 'Berlin' };
 const AMOUNT = '1.00';
 const CURRENCY = 'USD';
@@ -49,10 +55,12 @@ let gateway: GatewayInstance;
 let store: ReceiptStore;
 let authorization: Ap2AuthorizationProvider;
 let backendCalls = 0;
+let backendFails = false;
 
 const backend: BackendExecutor = {
   async call() {
     backendCalls += 1;
+    if (backendFails) throw new CommerceError('BACKEND_ERROR', 'merchant backend unavailable');
     return { status: 200, body: { report: 'ok' }, headers: {}, durationMs: 1 };
   },
 };
@@ -64,6 +72,20 @@ function rawConfig(): Record<string, unknown> {
       audience: entry.audience,
       keys: entry.keys.map((key) => ({ kid: key.kid, jwk: key.jwk })),
     }));
+  const resource = {
+    name: 'Market report',
+    input: {
+      type: 'object',
+      properties: { city: { type: 'string' } },
+      required: ['city'],
+      additionalProperties: false,
+    },
+    backend: { type: 'http', method: 'GET', url: 'http://merchant.invalid/api/report' },
+    pricing: { type: 'fixed', amount: AMOUNT, currency: CURRENCY },
+    expose: ['http'],
+    payments: ['x402'],
+    authorization: { required: ['ap2'] },
+  };
   return {
     version: 1,
     merchant: { id: 'ap2-e2e', name: 'AP2 E2E', publicBaseUrl: 'http://127.0.0.1:8080' },
@@ -71,20 +93,8 @@ function rawConfig(): Record<string, unknown> {
     storage: { receipts: { driver: 'sqlite', path: ':memory:' } },
     protocols: { http: { enabled: true }, mcp: { enabled: false, mountPath: '/mcp' } },
     resources: {
-      [RESOURCE_ID]: {
-        name: 'Market report',
-        input: {
-          type: 'object',
-          properties: { city: { type: 'string' } },
-          required: ['city'],
-          additionalProperties: false,
-        },
-        backend: { type: 'http', method: 'GET', url: 'http://merchant.invalid/api/report' },
-        pricing: { type: 'fixed', amount: AMOUNT, currency: CURRENCY },
-        expose: ['http'],
-        payments: ['x402'],
-        authorization: { required: ['ap2'] },
-      },
+      [RESOURCE_ID]: resource,
+      [UPFRONT_ID]: { ...resource, paymentFlow: 'upfront' },
     },
     payments: {
       x402: {
@@ -110,7 +120,13 @@ function rawConfig(): Record<string, unknown> {
           checkoutIssuers: issuers(parties.checkoutIssuers),
         },
         clockSkewSeconds: 60,
-        replay: { path: ':memory:' },
+        // Generate a fresh P-256 key for receipt signing
+        receipts: {
+          enabled: true,
+          signingKey: JSON.stringify(
+            generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
+          ),
+        },
       },
     },
   };
@@ -128,14 +144,14 @@ async function balances() {
 // A mandate approving exactly what the gateway's own x402 challenge asks for.
 // Each binds its own checkout `jti`: a shared one would be refused as a replay
 // of whichever mandate spent it first.
-async function mandateForChallenge(): Promise<string> {
+async function mandateForChallenge(resource = RESOURCE_ID): Promise<string> {
   const jwt = await signCheckoutJwt(
     parties.checkoutSigner,
     checkoutPayload({
       jti: `checkout_${crypto.randomUUID()}`,
       agent_commerce: {
         profile: AP2_CHECKOUT_PROFILE,
-        resource_id: RESOURCE_ID,
+        resource_id: resource,
         input_hash: computeInputHash(INPUT),
         amount: AMOUNT,
         currency: CURRENCY,
@@ -158,21 +174,42 @@ function carrier(presentation: string): string {
 interface Invocation {
   readonly statusCode: number;
   readonly body: Record<string, unknown>;
+  readonly receipt: string | undefined;
 }
 
-async function invoke(headers: Record<string, string> = {}): Promise<Invocation> {
+async function invoke(
+  headers: Record<string, string> = {},
+  resource = RESOURCE_ID,
+): Promise<Invocation> {
   const res = await gateway.server.inject({
     method: 'POST',
-    url: `/api/resources/${RESOURCE_ID}/invoke`,
+    url: `/api/resources/${resource}/invoke`,
     headers: { 'content-type': 'application/json', ...headers },
     payload: INPUT,
   });
-  return { statusCode: res.statusCode, body: res.json<Record<string, unknown>>() };
+  const receipt = res.headers[AUTHORIZATION_RECEIPT_HEADER];
+  return {
+    statusCode: res.statusCode,
+    body: res.json<Record<string, unknown>>(),
+    receipt: typeof receipt === 'string' ? receipt : undefined,
+  };
+}
+
+// Check the receipt signature and issuer against the discovery document
+async function receiptClaims(receipt: string | undefined) {
+  const published = (
+    await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+  ).json<{ authorization: { ap2: { receipts: { issuer: string; keys: JWK[] } } } }>().authorization
+    .ap2.receipts;
+  const { payload } = await jwtVerify(receipt ?? '', createLocalJWKSet({ keys: published.keys }), {
+    issuer: published.issuer,
+  });
+  return payload;
 }
 
 // Asks for the resource unpaid, then signs a proof against the challenge it returns
-async function freshProof(): Promise<string> {
-  const challenge = await invoke();
+async function freshProof(resource = RESOURCE_ID): Promise<string> {
+  const challenge = await invoke({}, resource);
   expect(challenge.statusCode).toBe(402);
   const payment = challenge.body['payment'] as { accepts: Record<string, unknown>[] };
   return createPaymentProof({
@@ -192,12 +229,13 @@ beforeAll(async () => {
 
   store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
-  authorization = createAp2AuthorizationProvider({ config: ap2, clock: fixedClock() });
+  authorization = createAp2AuthorizationProvider({ config: ap2, clock: fixedClock(), store });
   gateway = await createGateway({
     config,
     store,
     paymentProviders: [
       createX402PaymentProvider({
+        resourcePaymentFlows: { [UPFRONT_ID]: 'upfront' },
         network: NETWORK,
         rpcUrl: anvil.rpcUrl,
         asset: deployment.asset,
@@ -256,6 +294,12 @@ describe('AP2-gated purchase over x402 - real local chain', () => {
     expect(receipt?.authorization?.reference).toMatch(/^sha256:[\w-]+$/);
     const txHash = receipt?.payment?.externalReference;
     expect(txHash).toBeDefined();
+    // Match the signed order ID to the stored commerce receipt's transaction ID
+    expect(await receiptClaims(delivered.receipt)).toMatchObject({
+      status: 'Success',
+      order_id: receipt?.transactionId,
+    });
+    expect(await receiptClaims(delivered.receipt)).not.toHaveProperty('agent_commerce');
 
     await expectRealSettlement({
       rpcUrl: anvil.rpcUrl,
@@ -329,5 +373,39 @@ describe('AP2-gated purchase over x402 - real local chain', () => {
     const after = await balances();
     expect(after.buyer).toBe(before.buyer);
     expect(after.merchant).toBe(before.merchant);
+  });
+
+  it('5. an upfront settlement whose backend fails gets an undelivered Success', async () => {
+    const proof = await freshProof(UPFRONT_ID);
+    const presentation = await mandateForChallenge(UPFRONT_ID);
+    const before = await balances();
+    backendFails = true;
+
+    const failed = await invoke(
+      { [PAYMENT_HEADER]: proof, [AUTHORIZATION_HEADER]: carrier(presentation) },
+      UPFRONT_ID,
+    ).finally(() => {
+      backendFails = false;
+    });
+
+    expect(failed.statusCode).toBe(502);
+    expect(failed.body['code']).toBe('BACKEND_ERROR');
+    const [receipt] = await store.listReceipts({ limit: 1 });
+    expect(receipt?.resourceId).toBe(UPFRONT_ID);
+    await expectRealSettlement({
+      rpcUrl: anvil.rpcUrl,
+      asset: deployment.asset,
+      buyer: deployment.buyer.address,
+      merchant: deployment.merchant.address,
+      before,
+      after: await balances(),
+      amountBaseUnits: 1_000_000n,
+      txHash: receipt?.payment?.externalReference as string,
+    });
+    expect(await receiptClaims(failed.receipt)).toMatchObject({
+      status: 'Success',
+      order_id: receipt?.transactionId,
+      agent_commerce: { delivered: false },
+    });
   });
 });

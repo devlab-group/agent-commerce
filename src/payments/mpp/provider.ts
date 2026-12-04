@@ -11,6 +11,7 @@
  * `authorization` it follows a successful one. The drafts require a confirmed
  * transaction before a `Payment-Receipt`.
  */
+import { PERMIT2_ADDRESS } from '@x402/evm';
 import { Challenge, type Credential, Method, Receipt } from 'mppx';
 import { Methods, type Types } from 'mppx/evm';
 import { charge } from 'mppx/evm/server';
@@ -24,10 +25,12 @@ import {
   type PaymentResult,
   type PaymentSettlementContext,
   type PaymentVerificationContext,
+  RECONCILIATION_METADATA_KEY,
   systemClock,
 } from '../../core';
 import { SETTLE_AFTER_BACKEND_METADATA_KEY } from '../../core/execution/settlement-order';
 import { parseCanonicalAmount } from '../x402/amount';
+import { eip3009Locator } from '../x402/locator';
 import { createX402PaymentProvider, DEFAULT_IDS } from '../x402/provider';
 import { computeReplayKey } from '../x402/replay-key';
 import {
@@ -136,7 +139,11 @@ export function createMppProviderWithSettlement(
     },
   });
 
-  function rejected(requirement: PaymentRequirement, reason: string): PaymentResult {
+  function rejected(
+    requirement: PaymentRequirement,
+    reason: string,
+    replayKey?: string,
+  ): PaymentResult {
     return {
       status: 'rejected',
       provider: 'mpp',
@@ -145,7 +152,27 @@ export function createMppProviderWithSettlement(
       network,
       asset,
       rejectionReason: reason,
+      ...(replayKey !== undefined ? { replayKey } : {}),
     };
+  }
+
+  // Derive a replay key from the unverified payer and nonce, omitting it if
+  // those fields cannot form a key. Rejections carry it so the pipeline can
+  // detect an unfinished attempt when a transfer lands or a challenge expires
+  // after an uncertain settlement.
+  function claimedReplayKey(credential: Credential.Credential): string | undefined {
+    const { from, nonce } = (credential.payload ?? {}) as { from?: unknown; nonce?: unknown };
+    if (typeof from !== 'string' || typeof nonce !== 'string') return undefined;
+    try {
+      return computeReplayKey({
+        chainId,
+        asset,
+        from: getAddress(from),
+        nonce: nonce as `0x${string}`,
+      });
+    } catch {
+      return undefined;
+    }
   }
 
   async function createRequirement(context: PaymentContext): Promise<PaymentRequirement> {
@@ -191,6 +218,8 @@ export function createMppProviderWithSettlement(
         chainId,
         decimals: MPP_PROFILE.assetDecimals,
         credentialTypes: [MPP_PROFILE.credentialType],
+        // Required by draft-evm-charge-00 for every credential type
+        permit2Address: PERMIT2_ADDRESS,
       },
     });
     return {
@@ -232,19 +261,21 @@ export function createMppProviderWithSettlement(
       return rejected(requirement, 'malformed_credential');
     }
     const echoed = credential.challenge;
+    const claimedKey = claimedReplayKey(credential);
+    const refused = (reason: string) => rejected(requirement, reason, claimedKey);
 
     // A valid HMAC means this gateway issued the challenge, not that it was
     // issued for this resource and price. The binding checks below close that gap.
     if (!Challenge.verify(echoed, { secretKey: options.challengeSecret })) {
-      return rejected(requirement, 'challenge_not_issued');
+      return refused('challenge_not_issued');
     }
     const binding = bindingMismatch(echoed, issued, resource.id);
-    if (binding) return rejected(requirement, binding);
+    if (binding) return refused(binding);
     if (!echoed.expires || new Date(echoed.expires).getTime() <= clock.now().getTime()) {
-      return rejected(requirement, 'challenge_expired');
+      return refused('challenge_expired');
     }
     if ((credential.payload as { type?: unknown } | null)?.type !== MPP_PROFILE.credentialType) {
-      return rejected(requirement, 'unsupported_credential');
+      return refused('unsupported_credential');
     }
 
     // Local checks only: signature recovery, nonce == challenge hash, the
@@ -255,20 +286,19 @@ export function createMppProviderWithSettlement(
       const validation = await Method.validateCredential([method], credential);
       payer = getAddress((validation.details as { payer: string }).payer);
     } catch (error) {
-      return rejected(requirement, verificationReason(error));
+      return refused(verificationReason(error));
     }
 
+    const authorization = credential.payload as Types.AuthorizationPayload;
     // validateCredential proved it equals the 32-byte challenge hash
-    const nonce = (credential.payload as Types.AuthorizationPayload).nonce as `0x${string}`;
+    const nonce = authorization.nonce as `0x${string}`;
     // Match x402's key so the same authorization collides across both rails
     const replayKey = computeReplayKey({ chainId, asset, from: payer, nonce });
 
     // The facilitator check runs before the pipeline reserves the replay key,
     // so an outage throws the x402 provider's retryable error and uses up
     // nothing, and a refusal is an ordinary rejection
-    const x402Verification = await settlement.verify(
-      await toX402Context(context, credential.payload as Types.AuthorizationPayload),
-    );
+    const x402Verification = await settlement.verify(await toX402Context(context, authorization));
     if (x402Verification.status !== 'verified') {
       // A spent challenge-hash nonce means the challenge was used. Check
       // the token when the facilitator reports only a simulation failure;
@@ -280,11 +310,12 @@ export function createMppProviderWithSettlement(
       return rejected(
         requirement,
         spent ? 'challenge_already_used' : (reason ?? 'settlement_rejected'),
+        replayKey,
       );
     }
     // A different key would settle an authorization the pipeline did not reserve
     if (x402Verification.replayKey !== replayKey) {
-      return rejected(requirement, 'settlement_mismatch');
+      return rejected(requirement, 'settlement_mismatch', replayKey);
     }
 
     return {
@@ -297,6 +328,8 @@ export function createMppProviderWithSettlement(
       network,
       asset,
       replayKey,
+      // Share x402's locator builder so both rails identify the same authorization
+      metadata: { [RECONCILIATION_METADATA_KEY]: eip3009Locator(network, asset, authorization) },
     };
   }
 
@@ -382,7 +415,18 @@ export function createMppProviderWithSettlement(
     return settlement.health();
   }
 
-  return { name: 'mpp', descriptor: MPP_DESCRIPTOR, createRequirement, verify, settle, health };
+  // Reuse the settlement provider's reconciliation for the credential's
+  // EIP-3009 authorization
+  const reconcile = settlement.reconcile?.bind(settlement);
+  return {
+    name: 'mpp',
+    descriptor: MPP_DESCRIPTOR,
+    createRequirement,
+    verify,
+    settle,
+    ...(reconcile !== undefined ? { reconcile } : {}),
+    health,
+  };
 }
 
 export type { MppProviderOptions, NonceUsedReader } from './options';

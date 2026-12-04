@@ -67,6 +67,8 @@ the reserved `_payment` input field. MCP also accepts the selected rail's
 `_meta` carrier; see [Payment over MCP](protocols/mcp.md#payment-over-mcp). A2A
 also accepts the x402 extension's task metadata; see
 [x402 extension](protocols/a2a.md#x402-extension).
+With [ERC-8409 quotes](protocols/x402.md#erc-8409-signed-quotes) enabled, the
+challenge also carries a signed quote for each EVM offer.
 
 ### MPP
 
@@ -116,7 +118,8 @@ to redirect them.
 | wrong asset                                                  | `PAYMENT_INVALID`                        | no                                    |
 | authorization expired / not yet valid                        | `PAYMENT_INVALID`                        | no                                    |
 | insufficient balance                                         | `PAYMENT_INVALID`                        | no                                    |
-| authorization already spent on chain                         | `PAYMENT_INVALID`                        | no                                    |
+| authorization spent on chain, no unfinished attempt          | `PAYMENT_INVALID`                        | no                                    |
+| authorization spent on chain while its attempt is unfinished | `PAYMENT_REPLAYED` (409, no challenge)   | no                                    |
 | copy reaches gateway reservation before the original settles | `PAYMENT_REPLAYED`                       | no                                    |
 | provider/RPC unavailable during verification                 | `PAYMENT_PROVIDER_UNAVAILABLE`           | no                                    |
 | settlement transaction fails                                 | `PAYMENT_SETTLEMENT_FAILED`              | no                                    |
@@ -143,6 +146,13 @@ rollback. The gateway records a `settled` payment attempt and a
    constraint **before** calling `settle`. A duplicate returns
    `PAYMENT_REPLAYED`: 409 while the first attempt is unfinished or its status is
    unavailable; 402 with a fresh challenge when its stored status is treated as finished.
+   If the transfer has already landed, a replay can fail verification before
+   reaching the reservation. When the rejected proof carries a replay key,
+   the pipeline looks up the attempt holding it. An unfinished attempt still
+   returns 409 without a challenge. No match or a finished attempt returns
+   402 `PAYMENT_INVALID` with a fresh challenge; so does a custom store without
+   `findPaymentAttemptByReplayKey`. A lookup failure returns `STORAGE_ERROR`
+   without a challenge.
    A rejected x402 attempt settled nothing: the backend failed, settlement was
    refused or the facilitator never submitted it. The same authorization can
    reserve it again. MPP keeps the 402: a credential is single-use per challenge.
@@ -150,10 +160,146 @@ rollback. The gateway records a `settled` payment attempt and a
 Because the key comes from the authorization rather than the request, replaying
 it against another request still collides.
 
-A resource that also requires an AP2 mandate gets a third, independent
-reservation, in its own database and on its own key. It is claimed before the
-payment replay key and released only by a failure that provably moved no money.
-See [AP2](protocols/ap2.md#replay-states).
+An AP2 mandate adds a third reservation: an authorization hold with its own
+key. The built-in SQLite store keeps it beside payment attempts. It is claimed
+before the payment replay key; failures release it only when no money could
+have moved. See [AP2](protocols/ap2.md#replay-states).
+
+## Retry after a lost response
+
+Experimental and disabled by default. A resource with
+[`idempotency.redelivery`](configuration.md#resources) stores the delivered
+response under a buyer-chosen key so a lost response can be retrieved without
+another charge. The key is the x402
+[`payment-identifier`](protocols/x402.md#payment-identifier) `id`, the MPP
+[`Idempotency-Key`](protocols/mpp.md#idempotency-key) header, or
+`CanonicalRequest.retryKey` from a direct caller. Requests without a key follow
+the flow above.
+
+A key identifies one purchase of one resource with one input. Its row is
+scoped by `merchant.publicBaseUrl`, the resource and the key's hash. The
+fingerprint covers only the input digest. A fresh proof from the same payer
+can retrieve the response even if the network, asset or amount has changed,
+provided it verifies against a current offer.
+
+For a request with a proof and a key:
+
+1. Before verification, the gateway reads the row without writing. Only the
+   exact proof that owns it can retrieve the stored response or get 409
+   `payment_identifier_in_flight` or `payment_identifier_unresolved` for an
+   unfinished claim. This path performs no verification, settlement or backend
+   call, even if the proof or challenge has expired.
+2. Other proofs are verified first. Invalid or forged proofs get the normal
+   refusal, without revealing whether the key exists or what input it holds.
+3. A verified proof claims the key before authorization holds and replay
+   reservations. A new key proceeds as an ordinary purchase; an unfinished
+   claim refuses as in step 1. A completed claim returns the response for the
+   same input and verified payer, without settling the fresh proof. Different
+   input, a different or unknown payer, or a different mandate gets 409
+   `payment_identifier_conflict` after one `verify()` that moves no funds.
+
+If the resource requires authorization, both routes require the purchase's
+original authorization submission, byte for byte. The mandate is not verified
+again because the purchase consumed it. Without it, an exact resend falls
+through to verification; a verified fresh proof gets 409
+`payment_identifier_conflict`. Purchases made before the resource required
+authorization cannot be redelivered.
+
+The purchase outcome determines the key's state:
+
+| Purchase outcome                                                                                             | Key state                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Delivered                                                                                                    | `completed`: retries get the stored response                                                                    |
+| Uncharged failure: AP2 or replay refusal, refused settlement, or backend failure in the `authorization` flow | Released: the key can buy again                                                                                 |
+| Uncertain settlement, or backend failure after `upfront` settlement                                          | `unresolved`: retries get 409 without a stored response                                                         |
+| Delivered, but the response or receipt could not be stored                                                   | `unresolved`, or in flight until the next start if that write also fails; the buyer still received the response |
+| Crash or restart while in flight                                                                             | `unresolved` at the next start, even if the crash preceded settlement                                           |
+
+Retry-key 409s carry no challenge, because a challenge could prompt a second
+payment. Only the in-flight 409 is retryable (`retryable: true`,
+`retryAfterSeconds: 1`). Wait, then resend with the same key; a new key can
+start another purchase. `reconcile` and `resolve` record the payment attempt's
+outcome but do not change the key.
+
+Completed and unresolved keys expire `retentionHours` (1 to 8760, default 24)
+after the claiming request first reads the key, which is before verification.
+After expiry, retries follow the normal purchase flow. Removing `redelivery`
+from a resource, renaming it or changing `merchant.publicBaseUrl` also hides
+its rows. ACP's unresolved records never expire.
+
+A redelivery writes no receipt, payment attempt or journal row. Its outcome
+carries its own `transactionId`, as do its events. When available, the purchase's
+ID is `receipt.transactionId` and is copied to the `resource.delivered` event's
+`data.originalTransactionId`.
+
+An exact resend is an exception to the fail-closed rule: it retrieves an
+already-paid response without verification, settlement or a new backend call.
+[Security](security.md#buyer-protection) covers what the key protects and how to
+treat it.
+
+## Transactions
+
+After `execute()` resolves a resource, core allocates a `transactionId` for the
+call and includes it in events, returned outcomes and receipts. With SQLite,
+a paid call reaching replay reservation also gets a payment attempt and journal
+row with that ID. Both are inserted in one transaction; a failed journal insert
+ends the call with `STORAGE_ERROR` before settlement. Free calls, 402 challenges
+and refused replays carry the ID without a journal row.
+
+The row links the payment attempt, any authorization hold, the backend call
+and receipt. Its timestamps and results reflect the steps saved so far.
+Core stores an input digest when the input can be canonicalized, rather than
+the body. Journal fields must not contain payment proofs, signatures,
+mandates or secrets. Payment status comes from the attempt; the transaction
+state is derived from the recorded facts when the row is read:
+
+| State                 | Meaning                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `payment-pending`     | Reserved, with no settlement verdict recorded                                                                     |
+| `payment-failed`      | The payment attempt is recorded as rejected                                                                       |
+| `payment-uncertain`   | `settlement-uncertain` or legacy `failed`: funds may have moved                                                   |
+| `delivery-started`    | Before the backend deadline, with no completion recorded; the call or a settled 2xx flow may still be in progress |
+| `delivery-unknown`    | Settled; the backend ended without a response, or its deadline passed without confirmed delivery                  |
+| `settled-undelivered` | Settled, with no backend call recorded or a recorded non-2xx response                                             |
+| `delivered`           | Settled, with a recorded 2xx backend result and pipeline completion                                               |
+
+Once the backend deadline passes, an unfinished `delivery-started` transaction
+is read as `delivery-unknown` if settled or `payment-pending` otherwise. No
+write is needed for this change. Consumers must handle new state names added
+by later releases.
+
+After reservation, failed store writes preserve delivery or the original
+commerce error and are logged at `error`. Delivered outcomes and terminal
+events include the `persistenceFailures` known when they are created. The
+final journal write stores the list if it succeeds; a failed `completed`
+step adds no detail to earlier snapshots. Thrown errors do not carry the list.
+A failed receipt write adds `receiptCommitted: false` to the MCP and A2A
+delivery summary.
+
+Operators list rows with `GET /api/transactions?unresolved=true` and read one
+with its attempt, receipt and events at `GET /api/transactions/:id`
+([routes](contracts.md#gateway-http-surface)).
+
+### Reconciliation
+
+`agent-commerce reconcile` asks payment providers for chain evidence to resolve
+uncertain attempts. The built-in providers use read-only RPC calls without
+contacting facilitators. The command records local resolutions and hold
+updates without broadcasting, refunding or retrying delivery.
+
+- **settled** requires a final transfer matching the authorization.
+- **not settled** requires final chain state showing the authorization unused
+  after its last valid moment. Missing logs, receipts or history entries alone
+  do not prove nonpayment. Solana reconciliation does not return this result.
+- Inconclusive evidence stays **unknown**, with a reason, for a later run or
+  operator investigation followed by `agent-commerce resolve`.
+
+Resolutions record method, actor, reason, time and any available evidence.
+The write requires the attempt's expected status and no existing resolution,
+so competing resolvers cannot overwrite each other. Later runs skip resolved
+payments but, with AP2 enabled, can retry pending mandate consume or release
+updates. The [README](../README.md#agent-commerce-reconcile) covers the flags
+and the evidence each chain family needs.
 
 ## Amounts
 

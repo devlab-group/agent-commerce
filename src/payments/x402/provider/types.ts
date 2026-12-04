@@ -1,12 +1,16 @@
 // Provider options, the offers resolved from them, and the state the modules share
 import type { Network } from '@x402/core/types';
-import type { Clock, IdGenerator, Logger } from '../../../core';
+import type { Clock, IdGenerator, Logger, PaymentProvider } from '../../../core';
+import type { PaymentScorer } from '../../../core/execution/pipeline/context';
 import type { createLocalPublicClient } from '../chain';
 import type { FacilitatorBinding } from '../facilitator';
 import type { X402FacilitatorConfig } from '../guardrails';
 import type { CustomNetworks, DeploymentMode, X402Network } from '../networks';
 import type { X402AssetTransferMethod } from '../options';
 import type { X402PaymentFlow } from '../payment-flow';
+import type { SharpLabsOptions } from '../sharp-labs';
+import type { BazaarExtension, BazaarSurface } from './bazaar';
+import type { QuoteIssuer } from './quote';
 
 /** A single offer and the settings every offer shares */
 export interface X402ProviderOptions extends X402OfferOptions {
@@ -24,6 +28,24 @@ export interface X402ProviderOptions extends X402OfferOptions {
    * keyed by resource id. Defaults to `application/json`.
    */
   readonly resourceMimeTypes?: Readonly<Record<string, string>>;
+  /**
+   * Experimental. Maps resource ids and HTTP/MCP surfaces to the challenge's
+   * `extensions.bazaar` value. Omitted when the encoded HTTP challenge's
+   * `PAYMENT-REQUIRED` value plus its proof reserve exceeds 8 KiB.
+   * Verify and settle send it and the challenge's `resource` to a remote
+   * facilitator that lists `bazaar` in `/supported`.
+   */
+  readonly resourceBazaar?: Readonly<
+    Record<string, Readonly<Partial<Record<BazaarSurface, BazaarExtension>>>>
+  >;
+  /**
+   * Experimental. Maps resource ids and request surfaces to the public
+   * `resource.url` used in their challenges. Requests without a surface,
+   * ACP requests and missing entries use `resource://agent-commerce/...`.
+   */
+  readonly resourceUrls?: Readonly<
+    Record<string, Readonly<Partial<Record<'http' | 'mcp' | 'a2a', string>>>>
+  >;
   /**
    * Which facilitator verifies and broadcasts. `local` runs one in this process
    * against a dev chain, and its `signerPrivateKey` pays gas there, usually
@@ -45,9 +67,38 @@ export interface X402ProviderOptions extends X402OfferOptions {
    * its `kind` determines mainnet guardrails
    */
   readonly customNetworks?: CustomNetworks;
+  /**
+   * Experimental. Signs an ERC-8409 quote for each EVM offer when the request
+   * data can be canonicalized. Use a dedicated key that holds no funds.
+   * Never use a merchant's or buyer's wallet key.
+   */
+  readonly quote?: { readonly signerPrivateKey: string };
+  /**
+   * Experimental. The scorer requests an advisory score for eligible verified
+   * EIP-3009 payments before settlement. It sends Sharp Labs the payer, amount,
+   * asset, network, `payTo`, transaction ID and signed authorization, then
+   * reports outcomes for successfully scored payments in the background.
+   */
+  readonly sharpLabs?: SharpLabsOptions;
   readonly logger?: Logger;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
+}
+
+/** x402 payment provider with optional public quote metadata */
+export interface X402PaymentProvider extends PaymentProvider {
+  /**
+   * Experimental. Present when ERC-8409 quote signing is enabled.
+   * Publishes the issuer address for signature checks, the request scheme and
+   * the key under `PaymentRequired.extensions`.
+   */
+  readonly quote?: {
+    readonly issuer: `0x${string}`;
+    readonly requestScheme: string;
+    readonly extension: string;
+  };
+  /** Experimental. When configured, `createGateway` registers this scorer with the pipeline */
+  readonly scorer?: PaymentScorer;
 }
 
 /** Settlement network, token and merchant payee for one offer */
@@ -152,6 +203,8 @@ export interface ProviderContext {
   readonly ids: IdGenerator;
   readonly logger: Logger;
   readonly maxTimeoutSeconds: number;
+  /** Present when the provider issues ERC-8409 quotes */
+  readonly quotes: QuoteIssuer | undefined;
   /** The Solana inspection module; rejects when no Solana offer is configured */
   readonly svm: () => Promise<typeof import('../svm')>;
   /** The NEAR inspection module; rejects when no NEAR offer is configured */

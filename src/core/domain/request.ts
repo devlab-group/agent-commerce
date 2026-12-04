@@ -9,6 +9,7 @@ import type { AuthorizationRequirement, AuthorizationSubmission } from './author
 import type { IsoTimestamp, ProtocolName } from './common';
 import type { PaymentRequirement, PaymentResult, PaymentSubmission } from './payment';
 import type { CommerceReceipt } from './receipt';
+import type { PersistenceFailure } from './transaction';
 
 export interface CanonicalRequest {
   /** Correlation id for the entire flow, generated at ingress. A client never chooses it */
@@ -31,6 +32,11 @@ export interface CanonicalRequest {
    * Passed on as `BackendRequest.idempotencyKey`.
    */
   readonly idempotencyKey?: string;
+  /**
+   * Client's key for retrying this paid request. Treat it as a credential;
+   * never log it. Experimental: may change in a minor release.
+   */
+  readonly retryKey?: string;
   /** Adapter headers passed to the backend; configured headers take precedence */
   readonly backendHeaders?: Readonly<Record<string, string>>;
   /** Non-secret transport metadata, such as client id or user agent */
@@ -41,6 +47,7 @@ export interface CanonicalRequest {
 export interface DeliveredOutcome {
   readonly kind: 'delivered';
   readonly requestId: string;
+  readonly transactionId?: string;
   readonly resourceId: string;
   readonly backendStatus: number;
   readonly body: unknown;
@@ -48,12 +55,23 @@ export interface DeliveredOutcome {
   readonly payment?: PaymentResult;
   readonly receipt: CommerceReceipt;
   readonly durationMs: number;
+  /**
+   * Failed store writes that did not prevent delivery. A `receipt` entry
+   * marks `receipt.id` as uncommitted.
+   */
+  readonly persistenceFailures?: readonly PersistenceFailure[];
+  /**
+   * True when this request reuses a stored response without another charge.
+   * Experimental: may change in a minor release.
+   */
+  readonly redelivered?: boolean;
 }
 
 /** The resource costs money and the request carried no payment proof */
 export interface PaymentRequiredOutcome {
   readonly kind: 'payment-required';
   readonly requestId: string;
+  readonly transactionId?: string;
   readonly resourceId: string;
   readonly requirement: PaymentRequirement;
   /** Authorization the buyer must also present on the retry, when the resource requires one */

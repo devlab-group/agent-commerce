@@ -3,10 +3,18 @@
 // integration suites construct gateways directly with createGateway.
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import * as nodeModule from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
+import { A2A_X402_EXTENSION_URI } from '../../../src/protocols/a2a/x402-extension';
+import { PACKAGE_VERSION } from '../../../src/version';
 
 const RPC_KEY = 'RPC-KEY-IN-PATH';
 // Nothing listens on port 1, so no provider reaches a chain
@@ -71,7 +79,7 @@ function baseConfig(dir: string): RawConfig {
   };
 }
 
-function ap2Block(dir: string) {
+function ap2Block() {
   const issuer = (name: string, audience: string, kid: string) => ({
     issuer: name,
     audience,
@@ -80,7 +88,6 @@ function ap2Block(dir: string) {
   return {
     ap2: {
       enabled: true,
-      replay: { path: join(dir, 'ap2.sqlite') },
       trust: {
         mandateIssuers: [issuer('https://trusted-surface.example', 'merchant.example', 'm-1')],
         checkoutIssuers: [issuer('https://merchant.example', 'agent-commerce', 'c-1')],
@@ -117,14 +124,14 @@ function acpResource(keys: readonly string[], optional: readonly string[] = []) 
   };
 }
 
-// Every protocol, both rails and AP2, with each store in `dir`
+// Configure every protocol, both payment rails and AP2 with one receipt database
 function fullConfig(dir: string) {
   const config = baseConfig(dir);
-  config.protocols['a2a'] = { enabled: true, mountPath: '/a2a' };
+  // One retained task, which the A2A check below fills to show the option arrives
+  config.protocols['a2a'] = { enabled: true, mountPath: '/a2a', tasks: { maxRetained: 1 } };
   config.protocols['acp'] = {
     enabled: true,
     auth: { type: 'bearer', token: 'acp-token' },
-    idempotency: { path: join(dir, 'acp.sqlite') },
     checkout: {
       operations: {
         createCheckoutSession: 'acp_create',
@@ -158,7 +165,7 @@ function fullConfig(dir: string) {
     challengeSecret: 'mpp-challenge-secret-'.padEnd(32, 'x'),
     facilitator: { mode: 'local', signerPrivateKey: MPP_SIGNER },
   };
-  config['authorization'] = ap2Block(dir);
+  config['authorization'] = ap2Block();
   return config;
 }
 
@@ -255,7 +262,41 @@ function hidePackage(dir: string, pkg: string): Record<string, string> {
   return { NODE_OPTIONS: `--import ${hook}`, OAC_HIDDEN_PACKAGE: pkg };
 }
 
+// Read the gateway's MCP server identity from `initialize`
+async function mcpServerInfo(gatewayUrl: string): Promise<unknown> {
+  const client = new Client({ name: 'main-test', version: '0.0.0-test' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${gatewayUrl}/mcp`)) as Transport,
+  );
+  try {
+    return client.getServerVersion();
+  } finally {
+    await client.close();
+  }
+}
+
 describe.concurrent('gateway entry points (main.ts and agent-commerce start)', () => {
+  it('reports the MCP Registry listing name and version as the MCP server info', async () => {
+    const dir = tempDir();
+    const config = baseConfig(dir);
+    (config.protocols['mcp'] as Section)['registry'] = {
+      name: 'io.github.acme/weather',
+      version: '1.4.0',
+      description: 'Weather forecasts, paid per call',
+    };
+    const gateway = startMain(dir, config);
+    try {
+      await gateway.printed('"gateway listening"');
+      expect(await mcpServerInfo(gateway.url())).toEqual({
+        name: 'io.github.acme/weather',
+        version: '1.4.0',
+      });
+    } finally {
+      gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('boots x402 and MCP, prints the settlement origin without the RPC path, and exits 0 on SIGTERM', async () => {
     const dir = tempDir();
     const gateway = startMain(dir, baseConfig(dir));
@@ -266,12 +307,44 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
       const health = await fetch(`${gateway.url()}/health`);
       expect(health.status).toBe(200);
       expect(await health.json()).toEqual({ status: 'ok' });
+      // Without Registry metadata, the server uses its default name and package version
+      expect(await mcpServerInfo(gateway.url())).toEqual({
+        name: 'agent-commerce',
+        version: PACKAGE_VERSION,
+      });
 
       // A provider may put its API key in the RPC path, so only the origin is printed
       expect(gateway.output.stdout).toContain('via http://127.0.0.1:1');
       expect(gateway.output.stdout).toContain(`pays to      ${MERCHANT_WALLET}`);
       expect(gateway.output.stdout).not.toContain(RPC_KEY);
       expect(gateway.output.stdout + gateway.output.stderr).not.toContain(X402_SIGNER.slice(2));
+
+      gateway.child.kill('SIGTERM');
+      expect(await gateway.exited).toBe(0);
+    } finally {
+      gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('scores with Sharp Labs from integrations, publishing the capability but never the key', async () => {
+    const dir = tempDir();
+    const key = 'sk_test_main_fixture_not_a_real_key';
+    // Use a placeholder loopback URL for this startup and discovery test
+    const sharpLabs = { enabled: true, apiKey: key, url: 'http://127.0.0.1:1' };
+    const gateway = startMain(dir, { ...baseConfig(dir), integrations: { sharpLabs } });
+    try {
+      await gateway.printed('"gateway listening"');
+
+      const discovery = await fetch(`${gateway.url()}/.well-known/agent-commerce`);
+      const text = await discovery.text();
+      const body = JSON.parse(text) as {
+        paymentProviders: { name: string; capabilities: string[] }[];
+      };
+      expect(
+        body.paymentProviders.find((provider) => provider.name === 'x402')?.capabilities,
+      ).toContain('sharp-labs');
+      expect(text + gateway.output.stdout + gateway.output.stderr).not.toContain(key);
 
       gateway.child.kill('SIGTERM');
       expect(await gateway.exited).toBe(0);
@@ -289,10 +362,45 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
 
       const ready = (await (await fetch(`${gateway.url()}/ready`)).json()) as Record<
         string,
-        { name: string }[]
+        { name: string; status: string }[]
       >;
       const names = (key: string) => (ready[key] ?? []).map((check) => check.name).sort();
       expect(names('adapters')).toEqual(['a2a', 'acp', 'mcp']);
+      // ACP refuses to start with neither a receipt store nor a file
+      expect((ready['adapters'] ?? []).map((check) => check.status)).toEqual([
+        'pass',
+        'pass',
+        'pass',
+      ]);
+
+      // An x402 extension task waits for payment in the receipt database
+      const buy = async () => {
+        const sent = await fetch(`${gateway.url()}/a2a`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'a2a-version': '1.0',
+            'a2a-extensions': A2A_X402_EXTENSION_URI,
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 'req-1',
+            method: 'SendMessage',
+            params: {
+              message: {
+                role: 'ROLE_USER',
+                messageId: 'msg-buy',
+                parts: [{ data: { resource: 'market_report', input: {} } }],
+              },
+            },
+          }),
+        });
+        type Task = { status: { state: string }; artifacts: { parts: { data?: unknown }[] }[] };
+        return ((await sent.json()) as { result?: { task?: Task } }).result?.task;
+      };
+      expect((await buy())?.status.state).toBe('TASK_STATE_INPUT_REQUIRED');
+      // `protocols.a2a.tasks.maxRetained: 1` reached the adapter
+      expect((await buy())?.artifacts[0]?.parts[0]?.data).toMatchObject({ code: 'GATEWAY_BUSY' });
       expect(names('paymentProviders')).toEqual(['mpp', 'x402']);
       expect(names('authorizationProviders')).toEqual(['ap2']);
 
@@ -312,8 +420,63 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
 
       gateway.child.kill('SIGINT');
       expect(await gateway.exited).toBe(0);
+      const db = new Database(join(dir, 'receipts.sqlite'), { readonly: true });
+      try {
+        expect(db.prepare('SELECT COUNT(*) AS n FROM pending_tasks').get()).toEqual({ n: 1 });
+        expect(db.prepare('SELECT state FROM task_records').all()).toEqual([
+          { state: 'TASK_STATE_INPUT_REQUIRED' },
+        ]);
+      } finally {
+        db.close();
+      }
     } finally {
       gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('drains a request on the first SIGTERM and exits 1 at once on the second', async () => {
+    const dir = tempDir();
+    let reached: () => void = () => {};
+    const atBackend = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    // Never answers, so the request stays in flight until the gateway exits
+    const backend = createServer(() => reached());
+    await new Promise<void>((resolve) => backend.listen(0, '127.0.0.1', resolve));
+    const config = baseConfig(dir);
+    config.resources['slow_report'] = {
+      name: 'Slow Report',
+      input: { type: 'object', properties: {}, additionalProperties: false },
+      backend: {
+        type: 'http',
+        method: 'GET',
+        url: `http://127.0.0.1:${(backend.address() as AddressInfo).port}/slow`,
+      },
+      pricing: { type: 'free' },
+      expose: ['http'],
+    };
+    const gateway = startMain(dir, config);
+    try {
+      await gateway.printed('"gateway listening"');
+      const pending = fetch(`${gateway.url()}/api/resources/slow_report/invoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }).catch(() => 'connection lost');
+      await atBackend;
+
+      gateway.child.kill('SIGTERM');
+      await gateway.printed('"shutting down"');
+      gateway.child.kill('SIGTERM');
+
+      expect(await gateway.exited).toBe(1);
+      expect(gateway.output.stdout).toContain('second signal');
+      expect(await pending).toBe('connection lost');
+    } finally {
+      gateway.stop();
+      backend.closeAllConnections();
+      backend.close();
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
@@ -397,7 +560,7 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
       [
         'authorization.ap2',
         'jose',
-        (dir: string) => ({ ...baseConfig(dir), authorization: ap2Block(dir) }),
+        (dir: string) => ({ ...baseConfig(dir), authorization: ap2Block() }),
       ],
       ['protocols.mcp', '@modelcontextprotocol/server', baseConfig],
     ])(
@@ -422,31 +585,38 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
   });
 
   describe.skipIf(RUNS_AS_ROOT)('a store that cannot be written', () => {
-    it.each([
-      ['the receipt store', (dir: string) => baseConfig(dir), 'receipts.sqlite'],
-      [
-        'the AP2 replay store',
-        (dir: string) => ({ ...baseConfig(dir), authorization: ap2Block(dir) }),
-        'ap2.sqlite',
-      ],
-    ])(
-      'stops startup when %s is read-only',
-      async (_label, config, file) => {
-        const dir = tempDir();
-        writeFileSync(join(dir, file), '');
-        chmodSync(join(dir, file), 0o400);
-        const gateway = startMain(dir, config(dir));
-        try {
-          expect(await gateway.exited).toBe(1);
-          expect(gateway.output.stderr).toContain('STORAGE_ERROR');
-          expect(gateway.output.stderr).toContain(`${file}" exists but is not writable`);
-          expect(gateway.output.stdout).not.toContain('gateway listening');
-        } finally {
-          gateway.stop();
-          rmSync(dir, { recursive: true, force: true });
-        }
-      },
-      30_000,
-    );
+    it('stops startup when the receipt store is read-only', async () => {
+      const dir = tempDir();
+      writeFileSync(join(dir, 'receipts.sqlite'), '');
+      chmodSync(join(dir, 'receipts.sqlite'), 0o400);
+      const gateway = startMain(dir, baseConfig(dir));
+      try {
+        expect(await gateway.exited).toBe(1);
+        expect(gateway.output.stderr).toContain('STORAGE_ERROR');
+        expect(gateway.output.stderr).toContain('receipts.sqlite" exists but is not writable');
+        expect(gateway.output.stdout).not.toContain('gateway listening');
+      } finally {
+        gateway.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    // The deprecated file supplies legacy rows; startup locks it while the
+    // receipt store holds the imported mandates
+    it('starts with a read-only deprecated AP2 replay file and records its import', async () => {
+      const dir = tempDir();
+      writeFileSync(join(dir, 'ap2.sqlite'), '');
+      chmodSync(join(dir, 'ap2.sqlite'), 0o400);
+      const replay = { path: join(dir, 'ap2.sqlite') };
+      const authorization = { ap2: { ...ap2Block().ap2, replay } };
+      const gateway = startMain(dir, { ...baseConfig(dir), authorization });
+      try {
+        await gateway.printed('"gateway listening"', 'imported deprecated store file');
+        expect(gateway.output.stderr).toContain('authorization.ap2.replay.path is deprecated');
+      } finally {
+        gateway.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, 30_000);
   });
 });

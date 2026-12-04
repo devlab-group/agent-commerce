@@ -7,7 +7,9 @@ import {
   type AuthorizationProvider,
   type BackendExecutor,
   type Clock,
+  CommerceError,
   type CommerceResource,
+  type EventSink,
   type ExecutionPipeline,
   type IdGenerator,
   type Logger,
@@ -18,12 +20,17 @@ import {
   type ResourceRegistry,
   systemClock,
 } from '../core';
+import { PAYMENT_KEY_ENDPOINT_PREFIX } from '../core/domain/store-records';
+import { describeError } from '../core/errors';
 import {
+  assertRetrySupport,
   createExecutionPipeline,
   createResourceRegistry,
   createStoreEventSink,
   HttpBackendExecutor,
 } from '../core/execution';
+import type { PaymentScorer } from '../core/execution/pipeline/context';
+import { hasMethodGroup } from '../core/store-method-groups';
 import { buildAccessControlHook } from './access-control';
 import {
   type AdapterRuntime,
@@ -66,6 +73,10 @@ export interface GatewayInstance {
   readonly pipeline: ExecutionPipeline;
   readonly resources: ResourceRegistry;
   listen(): Promise<{ url: string }>;
+  /**
+   * Stops accepting connections and drains in-flight requests before stopping
+   * adapters, then resolves when both are done.
+   */
   close(): Promise<void>;
   /** Fastify instance, for `.inject()` in tests */
   readonly server: FastifyInstance;
@@ -88,6 +99,60 @@ function withProviderBackedMethodsFirst(
     : resource;
 }
 
+// Mark interrupted payment claims unresolved: a retry then returns 409 after a possible charge.
+// Require getIdempotencyKey too: the retry gate cannot write payment claims without it, and older
+// claim stores may ignore endpointPrefix and mark ACP claims unresolved.
+async function recoverPaymentKeys(store: ReceiptStore, logger: Logger): Promise<void> {
+  if (
+    !hasMethodGroup(store, 'idempotency_claims') ||
+    !hasMethodGroup(store, 'response_redelivery')
+  ) {
+    return;
+  }
+  let recovered: number;
+  try {
+    recovered = await store.recoverIdempotencyKeys({
+      release: false,
+      endpointPrefix: PAYMENT_KEY_ENDPOINT_PREFIX,
+    });
+  } catch (error) {
+    throw new CommerceError('STORAGE_ERROR', 'Payment retry keys could not be recovered', {
+      cause: error,
+    });
+  }
+  if (recovered > 0) {
+    logger.warn({ recovered }, 'Payment retry keys left in flight are now unresolved');
+  }
+}
+
+// Read optional scoring hooks from provider instances outside the frozen PaymentProvider interface
+function providerScorers(providers: readonly PaymentProvider[]): [string, PaymentScorer][] {
+  return providers.flatMap((provider) => {
+    const { scorer } = provider as { readonly scorer?: PaymentScorer };
+    return scorer === undefined ? [] : [[provider.name, scorer]];
+  });
+}
+
+// Notify scorers after the store sink attempts to write each event
+function observedBy(sink: EventSink, scorers: readonly PaymentScorer[], logger: Logger): EventSink {
+  if (scorers.length === 0) return sink;
+  return {
+    async emit(event) {
+      await sink.emit(event);
+      for (const scorer of scorers) {
+        try {
+          scorer.observe(event);
+        } catch (error) {
+          logger.error(
+            { err: describeError(error), scorer: scorer.name, eventType: event.type },
+            'Payment scorer failed to observe an event',
+          );
+        }
+      }
+    },
+  };
+}
+
 export async function createGateway(options: GatewayOptions): Promise<GatewayInstance> {
   const clock = options.clock ?? systemClock;
   const ids = options.ids ?? createDefaultIdGenerator();
@@ -101,7 +166,20 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
       withProviderBackedMethodsFirst(resource, options.paymentProviders),
     ),
   );
-  const events = createStoreEventSink({ store: options.store, logger });
+  // Validate retry dependencies before accepting requests. Recover payment keys even
+  // when no resource enables redelivery; removing the option then leaves no keys in flight.
+  for (const resource of resources.list()) {
+    assertRetrySupport(resource, options.store, options.config.merchant.publicBaseUrl);
+  }
+  await recoverPaymentKeys(options.store, logger);
+
+  const scored = providerScorers(options.paymentProviders);
+  const scorers = scored.map(([, scorer]) => scorer);
+  const events = observedBy(
+    createStoreEventSink({ store: options.store, logger }),
+    scorers,
+    logger,
+  );
   const pipeline = createExecutionPipeline({
     resources,
     paymentProviders: options.paymentProviders,
@@ -112,6 +190,8 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
     logger,
     clock,
     ids,
+    deployment: options.config.merchant.publicBaseUrl,
+    scorers: Object.fromEntries(scored),
   });
 
   const server = Fastify({
@@ -131,9 +211,9 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
   // Fastify's default 404 handler logs the raw URL, query string included
   server.setNotFoundHandler(buildNotFoundHandler());
 
-  // Host check and CORS for every request. Closed by default: with no
-  // allowedOrigins, every request carrying an Origin is refused. The admin
-  // token gate is per route, in routes.ts.
+  // Check Host except for GET and HEAD /health, then apply CORS before handlers.
+  // allowedOrigins defaults to [], which rejects requests with an Origin header.
+  // Operator routes register their own admin-token hook in routes.ts.
   server.addHook(
     'onRequest',
     buildAccessControlHook({
@@ -189,8 +269,28 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
       return { url };
     },
     async close(): Promise<void> {
+      // Drain requests before adapters close stores they may still use.
+      // Node's initial close() sweep misses sockets that become idle later;
+      // sweep again to avoid waiting for their keep-alive timeout.
+      const sweep = setInterval(() => server.server.closeIdleConnections(), 100);
+      sweep.unref();
+      try {
+        await server.close();
+      } finally {
+        clearInterval(sweep);
+      }
       await stopAdapters(adapterRuntimes, logger);
-      await server.close();
+      // A2A background tasks can still queue reports while adapters stop
+      await Promise.all(
+        scorers.map((scorer) =>
+          scorer.close().catch((error: unknown) => {
+            logger.error(
+              { err: describeError(error), scorer: scorer.name },
+              'Payment scorer failed to close',
+            );
+          }),
+        ),
+      );
     },
     server,
   };

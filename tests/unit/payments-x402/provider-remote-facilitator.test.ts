@@ -8,6 +8,7 @@
 import { x402Client } from '@x402/core/client';
 import { FacilitatorResponseError } from '@x402/core/http';
 import { type PaymentRequired, SettleError, VerifyError } from '@x402/core/types';
+import { x402ExactPermit2ProxyAddress } from '@x402/evm';
 import { registerExactEvmScheme } from '@x402/evm/exact/client';
 import { privateKeyToAccount } from 'viem/accounts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,8 @@ import {
   createX402PaymentProvider,
   type X402ProviderOptions,
 } from '../../../src/payments/x402/provider';
-import { computePermit2ReplayKey } from '../../../src/payments/x402/replay-key';
+import { computePermit2ReplayKey, computeReplayKey } from '../../../src/payments/x402/replay-key';
+import { expectStoredLocator, locatorOf } from '../../fixtures/x402/locator';
 
 const verifyMock = vi.fn();
 const settleMock = vi.fn();
@@ -107,7 +109,7 @@ describe('provider - remote facilitator', () => {
   });
 
   it('holds no signing key and reports itself as a remote testnet deployment', () => {
-    // Public Base Sepolia, which settles only in its USDC
+    // Base Sepolia's default USDC
     const provider = makeProvider(
       { type: 'none' },
       {
@@ -192,6 +194,37 @@ describe('provider - remote facilitator', () => {
     );
   });
 
+  it('locates an EIP-3009 authorization and expires it at validBefore', async () => {
+    const provider = makeProvider({ type: 'none' });
+    const { requirement, payload } = await proofFor(provider);
+    const { authorization } = JSON.parse(Buffer.from(payload, 'base64').toString('utf8')).payload;
+    verifyMock.mockResolvedValueOnce({ isValid: true });
+
+    const locator = locatorOf(
+      await provider.verify({
+        requestId: 'req-1',
+        resource: RESOURCE,
+        requirement,
+        submission: { method: 'x402', payload },
+      }),
+    );
+
+    expect(locator).toStrictEqual({
+      v: 1,
+      network: 'eip155:31337',
+      method: 'eip3009',
+      asset: ASSET,
+      from: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
+      to: PAY_TO,
+      value: '10000',
+      nonce: authorization.nonce.toLowerCase(),
+      validAfter: authorization.validAfter,
+      validBefore: authorization.validBefore,
+      expiresAt: new Date(Number(authorization.validBefore) * 1000).toISOString(),
+    });
+    await expectStoredLocator(locator, 'eip3009');
+  });
+
   it('treats a facilitator that produced no verdict as unavailable, not as a bad payment', async () => {
     // A facilitator outage must not be recorded against the buyer
     const provider = makeProvider({ type: 'none' });
@@ -253,6 +286,65 @@ describe('provider - remote facilitator', () => {
     });
     expect(result.status).toBe('rejected');
     expect(result.rejectionReason).toBe('insufficient_funds');
+  });
+
+  describe('a refusal carries the replay key once the proof names its authorization', () => {
+    // The key a verified result would carry for this proof
+    function keyOf(payload: string): string {
+      const { authorization } = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'))
+        .payload as { authorization: { from: `0x${string}`; nonce: `0x${string}` } };
+      return computeReplayKey({
+        chainId: 31337,
+        asset: ASSET,
+        from: authorization.from,
+        nonce: authorization.nonce,
+      });
+    }
+
+    async function verifyWith(payload: string) {
+      const provider = makeProvider({ type: 'none' });
+      const requirement = await provider.createRequirement(paymentContext());
+      return provider.verify({
+        requestId: 'req-1',
+        resource: RESOURCE,
+        requirement,
+        submission: { method: 'x402', payload },
+      });
+    }
+
+    it("from the facilitator's refusal of a spent authorization", async () => {
+      const { payload } = await proofFor(makeProvider({ type: 'none' }));
+      verifyMock.mockResolvedValueOnce({
+        isValid: false,
+        invalidReason: 'invalid_exact_evm_transaction_simulation_failed',
+      });
+
+      const result = await verifyWith(payload);
+
+      expect(result).toMatchObject({ status: 'rejected', replayKey: keyOf(payload) });
+    });
+
+    it('from a local check after the key is derived', async () => {
+      const { payload } = await proofFor(makeProvider({ type: 'none' }));
+      const decoded = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
+      decoded.accepted.network = 'eip155:8453';
+
+      const result = await verifyWith(Buffer.from(JSON.stringify(decoded)).toString('base64'));
+
+      expect(result).toMatchObject({
+        status: 'rejected',
+        rejectionReason: 'invalid_network',
+        replayKey: keyOf(payload),
+      });
+      expect(verifyMock).not.toHaveBeenCalled();
+    });
+
+    it('but not from a payload it cannot read', async () => {
+      const result = await verifyWith(Buffer.from('{"x402Version":2}').toString('base64'));
+
+      expect(result).toMatchObject({ status: 'rejected', rejectionReason: 'invalid_payload' });
+      expect(result).not.toHaveProperty('replayKey');
+    });
   });
 
   it.each([
@@ -796,8 +888,9 @@ describe('provider - Permit2 offers', () => {
         from: string;
         spender: string;
         nonce: string;
+        deadline: string;
         permitted: { token: string; amount: string };
-        witness: { to: string };
+        witness: { to: string; validAfter: string };
       };
     };
     extensions?: Record<string, unknown>;
@@ -981,6 +1074,38 @@ describe('provider - Permit2 offers', () => {
         rejectionReason: errorReason,
       });
     }
+  });
+
+  it('locates a Permit2 transfer through the x402 proxy and expires it at the deadline', async () => {
+    const provider = makePermit2Provider();
+    const { requirement, proof } = await signedProof(provider);
+    const auth = proof.payload.permit2Authorization;
+    verifyMock.mockResolvedValueOnce({ isValid: true });
+
+    const locator = locatorOf(
+      await provider.verify({
+        requestId: 'req-1',
+        resource: RESOURCE,
+        requirement,
+        submission: submission(proof),
+      }),
+    );
+
+    expect(locator).toStrictEqual({
+      v: 1,
+      network: 'eip155:31337',
+      method: 'permit2',
+      asset: ASSET,
+      owner: buyer.address,
+      to: PAY_TO,
+      amount: '10000',
+      nonce: auth.nonce,
+      deadline: auth.deadline,
+      validAfter: auth.witness.validAfter,
+      proxy: x402ExactPermit2ProxyAddress,
+      expiresAt: new Date(Number(auth.deadline) * 1000).toISOString(),
+    });
+    await expectStoredLocator(locator, 'permit2');
   });
 
   it('refuses an EIP-3009 payload for a Permit2 offer', async () => {

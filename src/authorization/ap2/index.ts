@@ -33,6 +33,7 @@ export {
   type Ap2AuthorizationProviderOptions,
   createAp2AuthorizationProvider,
 } from './provider';
+export type { Ap2IssuedReceipt, Ap2ReceiptIssuer, Ap2ReceiptPublicKey } from './receipts';
 export {
   type Ap2AuthorizationState,
   type Ap2ReplayStore,
@@ -40,6 +41,7 @@ export {
 } from './replay-store';
 export type {
   Ap2AuthorizationConfig,
+  Ap2ReceiptsConfig,
   Ap2TrustedIssuer,
   Ap2TrustedKey,
   EnabledAp2Config,

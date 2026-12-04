@@ -1,22 +1,49 @@
 // Protocol checks: what is enabled, and the A2A and ACP specifics
 
-// Narrow modules, not the protocol barrels: the CLI must pull in no protocol SDK
+// Read protocol constants and support metadata directly to keep protocol SDKs
+// out of the static CLI imports
 import {
   A2A_AGENT_CARD_PATH,
   A2A_PROTOCOL_BINDING,
   A2A_PROTOCOL_VERSION,
   A2A_SPEC_VERSION,
 } from '../../../protocols/a2a/constants';
-import { A2A_UNSUPPORTED } from '../../../protocols/a2a/descriptor';
 import {
   ACP_API_VERSION,
   ACP_SPEC_VERSION,
   ACP_WELL_KNOWN_PATH,
 } from '../../../protocols/acp/constants';
-import { ACP_UNSUPPORTED } from '../../../protocols/acp/descriptor';
+import a2aRecord from '../../../support/a2a.json' with { type: 'json' };
+import acpRecord from '../../../support/acp.json' with { type: 'json' };
+import { exclusionNames } from '../../../support/claims';
 import type { GatewayConfig } from '../../lib/config-client';
-import { storeFileCheck } from './storage';
-import type { DoctorCheck, WellKnownResult } from './types';
+import { type LegacyState, legacyStoreCheck } from './storage';
+import {
+  type DoctorCheck,
+  SKIPPED_CONFIG_INVALID,
+  type Undetermined,
+  undeterminedField,
+  type WellKnownResult,
+} from './types';
+
+// Return the host of a non-loopback HTTP base URL; config accepts these URLs
+// for 2.x compatibility
+function unencryptedPublicHost(publicBaseUrl: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(publicBaseUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:') return undefined;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const loopback =
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    /^127\.\d+\.\d+\.\d+$/.test(host);
+  return loopback ? undefined : host;
+}
 
 /**
  * The resource mapped to each checkout operation, re-checked against the rules
@@ -61,13 +88,24 @@ function acpMappingCheck(
 export function protocolChecks(
   config: GatewayConfig | undefined,
   wellKnown: WellKnownResult | undefined,
+  legacy: LegacyState,
+  // Why the well-known document was not obtained; absent after a response
+  liveCause?: Undetermined,
 ): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
   // 5. Protocols
   if (config === undefined) {
-    checks.push({ name: 'Protocols', status: 'WARN', detail: 'skipped: config invalid' });
+    checks.push({ name: 'Protocols', status: 'WARN', ...SKIPPED_CONFIG_INVALID });
   } else if (wellKnown === undefined || !wellKnown.ok) {
-    checks.push({ name: 'Protocols', status: 'FAIL', detail: 'well-known document unreachable' });
+    checks.push({
+      name: 'Protocols',
+      status: 'FAIL',
+      detail:
+        wellKnown === undefined || wellKnown.status === 0
+          ? 'well-known document unreachable'
+          : `well-known document unavailable (HTTP ${wellKnown.status})`,
+      ...undeterminedField(liveCause),
+    });
   } else {
     const mcpMountPath = config.protocols.mcp.enabled ? config.protocols.mcp.mountPath : undefined;
     const a2aMountPath = config.protocols.a2a.enabled ? config.protocols.a2a.mountPath : undefined;
@@ -81,29 +119,39 @@ export function protocolChecks(
   // 5b. A2A specifics, from the pins rather than the live gateway. The spec
   // revision and the negotiation version look alike, so each is named.
   if (config === undefined) {
-    checks.push({ name: 'A2A', status: 'WARN', detail: 'skipped: config invalid' });
+    checks.push({ name: 'A2A', status: 'WARN', ...SKIPPED_CONFIG_INVALID });
   } else if (!config.protocols.a2a.enabled) {
     checks.push({ name: 'A2A', status: 'INFO', detail: 'disabled' });
   } else {
     checks.push({
       name: 'A2A',
       status: 'PASS',
-      detail: `experimental · spec ${A2A_SPEC_VERSION} · protocol ${A2A_PROTOCOL_VERSION} · binding ${A2A_PROTOCOL_BINDING} · mount ${config.protocols.a2a.mountPath} · card ${A2A_AGENT_CARD_PATH}`,
+      detail: `${a2aRecord.status} · spec ${A2A_SPEC_VERSION} · protocol ${A2A_PROTOCOL_VERSION} · binding ${A2A_PROTOCOL_BINDING} · mount ${config.protocols.a2a.mountPath} · card ${A2A_AGENT_CARD_PATH}`,
     });
     // Listed in full, as are ACP's and AP2's below: a count does not tell an
     // operator whether the one feature their client needs is missing
     checks.push({
       name: 'A2A unsupported',
       status: 'INFO',
-      detail: A2A_UNSUPPORTED.join(', '),
+      detail: exclusionNames(a2aRecord).join(', '),
     });
+    // Check the base used for the Agent Card endpoint; A2A 1.0.1 section 7.1
+    // requires encrypted transport in production
+    const host = unencryptedPublicHost(config.merchant.publicBaseUrl);
+    if (host !== undefined) {
+      checks.push({
+        name: 'A2A transport',
+        status: 'WARN',
+        detail: `merchant.publicBaseUrl uses http:// on ${host}, which is not a loopback host: the Agent Card publishes an unencrypted endpoint, and A2A requires encryption in production (spec section 7.1). Serve the gateway at an https:// URL.`,
+      });
+    }
   }
 
   // 5c. ACP specifics, from config and the pins: the well-known document omits
   // the bearer token, the idempotency path and the operation mapping. This
   // report prints the path and the mapping, never the token.
   if (config === undefined) {
-    checks.push({ name: 'ACP', status: 'WARN', detail: 'skipped: config invalid' });
+    checks.push({ name: 'ACP', status: 'WARN', ...SKIPPED_CONFIG_INVALID });
   } else if (!config.protocols.acp.enabled) {
     checks.push({ name: 'ACP', status: 'INFO', detail: 'disabled' });
   } else {
@@ -111,7 +159,7 @@ export function protocolChecks(
     checks.push({
       name: 'ACP',
       status: 'PASS',
-      detail: `experimental · spec ${ACP_SPEC_VERSION} · API-Version ${ACP_API_VERSION} · service checkout · mount ${acp.mountPath} · discovery ${ACP_WELL_KNOWN_PATH}`,
+      detail: `${acpRecord.status} · spec ${ACP_SPEC_VERSION} · API-Version ${ACP_API_VERSION} · service checkout · mount ${acp.mountPath} · discovery ${ACP_WELL_KNOWN_PATH}`,
     });
 
     // Whether a token is configured and its length, never the token. Config
@@ -123,13 +171,12 @@ export function protocolChecks(
     });
 
     checks.push(
-      storeFileCheck(
+      legacyStoreCheck(
         'ACP idempotency',
+        'acp-idempotency',
         acp.idempotency.path,
-        {
-          inMemory: 'replay protection is lost on every restart',
-          unwritable: 'the adapter cannot claim idempotency keys',
-        },
+        legacy,
+        `claims in the receipt database (retention ${acp.idempotency.retentionHours}h)`,
         ` (retention ${acp.idempotency.retentionHours}h)`,
       ),
     );
@@ -138,7 +185,7 @@ export function protocolChecks(
     checks.push({
       name: 'ACP unsupported',
       status: 'INFO',
-      detail: ACP_UNSUPPORTED.join(', '),
+      detail: exclusionNames(acpRecord).join(', '),
     });
   }
   return checks;

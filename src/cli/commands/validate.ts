@@ -84,6 +84,9 @@ export async function runValidate(
       `      payments: x402=${onOff(config.payments.x402?.enabled)} mpp=${onOff(config.payments.mpp?.enabled)}`,
     );
     io.stdout(`      authorization: ap2=${onOff(config.authorization?.ap2.enabled)}`);
+    io.stdout(
+      `      integrations: sharpLabs=${onOff(config.integrations?.sharpLabs !== undefined)}`,
+    );
     return 0;
   } catch (err) {
     io.stderr(

@@ -24,7 +24,11 @@ export * from './core/public-types';
 export type { GatewayInstance, GatewayOptions } from './gateway';
 // --- run a gateway ---------------------------------------------------------
 export { createGateway } from './gateway';
-// --- the A2A adapter (experimental; no peer dependency) --------------------
+// Types that `GatewayConfig` references, exported to give them a public name
+export type { MppNetwork } from './payments/mpp/constants';
+export type { CustomNetworks } from './payments/x402/networks';
+export type { SharpLabsOptions } from './payments/x402/sharp-labs/options';
+// --- the A2A adapter (no peer dependency) ---------------------------------
 export type { A2aAdapterOptions } from './protocols/a2a';
 export {
   A2A_AGENT_CARD_PATH,

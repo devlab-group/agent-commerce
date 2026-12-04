@@ -1,10 +1,11 @@
 // Settles a verified proof and classifies the facilitator's answer
-import type { PaymentRequirements, SettleResponse } from '@x402/core/types';
+import type { PaymentRequired, PaymentRequirements, SettleResponse } from '@x402/core/types';
 import type { PaymentResult, PaymentSettlementContext } from '../../../core';
 import { CommerceError } from '../../../core';
 import { redactedErrorText } from '../../../core/errors';
 import { isTransactionReference } from '../addresses';
 import { decodePaymentSubmission, forFacilitator } from '../payload';
+import type { BazaarForwarding } from './bazaar-forwarding';
 import { HEALTH_TIMEOUT_MS } from './constants';
 import {
   isNearVerdict,
@@ -24,6 +25,7 @@ import type { ProviderContext } from './types';
 /** Builds the provider's `settle`, which throws unless handed a successful verification */
 export function createSettle(
   ctx: ProviderContext,
+  bazaar: BazaarForwarding,
 ): (context: PaymentSettlementContext) => Promise<PaymentResult> {
   const { offersFor, clock, logger, nano } = ctx;
 
@@ -121,10 +123,13 @@ export function createSettle(
       };
     }
 
+    const issued = await bazaar.issuedFor(
+      requirement.challenge.envelope as PaymentRequired | undefined,
+    );
     const scope = offer.binding.open();
     let sdkResult: SettleResponse;
     try {
-      sdkResult = await scope.settle(forFacilitator(payload), requirements);
+      sdkResult = await scope.settle(forFacilitator(payload, issued), requirements);
     } catch (err) {
       if (isProviderUnavailableError(err) || scope.transportFailed()) {
         throw new CommerceError(
@@ -156,6 +161,8 @@ export function createSettle(
       );
       return rejectedSettlement('transaction_reverted');
     }
+
+    bazaar.report(requirement.resourceId, sdkResult.extensionResponses);
 
     // verify() established the payer. The Solana scheme's settlement example
     // names the fee payer there, while x402 v2 defines the payer's wallet.
@@ -207,6 +214,10 @@ export function createSettle(
         NO_VERDICT_REASONS.has(sdkResult.errorReason ?? '') ||
         scope.transportFailed()
       ) {
+        logger.warn(
+          { reportedReason: redactedErrorText(sdkResult.errorReason ?? '') },
+          'x402 settle(): settlement was broadcast but could not be confirmed; outcome unknown',
+        );
         throw new CommerceError(
           'PAYMENT_PROVIDER_UNAVAILABLE',
           'x402 provider: settlement was broadcast but could not be confirmed',

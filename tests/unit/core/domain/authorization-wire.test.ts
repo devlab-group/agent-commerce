@@ -7,10 +7,14 @@
  * written out per adapter.
  */
 import { describe, expect, it } from 'vitest';
-import type { CommerceResource, PaymentRequiredOutcome } from '../../../../src/core';
+import type {
+  CommerceResource,
+  DeliveredOutcome,
+  PaymentRequiredOutcome,
+} from '../../../../src/core';
 import {
   AUTHORIZATION_INPUT_FIELD,
-  type CommerceError,
+  CommerceError,
   extractReservedInputFields,
   isCommerceError,
   MAX_AUTHORIZATION_HEADER_BYTES,
@@ -18,8 +22,15 @@ import {
   parseAuthorizationHeader,
   parseAuthorizationSubmission,
   RESERVED_INPUT_FIELDS,
+  toErrorEnvelope,
   toPaymentRequiredEnvelope,
 } from '../../../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_HEADER,
+  AUTHORIZATION_RECEIPT_META_KEY,
+  authorizationReceiptOf,
+} from '../../../../src/core/domain/wire';
 
 const PROOF = 'eyJhbGciOiJFUzI1NiJ9.mandate~disclosure~';
 
@@ -303,5 +314,69 @@ describe('payment-required envelope', () => {
     // Still a 402 challenge in every other respect
     expect(envelope.code).toBe('PAYMENT_REQUIRED');
     expect(envelope.payment.amount).toBe('0.10');
+  });
+});
+
+describe('authorization receipt carriers', () => {
+  // Keep the public header and metadata key stable for deployed agents
+  it('pins the header, the metadata key and the error detail', () => {
+    expect(AUTHORIZATION_RECEIPT_HEADER).toBe('agent-authorization-receipt');
+    expect(AUTHORIZATION_RECEIPT_META_KEY).toBe('agent-commerce/authorization-receipt');
+    expect(AUTHORIZATION_RECEIPT_DETAIL).toBe('authorizationReceipt');
+  });
+
+  const delivered = (metadata?: Record<string, unknown>): DeliveredOutcome => ({
+    kind: 'delivered',
+    requestId: 'req-1',
+    resourceId: 'premium_report',
+    backendStatus: 200,
+    body: {},
+    durationMs: 1,
+    receipt: {
+      id: 'rcpt-1',
+      requestId: 'req-1',
+      resourceId: 'premium_report',
+      deliveredAt: '2026-01-01T00:00:00.000Z',
+      backendStatus: 200,
+      ...(metadata !== undefined
+        ? { authorization: { method: 'ap2', reference: 'sha256:R', metadata } }
+        : {}),
+    },
+  });
+
+  it('reads a string receipt from a delivered outcome or an error', () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: 'jws-refusal' },
+    });
+    expect(authorizationReceiptOf(delivered({ receipt: 'jws-success' }))).toBe('jws-success');
+    expect(authorizationReceiptOf(refusal)).toBe('jws-refusal');
+    expect(authorizationReceiptOf(delivered())).toBeUndefined();
+    expect(authorizationReceiptOf(delivered({ receipt: 7 }))).toBeUndefined();
+    expect(authorizationReceiptOf(new CommerceError('BACKEND_ERROR', 'x'))).toBeUndefined();
+  });
+
+  it('reads no receipt from a 402, whatever its details carry', () => {
+    const challenge = new CommerceError('PAYMENT_SETTLEMENT_FAILED', 'Settlement refused', {
+      httpStatus: 402,
+      details: { [AUTHORIZATION_RECEIPT_DETAIL]: 'jws-success' },
+    });
+    expect(authorizationReceiptOf(challenge)).toBeUndefined();
+  });
+
+  it('keeps the receipt out of the error envelope and every other detail in', () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: {
+        method: 'ap2',
+        reason: 'expired',
+        ap2Error: 'invalid_credential',
+        [AUTHORIZATION_RECEIPT_DETAIL]: 'jws-refusal',
+      },
+    });
+    expect(toErrorEnvelope(refusal).details).toEqual({
+      method: 'ap2',
+      reason: 'expired',
+      ap2Error: 'invalid_credential',
+    });
+    expect(toErrorEnvelope(new CommerceError('BACKEND_ERROR', 'x'))).not.toHaveProperty('details');
   });
 });

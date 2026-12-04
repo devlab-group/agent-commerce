@@ -3,15 +3,24 @@
  * readiness, with the remote facilitator mocked at the SDK HTTP client.
  */
 import { KeyPair } from '@near-js/crypto';
-import type { SupportedResponse } from '@x402/core/types';
+import { x402Client } from '@x402/core/client';
+import type { PaymentRequired, SupportedResponse } from '@x402/core/types';
+import { ExactNearScheme } from '@x402/near/exact/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CommerceError, CommerceResource, PaymentContext } from '../../../src/core';
-import { isCommerceError } from '../../../src/core';
+import type {
+  CommerceError,
+  CommerceResource,
+  PaymentContext,
+  PaymentRequirement,
+  PaymentSubmission,
+} from '../../../src/core';
+import { isCommerceError, NOOP_LOGGER } from '../../../src/core';
 import {
   createX402PaymentProvider,
   type X402MultiOfferProviderOptions,
 } from '../../../src/payments/x402/provider';
 import { computeNearReplayKey } from '../../../src/payments/x402/replay-key';
+import { expectStoredLocator, locatorOf } from '../../fixtures/x402/locator';
 import { buildSignedDelegate } from '../../fixtures/x402/near-delegate';
 
 const verifyMock = vi.fn();
@@ -222,6 +231,92 @@ describe('verify()', () => {
   });
 });
 
+describe('the NEAR locator', () => {
+  it('locates the delegate and names each relayer /supported lists, once', async () => {
+    getSupportedMock.mockResolvedValue({
+      ...supported(),
+      signers: {
+        [NETWORK]: ['relayer.testnet', 'relayer2.testnet'],
+        'near:*': ['relayer.testnet'],
+      },
+    });
+    const provider = makeProvider();
+    const { context, keyPair } = await paidRequest(provider);
+    verifyMock.mockResolvedValueOnce({ isValid: true, payer: BUYER });
+
+    const locator = locatorOf(await provider.verify(context));
+
+    expect(locator).toStrictEqual({
+      v: 1,
+      network: NETWORK,
+      senderId: BUYER,
+      publicKey: keyPair.getPublicKey().toString(),
+      nonce: '5',
+      maxBlockHeight: '1060',
+      asset: USDC,
+      receiver: PAY_TO,
+      amount: '10000',
+      relayers: ['relayer.testnet', 'relayer2.testnet'],
+    });
+    await expectStoredLocator(locator, 'near');
+  });
+
+  it('reads /supported once per snapshot, and again after a failed read', async () => {
+    getSupportedMock.mockRejectedValueOnce(new Error('facilitator down'));
+    verifyMock.mockResolvedValue({ isValid: true, payer: BUYER });
+    const provider = makeProvider();
+    const relayersOf = async () =>
+      locatorOf(await provider.verify((await paidRequest(provider)).context))['relayers'];
+
+    expect(await relayersOf()).toBeUndefined();
+    expect(await relayersOf()).toEqual(['relayer.testnet']);
+    expect(await relayersOf()).toEqual(['relayer.testnet']);
+    expect(getSupportedMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('still verifies when /supported fails, recording no relayer and warning', async () => {
+    getSupportedMock.mockRejectedValue(new Error('facilitator down'));
+    const warn = vi.fn();
+    const provider = makeProvider({ logger: { ...NOOP_LOGGER, warn } });
+    const { context } = await paidRequest(provider);
+    verifyMock.mockResolvedValueOnce({ isValid: true, payer: BUYER });
+
+    const verification = await provider.verify(context);
+
+    expect(verification.status).toBe('verified');
+    expect(locatorOf(verification)).not.toHaveProperty('relayers');
+    expect(warn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringMatching(/did not answer \/supported; the NEAR locator names no relayer/),
+    );
+  });
+
+  it('returns the verdict within the grace period when /supported hangs, naming no relayer', async () => {
+    getSupportedMock.mockReturnValue(new Promise(() => {}));
+    const warn = vi.fn();
+    const provider = makeProvider({ logger: { ...NOOP_LOGGER, warn } });
+    const { context } = await paidRequest(provider);
+    verifyMock.mockResolvedValueOnce({ isValid: true, payer: BUYER });
+    // verify() imports the NEAR module on first use, and that load would wait on a faked timer
+    await import('../../../src/payments/x402/near');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = provider.verify(context);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const verification = await pending;
+
+      expect(verification.status).toBe('verified');
+      expect(locatorOf(verification)).not.toHaveProperty('relayers');
+      expect(warn).toHaveBeenCalledWith(
+        { graceMs: 1_000 },
+        expect.stringMatching(/\/supported is slow; the NEAR locator names no relayer/),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('settle()', () => {
   async function settleWith(response: Record<string, unknown>, currency?: string) {
     const provider = makeProvider();
@@ -421,5 +516,112 @@ describe('health()', () => {
     const health = await makeProvider().health();
     expect(health.status).toBe('fail');
     expect(health.detail).toMatch(/does not advertise/);
+  });
+});
+
+describe('payment-identifier on a NEAR offer', () => {
+  const ID = 'purchase-0123456789abcdef';
+  const KEY = 'payment-identifier';
+  const STORING: CommerceResource = {
+    ...RESOURCE,
+    idempotency: { redelivery: { retentionHours: 24, required: false } },
+  };
+  const challenge = (provider: ReturnType<typeof makeProvider>) =>
+    provider.createRequirement({ ...paymentContext(), resource: STORING });
+  const verifyAs = (
+    provider: ReturnType<typeof makeProvider>,
+    requirement: PaymentRequirement,
+    submission: PaymentSubmission,
+  ) => provider.verify({ requestId: 'req-1', resource: STORING, requirement, submission });
+
+  // Add info to the extension echoed by the SDK's NEAR client. Sign the fixture delegate
+  // offline; the default signer would fetch the access-key nonce and block height from RPC.
+  async function sdkProof(
+    requirement: PaymentRequirement,
+    info: Record<string, unknown>,
+  ): Promise<PaymentSubmission> {
+    const { signedDelegateAction } = await buildSignedDelegate({
+      senderId: BUYER,
+      ftReceiver: PAY_TO,
+    });
+    const client = new x402Client();
+    client.register(
+      NETWORK,
+      new ExactNearScheme({ createSignedDelegateAction: async () => signedDelegateAction }),
+    );
+    client.setSpendControls(false);
+    client.onBeforePaymentCreation(async ({ paymentRequired }) => {
+      const extensions = paymentRequired.extensions as Record<string, { info: object }>;
+      Object.assign((extensions[KEY] as { info: object }).info, info);
+    });
+    const envelope = structuredClone(requirement.challenge.envelope) as unknown as PaymentRequired;
+    const signed = await client.createPaymentPayload(envelope);
+    return { method: 'x402', payload: Buffer.from(JSON.stringify(signed)).toString('base64') };
+  }
+
+  it('declares the extension on a resource that stores responses', async () => {
+    const requirement = await challenge(makeProvider());
+
+    expect(requirement.challenge.envelope).toMatchObject({
+      extensions: { [KEY]: { info: { required: false } } },
+    });
+  });
+
+  it('extracts the SDK proof ID and verifies with the delegate sender as payer, excluding the extension from the facilitator call', async () => {
+    const provider = makeProvider();
+    const requirement = await challenge(provider);
+    const submission = await sdkProof(requirement, { id: ID });
+    // Derive the payer from the signed delegate when the facilitator omits it
+    verifyMock.mockResolvedValueOnce({ isValid: true });
+
+    const key = provider.retryKey?.({ resource: STORING, submission });
+    const result = await verifyAs(provider, requirement, submission);
+
+    expect(key).toBe(ID);
+    expect(result).toMatchObject({ status: 'verified', payer: BUYER });
+    expect(verifyMock).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(verifyMock.mock.calls[0]);
+    expect(sent).not.toContain(ID);
+    expect(sent).not.toContain(KEY);
+  });
+
+  it('rejects a changed required flag before calling the facilitator', async () => {
+    const provider = makeProvider();
+    const requirement = await challenge(provider);
+    const submission = await sdkProof(requirement, { required: true, id: ID });
+
+    const result = await verifyAs(provider, requirement, submission);
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      rejectionReason: 'extension_echo_mismatch',
+      replayKey: expect.any(String),
+    });
+    expect(verifyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Bazaar metadata on an HTTP challenge with a NEAR offer', () => {
+  // Subtract the 1280-byte NEAR proof reserve from 8192, then undo base64 sizing
+  const LIMIT = 6912;
+  const LIMIT_JSON_BYTES = (LIMIT / 4) * 3;
+
+  async function challenge(pad: string): Promise<{ extensions?: unknown }> {
+    const requirement = await makeProvider({
+      resourceBazaar: { [RESOURCE.id]: { http: { info: { pad }, schema: {} } } },
+    }).createRequirement({ ...paymentContext(), protocol: 'http' });
+    return requirement.challenge.envelope as { extensions?: unknown };
+  }
+
+  it('keeps it only while 1280 bytes of an 8192-byte header stay free', async () => {
+    const unpadded = Buffer.byteLength(JSON.stringify(await challenge('')));
+    const pad = 'p'.repeat(LIMIT_JSON_BYTES - unpadded);
+
+    const atLimit = await challenge(pad);
+    const over = await challenge(`${pad}p`);
+
+    expect(Buffer.from(JSON.stringify(atLimit)).toString('base64')).toHaveLength(LIMIT);
+    expect(atLimit.extensions).toEqual({ bazaar: { info: { pad }, schema: {} } });
+    expect(over).not.toHaveProperty('extensions');
   });
 });

@@ -11,8 +11,18 @@ import type {
   DecimalAmount,
   IsoTimestamp,
   PaymentMethodName,
+  ProtocolName,
 } from './common';
+import type { PaymentAttempt } from './receipt';
 import type { CommerceResource } from './resource';
+
+/**
+ * `PaymentResult.metadata` key for public coordinates returned by `verify`
+ * for later provider reconciliation. Core must store the value unchanged and
+ * interpret only `expiresAt`. Never include signatures, payloads or
+ * transaction bytes. Experimental: may change in a minor release.
+ */
+export const RECONCILIATION_METADATA_KEY = 'reconciliation';
 
 /**
  * Provider-native payment challenge, opaque to core. For x402 the `accepts`
@@ -89,7 +99,9 @@ export interface PaymentResult {
    * The pipeline reserves this key before settlement and rejects a second
    * request presenting it with `PAYMENT_REPLAYED`. Providers must derive it
    * only from the authorization (payer, nonce, asset, network), so the same
-   * authorization always maps to the same key.
+   * authorization always maps to the same key. A `rejected` result may also
+   * carry it so a store lookup can identify an unfinished attempt even when
+   * verification rejects the proof because its transfer has landed.
    */
   readonly replayKey?: string;
   /** Machine-readable rejection reason when status is `rejected` */
@@ -105,6 +117,17 @@ export interface PaymentContext {
   readonly amount: DecimalAmount;
   readonly currency: string;
   readonly requestedAt: IsoTimestamp;
+  /**
+   * Validated resource input used to build the backend request. The pipeline
+   * sets this field on every createRequirement call. A rail may bind its
+   * challenge to the input but must not send it to a third party.
+   */
+  readonly input?: unknown;
+  /**
+   * The request's protocol, set by the pipeline on each createRequirement call.
+   * Experimental: may change in a minor release.
+   */
+  readonly protocol?: ProtocolName;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
@@ -119,6 +142,32 @@ export interface PaymentVerificationContext {
 /** Input to {@link PaymentProvider.settle} */
 export interface PaymentSettlementContext extends PaymentVerificationContext {
   readonly verification: PaymentResult;
+}
+
+/** Input to {@link PaymentProvider.reconcile}. Experimental: may change in a minor release */
+export interface PaymentReconciliationContext {
+  readonly attempt: PaymentAttempt;
+  /** Coordinates from `verify`; optional for compatibility with pre-2.5.0 attempts */
+  readonly locator?: Readonly<Record<string, unknown>>;
+  readonly now: IsoTimestamp;
+}
+
+/** Chain evidence for resolving an attempt. Experimental: may change in a minor release */
+export interface PaymentReconciliationResult {
+  /**
+   * Report `settled` only with a final transfer record for this authorization.
+   * Report `not-settled` only when a state read proves it unused after it can
+   * no longer land; missing logs or receipts are insufficient. Otherwise,
+   * report `unknown`.
+   */
+  readonly outcome: 'settled' | 'not-settled' | 'unknown';
+  /** A machine-readable token, such as `not_final` */
+  readonly reason: string;
+  readonly externalReference?: string;
+  /** Public chain facts only */
+  readonly evidence?: Readonly<Record<string, unknown>>;
+  /** For `unknown`, the earliest time a different answer is possible, if known */
+  readonly retryAfter?: IsoTimestamp;
 }
 
 /**
@@ -137,6 +186,16 @@ export interface PaymentProvider {
   createRequirement(context: PaymentContext): Promise<PaymentRequirement>;
 
   /**
+   * Extract a client retry key from a proof without I/O. Return `undefined`
+   * if the proof has no key; throw `INPUT_INVALID` if the key is malformed.
+   * Experimental: may change in a minor release.
+   */
+  retryKey?(context: {
+    readonly resource: CommerceResource;
+    readonly submission: PaymentSubmission;
+  }): string | undefined;
+
+  /**
    * Selects a proof's offer before verification, returning its destination,
    * network, asset and metadata while preserving `id` and the full `challenge`.
    * Verification, authorization, replay reservation and settlement use the result.
@@ -153,11 +212,20 @@ export interface PaymentProvider {
   verify(context: PaymentVerificationContext): Promise<PaymentResult>;
 
   /**
-   * Execute settlement. Called only after `verify` returned `verified` and the
-   * replay key was reserved. A settlement verdict, including a rejection, is a
-   * returned result; the pipeline records any throw as settlement-uncertain.
+   * Called only after `verify` returns `verified` and the replay key is reserved.
+   * Return a settlement verdict, including rejection. The pipeline records a
+   * throw as `settlement-uncertain`, unless a `CommerceError` has
+   * `details.settlementNotSubmitted: true`; that records `rejected` and releases
+   * the authorization hold.
    */
   settle(context: PaymentSettlementContext): Promise<PaymentResult>;
+
+  /**
+   * Read chain evidence for an attempt with an unknown outcome. Implementations
+   * must not write, broadcast or call a facilitator. Providers without this
+   * hook require manual resolution. Experimental: may change in a minor release.
+   */
+  reconcile?(context: PaymentReconciliationContext): Promise<PaymentReconciliationResult>;
 
   health(): Promise<AdapterHealth>;
 }

@@ -7,9 +7,12 @@
  * key that turns out to be malformed only once a buyer presents a valid
  * mandate.
  */
-import { describe, expect, it } from 'vitest';
+import { generateKeyPairSync } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { runValidate } from '../../../src/cli/commands/validate';
 import { parseConfig } from '../../../src/config/schema';
 import { isCommerceError } from '../../../src/core';
+import { createCapturingIo } from '../cli/fixtures';
 import { validRawConfig } from './fixtures';
 
 /**
@@ -127,11 +130,28 @@ describe('authorization.ap2 trust policy', () => {
     expect(expectRejected(withAp2(override))).toContain(hint);
   });
 
-  it('rejects an enabled block with no replay store', () => {
+  // The receipt store holds mandate holds from 2.6.0
+  it('accepts an enabled block with no replay key, and sets none', () => {
     const raw = withAp2();
     const ap2 = (raw['authorization'] as { ap2: Record<string, unknown> }).ap2;
     delete ap2['replay'];
-    expect(expectRejected(raw)).toContain('replay');
+    const config = parseConfig(raw, {}).authorization?.ap2;
+    if (config?.enabled !== true) return expect.unreachable();
+    expect(config.replay).toBeUndefined();
+  });
+
+  it('warns that a replay key is deprecated, and keeps its path for the import', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const config = parseConfig(withAp2(), {}).authorization?.ap2;
+      if (config?.enabled !== true) return expect.unreachable();
+      expect(config.replay?.path).toEqual(expect.any(String));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('authorization.ap2.replay.path is deprecated'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it.each([
@@ -285,6 +305,136 @@ describe('verification key validation', () => {
   });
 });
 
+describe('authorization.ap2.receipts', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const JWK_KEY = JSON.stringify(privateKey.export({ format: 'jwk' }));
+  const PEM_KEY = privateKey.export({ format: 'pem', type: 'pkcs8' }) as string;
+  const PRIVATE_D = privateKey.export({ format: 'jwk' }).d as string;
+
+  // Drop the legacy replay path that withAp2() adds so receipts can be enabled
+  function withReceipts(
+    receipts: Record<string, unknown>,
+    ap2: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const raw = withAp2({ receipts, ...ap2 });
+    delete (raw['authorization'] as { ap2: Record<string, unknown> }).ap2['replay'];
+    return raw;
+  }
+
+  const receiptsOf = (raw: Record<string, unknown>) => {
+    const ap2 = parseConfig(raw, {}).authorization?.ap2;
+    return ap2?.enabled === true ? ap2.receipts : expect.unreachable('AP2 is enabled');
+  };
+
+  it.each([
+    ['a JWK in JSON', JWK_KEY],
+    ['a PKCS#8 PEM', PEM_KEY],
+  ])('keeps a signing key given as %s, with merchant.publicBaseUrl as the issuer', (_l, key) => {
+    expect(receiptsOf(withReceipts({ enabled: true, signingKey: key }))).toEqual({
+      signingKey: key,
+      issuer: 'http://localhost:8080',
+    });
+  });
+
+  it('reads enabled from an environment string and keeps an explicit issuer', () => {
+    const receipts = receiptsOf(
+      withReceipts({ enabled: 'true', signingKey: JWK_KEY, issuer: 'urn:example:merchant' }),
+    );
+    expect(receipts?.issuer).toBe('urn:example:merchant');
+  });
+
+  it.each([
+    ['no block', undefined],
+    ['a disabled block, even with a placeholder key', { enabled: false, signingKey: 'TODO' }],
+  ])('sets no receipts for %s', (_label, block) => {
+    const raw = block === undefined ? withAp2() : withReceipts(block);
+    expect(receiptsOf(raw)).toBeUndefined();
+  });
+
+  it('refuses an enabled block without a key', () => {
+    expect(expectRejected(withReceipts({ enabled: true }))).toContain(
+      'authorization.ap2.receipts.signingKey is required',
+    );
+  });
+
+  it('refuses receipts beside the deprecated replay key', () => {
+    const raw = withAp2({ receipts: { enabled: true, signingKey: JWK_KEY } });
+    expect(expectRejected(raw)).toContain('Start once with receipts off to import that file');
+  });
+
+  it.each([
+    ['a public key', JSON.stringify(publicKey.export({ format: 'jwk' })), 'only a public key'],
+    [
+      'a P-384 key',
+      JSON.stringify(
+        generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey.export({ format: 'jwk' }),
+      ),
+      'must be a P-256',
+    ],
+    [
+      'a secp256k1 key',
+      generateKeyPairSync('ec', { namedCurve: 'secp256k1' }).privateKey.export({
+        format: 'pem',
+        type: 'pkcs8',
+      }) as string,
+      'EVM wallets',
+    ],
+    ['a blank key', '  ', 'is blank'],
+  ])('refuses %s', (_label, signingKey, reason) => {
+    expect(expectRejected(withReceipts({ enabled: true, signingKey }))).toContain(reason);
+  });
+
+  it.each(['mandateIssuers', 'checkoutIssuers'])(
+    'refuses the private half of a key listed in %s',
+    (list) => {
+      const jwk = publicKey.export({ format: 'jwk' });
+      const trust = {
+        mandateIssuers: [issuer()],
+        checkoutIssuers: [
+          issuer({ issuer: 'https://merchant.example', audience: 'agent-commerce' }),
+        ],
+        [list]: [issuer({ keys: [{ kid: 'k1', jwk }] })],
+      };
+      const message = expectRejected(
+        withReceipts({ enabled: true, signingKey: JWK_KEY }, { trust }),
+      );
+      expect(message).toContain(`authorization.ap2.trust.${list}.0.keys.0`);
+    },
+  );
+
+  it('refuses an issuer with ":" that is not a URI', () => {
+    const raw = withReceipts({ enabled: true, signingKey: JWK_KEY, issuer: 'merchant: prod' });
+    expect(expectRejected(raw)).toContain('is not a URI');
+  });
+
+  it('refuses an unknown member of the block', () => {
+    expectRejected(withReceipts({ enabled: true, signingKey: JWK_KEY, kid: 'chosen' }));
+  });
+
+  it('keeps the key out of refusals and out of validate output', async () => {
+    const shared = withReceipts(
+      { enabled: true, signingKey: JWK_KEY },
+      {
+        trust: {
+          mandateIssuers: [
+            issuer({ keys: [{ kid: 'k1', jwk: publicKey.export({ format: 'jwk' }) }] }),
+          ],
+          checkoutIssuers: [issuer()],
+        },
+      },
+    );
+    expect(expectRejected(shared)).not.toContain(PRIVATE_D);
+
+    for (const raw of [shared, withReceipts({ enabled: true, signingKey: PEM_KEY })]) {
+      const io = createCapturingIo();
+      await runValidate({}, io, { loadConfig: async () => parseConfig(raw, {}) });
+      const printed = [...io.out, ...io.err].join('\n');
+      expect(printed).not.toContain(PRIVATE_D);
+      expect(printed).not.toContain(PEM_KEY.split('\n')[1]);
+    }
+  });
+});
+
 describe('replay store isolation', () => {
   it('rejects a replay path shared with the receipt store', () => {
     expect(expectRejected(withAp2({ replay: { path: './data/receipts.sqlite' } }))).toContain(
@@ -292,14 +442,23 @@ describe('replay store isolation', () => {
     );
   });
 
-  it('rejects a replay path shared with the ACP idempotency store', () => {
-    const raw = withAp2({ replay: { path: './data/acp.sqlite' } });
+  it('rejects a replay path spelled differently from the receipt store path it names', () => {
+    expect(expectRejected(withAp2({ replay: { path: 'data/../data/receipts.sqlite' } }))).toContain(
+      'storage.receipts.path',
+    );
+  });
+
+  it.each([
+    ['./data/acp.sqlite', './data/acp.sqlite'],
+    ['./data/acp.sqlite', 'data/acp.sqlite'],
+  ])('rejects a replay path %s shared with the ACP idempotency path %s', (replay, idempotency) => {
+    const raw = withAp2({ replay: { path: replay } });
     const protocols = raw['protocols'] as Record<string, unknown>;
     protocols['acp'] = {
       enabled: true,
       mountPath: '/acp',
       auth: { type: 'bearer', token: 'tok' },
-      idempotency: { path: './data/acp.sqlite' },
+      idempotency: { path: idempotency },
       checkout: {
         operations: {
           createCheckoutSession: 'c1',

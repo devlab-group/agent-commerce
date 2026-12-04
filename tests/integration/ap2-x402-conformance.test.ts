@@ -1,19 +1,32 @@
 /**
- * Every AP2 refusal the gateway has to make, driven end to end.
+ * Exercise AP2 mandate checks and payment outcomes through the gateway.
  *
- * Only the payment rail is doubled, and it counts calls: what every case has
- * to prove is that settlement was never reached. The config, the provider and
- * the signing are the shipped ones. Settlement behind a mandate is
- * `tests/e2e/authorization`.
+ * The tests use the gateway's config loader and AP2 provider with a stub
+ * backend and a payment provider that counts calls. Refused mandates must
+ * stop before settlement. See `tests/e2e/authorization` for on-chain tests.
  *
  * These tests mint AP2 v0.2.0 Trusted Agent Provider mandates with local
  * fixtures.ts helpers. sdk-vectors.test.ts also checks mandates minted with
  * the reference SDK.
+ *
+ * The 2.10.0 snapshots capture the client responses for the same scenarios
+ * over HTTP, MCP and A2A. Keep these responses stable with new options such
+ * as Checkout Receipts disabled. If a response changes intentionally, update
+ * the snapshot in the same commit and explain why.
+ *
+ * With Checkout Receipts enabled, check which outcomes carry a signed
+ * receipt over HTTP, MCP and A2A and which receipts SQLite keeps.
  */
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createLocalJWKSet, type JWK, jwtVerify } from 'jose';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createAp2AuthorizationProvider } from '../../src/authorization/ap2';
 import { AP2_CHECKOUT_PROFILE } from '../../src/authorization/ap2/constants';
 import { computeInputHash } from '../../src/authorization/ap2/profile';
+import { receiptReference } from '../../src/authorization/ap2/receipt-key';
 import { type GatewayConfig, parseConfig } from '../../src/config';
 import type {
   AdapterDescriptor,
@@ -24,9 +37,23 @@ import type {
   PaymentResult,
   ReceiptStore,
 } from '../../src/core';
-import { AUTHORIZATION_HEADER, CommerceError, PAYMENT_HEADER } from '../../src/core';
+import {
+  AUTHORIZATION_HEADER,
+  AUTHORIZATION_INPUT_FIELD,
+  CommerceError,
+  type Logger,
+  PAYMENT_HEADER,
+  PAYMENT_INPUT_FIELD,
+} from '../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_HEADER,
+  AUTHORIZATION_RECEIPT_META_KEY,
+} from '../../src/core/domain/wire';
 import { createGateway, type GatewayInstance } from '../../src/gateway';
+import { createA2aAdapter } from '../../src/protocols/a2a';
+import { createMcpAdapter } from '../../src/protocols/mcp';
 import { createSqliteReceiptStore } from '../../src/storage/receipts';
+import { dumpTables } from '../fixtures/sqlite-dump';
 import {
   checkoutPayload,
   createParties,
@@ -66,6 +93,8 @@ interface Counters {
   backend: number;
 }
 let counts: Counters;
+// Simulate a merchant backend failure in the post-settlement cases
+let backendFails = false;
 
 // --- the rail ---------------------------------------------------------------
 
@@ -152,6 +181,7 @@ function countingRail(options: RailOptions = {}): PaymentProvider {
 const backend: BackendExecutor = {
   async call() {
     counts.backend += 1;
+    if (backendFails) throw new CommerceError('BACKEND_ERROR', 'merchant backend unavailable');
     return { status: 200, body: { report: 'ok' }, headers: {}, durationMs: 1 };
   },
 };
@@ -274,6 +304,16 @@ async function mandate(spec: MandateSpec = {}): Promise<string> {
   );
 }
 
+// Flip a decoded signature bit. Changing only unused base64url bits can
+// leave the decoded signature unchanged.
+function alterSignature(presentation: string): string {
+  const [token, ...rest] = presentation.split('~');
+  const [header, payload, signature] = (token as string).split('.');
+  const bytes = Buffer.from(signature as string, 'base64url');
+  bytes[0] = (bytes[0] as number) ^ 0x01;
+  return [`${header}.${payload}.${bytes.toString('base64url')}`, ...rest].join('~');
+}
+
 function carrier(presentation: string): string {
   return Buffer.from(JSON.stringify({ method: 'ap2', payload: presentation }), 'utf8').toString(
     'base64url',
@@ -288,24 +328,37 @@ async function startGateway(
   rail: PaymentProvider = countingRail(),
   // Wraps the real provider, for the cases that need one of its calls to fail
   wrap: (real: Ap2Provider) => AuthorizationProvider = (real) => real,
+  // Pass a config that exposes the resource on MCP and A2A to mount both adapters
+  surfaces?: GatewayConfig,
 ): Promise<GatewayInstance> {
   counts = { verify: 0, settle: 0, backend: 0 };
   store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
-  const ap2Config = config.authorization?.ap2;
+  const active = surfaces ?? config;
+  const ap2Config = active.authorization?.ap2;
   if (ap2Config === undefined || !ap2Config.enabled) {
     throw new Error('the fixture config must enable AP2');
   }
   authorization = createAp2AuthorizationProvider({ config: ap2Config, clock: fixedClock() });
   gateway = await createGateway({
-    config,
+    config: active,
     store,
     paymentProviders: [rail],
     authorizationProviders: [wrap(authorization)],
-    protocolAdapters: [],
+    protocolAdapters: surfaces !== undefined ? [createMcpAdapter(), createA2aAdapter()] : [],
     backend,
   });
   return gateway;
+}
+
+async function stopGateway(): Promise<void> {
+  backendFails = false;
+  await gateway?.close().catch(() => {});
+  authorization?.close();
+  await store?.close().catch(() => {});
+  gateway = undefined;
+  authorization = undefined;
+  store = undefined;
 }
 
 interface Invocation {
@@ -343,14 +396,7 @@ beforeAll(async () => {
   inputHash = computeInputHash(INPUT);
 });
 
-afterEach(async () => {
-  await gateway?.close().catch(() => {});
-  authorization?.close();
-  await store?.close().catch(() => {});
-  gateway = undefined;
-  authorization = undefined;
-  store = undefined;
-});
+afterEach(stopGateway);
 
 describe('AP2 over x402: the purchase that works', () => {
   it('challenges, verifies, settles once, consumes, delivers once', async () => {
@@ -432,16 +478,7 @@ describe('AP2 over x402: mandates that must not settle', () => {
   });
 
   it('refuses an altered mandate', async () => {
-    const original = await mandate();
-    const [token, ...rest] = original.split('~');
-    const [header, payload, signature] = (token as string).split('.');
-    // A flipped bit in the signature's first byte, not the last base64url
-    // character: that one has four meaningful bits in an 86-character ES256
-    // signature, so A/B/C/D all decode alike and nothing would change
-    const bytes = Buffer.from(signature as string, 'base64url');
-    bytes[0] = (bytes[0] as number) ^ 0x01;
-    const forged = `${header}.${payload}.${bytes.toString('base64url')}`;
-    await refuse([forged, ...rest].join('~'), 'invalid_signature');
+    await refuse(alterSignature(await mandate()), 'invalid_signature');
   });
 
   it('refuses an expired mandate', async () => {
@@ -704,5 +741,817 @@ describe('AP2 over x402: when settlement goes wrong', () => {
     expect(retry.statusCode).toBe(409);
     expect(retry.body['code']).toBe('AUTHORIZATION_REPLAYED');
     expect(counts.backend).toBe(0);
+  });
+});
+
+// --- 2.10.0 goldens -----------------------------------------------------------
+
+const GOLDEN = './goldens/2.10.0';
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const TIMESTAMP = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
+
+type Surface = 'http' | 'mcp' | 'a2a';
+
+function surfacesConfig(): GatewayConfig {
+  const raw = rawConfig();
+  const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+  return parseConfig(
+    {
+      ...raw,
+      protocols: {
+        http: { enabled: true },
+        mcp: { enabled: true, mountPath: '/mcp' },
+        a2a: { enabled: true, mountPath: '/a2a' },
+      },
+      resources: { [RESOURCE_ID]: { ...resources[RESOURCE_ID], expose: ['http', 'mcp', 'a2a'] } },
+    },
+    process.env,
+  );
+}
+
+// Check compact JSON before comparing parsed values, which discard formatting.
+function compact(raw: string): unknown {
+  const parsed: unknown = JSON.parse(raw);
+  expect(JSON.stringify(parsed)).toBe(raw);
+  return parsed;
+}
+
+// Capture one response. Keep HTTP headers except `date`, and send the proof
+// and mandate in reserved input fields for MCP and A2A.
+async function answer(
+  gw: GatewayInstance,
+  surface: Surface,
+  options: { proof?: string; presentation?: string } = {},
+): Promise<unknown> {
+  if (surface === 'http') {
+    const res = await gw.server.inject({
+      method: 'POST',
+      url: `/api/resources/${RESOURCE_ID}/invoke`,
+      headers: {
+        'content-type': 'application/json',
+        ...(options.proof !== undefined ? { [PAYMENT_HEADER]: options.proof } : {}),
+        ...(options.presentation !== undefined
+          ? { [AUTHORIZATION_HEADER]: carrier(options.presentation) }
+          : {}),
+      },
+      payload: INPUT,
+    });
+    const { date: _date, ...headers } = res.headers;
+    return { status: res.statusCode, headers, body: compact(res.body) };
+  }
+  const input = {
+    ...INPUT,
+    ...(options.proof !== undefined ? { [PAYMENT_INPUT_FIELD]: options.proof } : {}),
+    ...(options.presentation !== undefined
+      ? { [AUTHORIZATION_INPUT_FIELD]: { method: 'ap2', payload: options.presentation } }
+      : {}),
+  };
+  if (surface === 'mcp') {
+    const res = await gw.server.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: RESOURCE_ID, arguments: input },
+      },
+    });
+    // Extract the JSON from an SSE reply, skipping the optional space after `data:`
+    const raw = res.body.startsWith('event:')
+      ? (res.body.split('\n').find((line) => line.startsWith('data:')) ?? '').replace(
+          /^data: ?/,
+          '',
+        )
+      : res.body;
+    return { status: res.statusCode, body: compact(raw) };
+  }
+  const res = await gw.server.inject({
+    method: 'POST',
+    url: '/a2a',
+    headers: { 'content-type': 'application/json', 'a2a-version': '1.0' },
+    payload: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'golden',
+      method: 'SendMessage',
+      params: {
+        message: {
+          role: 'ROLE_USER',
+          messageId: 'msg-golden',
+          parts: [{ data: { resource: RESOURCE_ID, input }, mediaType: 'application/json' }],
+        },
+      },
+    }),
+  });
+  return { status: res.statusCode, body: compact(res.body) };
+}
+
+const REJECTED: PaymentResult = {
+  status: 'rejected',
+  provider: 'x402',
+  amount: '0.01',
+  currency: 'USDC',
+  rejectionReason: 'insufficient balance',
+};
+
+// Return `first` once, then return `then` on subsequent calls
+function once(first: PaymentResult, then: PaymentResult): () => Promise<PaymentResult> {
+  let used = false;
+  return async () => {
+    const result = used ? then : first;
+    used = true;
+    return result;
+  };
+}
+
+interface GoldenCase {
+  readonly rail?: () => PaymentProvider;
+  readonly wrap?: (real: Ap2Provider) => AuthorizationProvider;
+  readonly steps: (
+    call: (options?: { proof?: string; presentation?: string }) => Promise<unknown>,
+  ) => Promise<unknown[]>;
+}
+
+function refusal(presentation: () => Promise<string>): GoldenCase {
+  return {
+    steps: async (call) => [await call({ proof: PROOF, presentation: await presentation() })],
+  };
+}
+
+function goldenCases(): Record<string, GoldenCase> {
+  return {
+    delivered: {
+      steps: async (call) => [
+        await call(),
+        await call({ proof: PROOF, presentation: await mandate() }),
+      ],
+    },
+    'mandate without a payment proof': {
+      steps: async (call) => [await call({ presentation: await mandate() })],
+    },
+    'altered signature': refusal(async () => alterSignature(await mandate())),
+    expired: refusal(() =>
+      mandate({
+        mandate: { payloadOverrides: { iat: NOW_SECONDS - 7200, exp: NOW_SECONDS - 3600 } },
+      }),
+    ),
+    'untrusted issuer': refusal(() =>
+      mandate({ mandate: { payloadOverrides: { iss: 'https://evil.example' } } }),
+    ),
+    'trusted kid, untrusted key': refusal(() =>
+      mandate({ stranger: true, mandate: { header: { kid: parties.mandateSigner.kid } } }),
+    ),
+    'unknown kid': refusal(() => mandate({ mandate: { header: { kid: 'rotated-out-2025' } } })),
+    'checkout_hash mismatch': refusal(async () =>
+      mandate({
+        mandate: { mandateOverrides: { checkout_hash: await sha256Base64url('another-document') } },
+      }),
+    ),
+    'other resource': refusal(() => mandate({ profile: { resource_id: 'other_report' } })),
+    'other input': refusal(() =>
+      mandate({ profile: { input_hash: computeInputHash({ city: 'Paris' }) } }),
+    ),
+    'other amount': refusal(() => mandate({ profile: { amount: '500.00' } })),
+    'other currency': refusal(() => mandate({ profile: { currency: 'EURC' } })),
+    'other payment method': refusal(() => mandate({ profile: { payment_method: 'acp' } })),
+    'other network': refusal(() => mandate({ profile: { network: 'eip155:8453' } })),
+    'other asset': refusal(() => mandate({ profile: { asset: SECOND_ASSET } })),
+    'silent about the chain': refusal(() =>
+      mandate({ profile: { network: undefined, asset: undefined } }),
+    ),
+    'other offer, then its own offer': {
+      steps: async (call) => {
+        const second = await mandate({ profile: { network: SECOND_NETWORK, asset: SECOND_ASSET } });
+        return [
+          await call({ proof: PROOF, presentation: second }),
+          await call({ proof: SECOND_PROOF, presentation: second }),
+        ];
+      },
+    },
+    replay: {
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'verifier outage': {
+      wrap: (real) => ({
+        ...real,
+        async verifyAndReserve() {
+          throw new CommerceError('AUTHORIZATION_PROVIDER_UNAVAILABLE', 'store down');
+        },
+      }),
+      steps: async (call) => [await call({ proof: PROOF, presentation: await mandate() })],
+    },
+    'rejected proof, then a valid one': {
+      rail: () =>
+        countingRail({
+          verify: once(
+            { ...REJECTED, rejectionReason: 'signature does not match payer' },
+            {
+              status: 'verified',
+              provider: 'x402',
+              amount: '0.01',
+              currency: 'USDC',
+              replayKey: 'replay-2',
+            },
+          ),
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'settlement refused, then settled': {
+      rail: () =>
+        countingRail({
+          settle: once(REJECTED, {
+            status: 'settled',
+            provider: 'x402',
+            amount: '0.01',
+            currency: 'USDC',
+            externalReference: '0xtx',
+          }),
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+    'settlement response lost, then a new proof': {
+      rail: () =>
+        countingRail({
+          settle: async () => {
+            throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'socket hang up');
+          },
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: 'x402-proof-2', presentation }),
+        ];
+      },
+    },
+    'settlement broadcast, never confirmed': {
+      rail: () =>
+        countingRail({
+          settle: async () => {
+            throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'confirmation timed out', {
+              details: { transactionHash: '0xabc' },
+            });
+          },
+        }),
+      steps: async (call) => {
+        const presentation = await mandate();
+        return [
+          await call({ proof: PROOF, presentation }),
+          await call({ proof: PROOF, presentation }),
+        ];
+      },
+    },
+  };
+}
+
+describe('2.10.0 goldens: AP2 answers on HTTP, MCP and A2A', () => {
+  it.each(['http', 'mcp', 'a2a'] as const)('%s', async (surface) => {
+    const surfaces = surfacesConfig();
+    const answers: Record<string, unknown[]> = {};
+    for (const [name, golden] of Object.entries(goldenCases())) {
+      // Start each case with an empty replay store
+      const gw = await startGateway(golden.rail?.(), golden.wrap, surfaces);
+      answers[name] = await golden.steps((options) => answer(gw, surface, options));
+      await stopGateway();
+    }
+    const text = `${JSON.stringify(answers, null, 2)}\n`
+      .replaceAll(UUID, '<uuid>')
+      .replaceAll(TIMESTAMP, '<timestamp>');
+    await expect(text).toMatchFileSnapshot(`${GOLDEN}/ap2-${surface}.json`);
+  });
+});
+
+// --- Checkout Receipts ----------------------------------------------------------
+
+const ADMIN_TOKEN = 'receipts-admin-token-0123456789abcdef';
+const ISSUER = 'http://127.0.0.1:8080';
+// The test rail returns a client retry key for this proof to allow redelivery
+const RETRY_PROOF = 'x402-proof-with-retry-key';
+const OPEN_RESOURCE = 'open_report';
+// Generate the P-256 signing key when the suite loads
+const RECEIPT_KEY = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+  format: 'jwk',
+}) as { d: string };
+const SIGNING_KEY = JSON.stringify(RECEIPT_KEY);
+
+// Enable all three protocols and allow redelivery on the gated resource.
+// Add an ungated resource and drop the legacy replay file so holds and
+// receipts use the shared store.
+function receiptsConfig(): GatewayConfig {
+  const raw = rawConfig();
+  const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+  const { authorization: _required, ...open } = resources[RESOURCE_ID] as Record<string, unknown>;
+  const { replay: _replay, ...ap2 } = (raw['authorization'] as { ap2: Record<string, unknown> })
+    .ap2;
+  return parseConfig(
+    {
+      ...raw,
+      server: { ...(raw['server'] as Record<string, unknown>), adminToken: ADMIN_TOKEN },
+      protocols: {
+        http: { enabled: true },
+        mcp: { enabled: true, mountPath: '/mcp' },
+        a2a: { enabled: true, mountPath: '/a2a' },
+      },
+      resources: {
+        [RESOURCE_ID]: {
+          ...resources[RESOURCE_ID],
+          expose: ['http', 'mcp', 'a2a'],
+          idempotency: { redelivery: { retentionHours: 24, required: false } },
+        },
+        [OPEN_RESOURCE]: open,
+      },
+      authorization: { ap2: { ...ap2, receipts: { enabled: true, signingKey: SIGNING_KEY } } },
+    },
+    process.env,
+  );
+}
+
+async function startReceiptsGateway(
+  options: {
+    rail?: RailOptions;
+    wrap?: (real: Ap2Provider) => AuthorizationProvider;
+    path?: string;
+  } = {},
+): Promise<{ gw: GatewayInstance; logs: string[] }> {
+  counts = { verify: 0, settle: 0, backend: 0 };
+  const logs: string[] = [];
+  const at = (obj: Record<string, unknown>, msg?: string): void => {
+    logs.push(JSON.stringify({ obj, msg }));
+  };
+  const logger: Logger = { debug: at, info: at, warn: at, error: at, child: () => logger };
+  const active = receiptsConfig();
+  const ap2Config = active.authorization?.ap2;
+  if (ap2Config === undefined || !ap2Config.enabled) throw new Error('AP2 must be enabled');
+  store = createSqliteReceiptStore({ path: options.path ?? ':memory:' });
+  await store.init();
+  authorization = createAp2AuthorizationProvider({
+    config: ap2Config,
+    clock: fixedClock(),
+    store,
+    logger,
+  });
+  const rail: PaymentProvider = {
+    ...countingRail(options.rail),
+    retryKey: ({ submission }) => (submission.payload === RETRY_PROOF ? 'buyer-1' : undefined),
+  };
+  gateway = await createGateway({
+    config: active,
+    store,
+    paymentProviders: [rail],
+    authorizationProviders: [options.wrap?.(authorization) ?? authorization],
+    protocolAdapters: [createMcpAdapter(), createA2aAdapter()],
+    backend,
+    logger,
+  });
+  return { gw: gateway, logs };
+}
+
+interface HttpAnswer {
+  readonly status: number;
+  readonly receipt: string | undefined;
+  readonly body: Record<string, unknown>;
+}
+
+async function call(
+  gw: GatewayInstance,
+  options: { proof?: string; presentation?: string; carrier?: string; resource?: string } = {},
+): Promise<HttpAnswer> {
+  const authorizationCarrier =
+    options.carrier ??
+    (options.presentation !== undefined ? carrier(options.presentation) : undefined);
+  const res = await gw.server.inject({
+    method: 'POST',
+    url: `/api/resources/${options.resource ?? RESOURCE_ID}/invoke`,
+    headers: {
+      'content-type': 'application/json',
+      ...(options.proof !== undefined ? { [PAYMENT_HEADER]: options.proof } : {}),
+      ...(authorizationCarrier !== undefined
+        ? { [AUTHORIZATION_HEADER]: authorizationCarrier }
+        : {}),
+    },
+    payload: INPUT,
+  });
+  const receipt = res.headers[AUTHORIZATION_RECEIPT_HEADER];
+  return {
+    status: res.statusCode,
+    receipt: typeof receipt === 'string' ? receipt : undefined,
+    body: res.json<Record<string, unknown>>(),
+  };
+}
+
+// Verify the receipt with the key and issuer from this gateway's discovery document
+async function claimsOf(gw: GatewayInstance, receipt: string | undefined) {
+  const document = (
+    await gw.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+  ).json<{ authorization: { ap2: { receipts: { issuer: string; keys: JWK[] } } } }>().authorization
+    .ap2.receipts;
+  const { payload } = await jwtVerify(receipt ?? '', createLocalJWKSet({ keys: document.keys }), {
+    issuer: document.issuer,
+  });
+  return payload;
+}
+
+const reference = (presentation: string) => receiptReference(presentation);
+const storedReceipt = (presentation: string) =>
+  (store as ReceiptStore).getAuthorizationReceipt?.(reference(presentation));
+const holdOf = (presentation: string) =>
+  (store as ReceiptStore).getAuthorizationHoldState?.(`sha256:${reference(presentation)}`);
+
+async function transactionId(): Promise<string | undefined> {
+  const [receipt] = await (store as ReceiptStore).listReceipts({ limit: 1 });
+  return receipt?.transactionId;
+}
+
+async function resolveAttempt(
+  gw: GatewayInstance,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const [attempt] = await (store as ReceiptStore).listPaymentAttempts();
+  const res = await gw.server.inject({
+    method: 'POST',
+    url: `/api/payment-attempts/${attempt?.id}/resolve`,
+    headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
+    payload: JSON.stringify({ actor: 'ops@merchant', reason: 'checked the chain', ...body }),
+  });
+  expect(res.statusCode).toBe(200);
+  return res.json<Record<string, unknown>>();
+}
+
+const expired = () =>
+  mandate({ mandate: { payloadOverrides: { iat: NOW_SECONDS - 7200, exp: NOW_SECONDS - 3600 } } });
+
+describe('Checkout Receipts through the gateway', () => {
+  const outage = (real: Ap2Provider): AuthorizationProvider => ({
+    ...real,
+    async verifyAndReserve() {
+      throw new CommerceError('AUTHORIZATION_PROVIDER_UNAVAILABLE', 'store down');
+    },
+  });
+
+  // Send a fresh mandate in rows marked `mandated`. Only the ungated
+  // resource settles in this matrix because it skips AP2 verification.
+  it.each([
+    ['a mandate without a payment proof', {}, {}, true, 402, 'PAYMENT_REQUIRED', 0],
+    [
+      'a refused payment proof',
+      { rail: { verify: async () => REJECTED } },
+      { proof: PROOF },
+      true,
+      402,
+      'PAYMENT_INVALID',
+      0,
+    ],
+    [
+      'a malformed carrier',
+      {},
+      { proof: PROOF, carrier: 'not-a-carrier' },
+      false,
+      403,
+      'AUTHORIZATION_INVALID',
+      0,
+    ],
+    [
+      'a mandate on a resource that requires none',
+      {},
+      { proof: PROOF, resource: OPEN_RESOURCE },
+      true,
+      200,
+      undefined,
+      1,
+    ],
+    ['a payment without a mandate', {}, { proof: PROOF }, false, 403, 'AUTHORIZATION_REQUIRED', 0],
+    [
+      'a verifier outage',
+      { wrap: outage },
+      { proof: PROOF },
+      true,
+      503,
+      'AUTHORIZATION_PROVIDER_UNAVAILABLE',
+      0,
+    ],
+  ] as const)(
+    'carries no receipt for %s',
+    async (_label, setup, request, mandated, status, code, settled) => {
+      const { gw } = await startReceiptsGateway(setup);
+      const presentation = await mandate();
+
+      const answer = await call(gw, { ...request, ...(mandated ? { presentation } : {}) });
+
+      expect(answer.status).toBe(status);
+      expect(answer.body['code']).toBe(code);
+      expect(answer.receipt).toBeUndefined();
+      expect(await storedReceipt(presentation)).toBeUndefined();
+      expect(await holdOf(presentation)).toBeUndefined();
+      expect(counts.settle).toBe(settled);
+    },
+  );
+
+  it('signs an Error receipt for an untrusted issuer and stores none', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await mandate({
+      mandate: { payloadOverrides: { iss: 'https://evil.example' } },
+    });
+
+    const refused = await call(gw, { proof: PROOF, presentation });
+
+    expect(refused.status).toBe(403);
+    expect(refused.body['details']).toMatchObject({ ap2Error: 'invalid_credential' });
+    expect(await claimsOf(gw, refused.receipt)).toEqual({
+      status: 'Error',
+      iss: ISSUER,
+      iat: NOW_SECONDS,
+      reference: reference(presentation),
+      error: 'invalid_credential',
+      error_description: refused.body['message'],
+    });
+    expect(await storedReceipt(presentation)).toBeUndefined();
+    expect(counts.settle).toBe(0);
+  });
+
+  it('stores an Error receipt once the signature verified, and repeats it for that mandate', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await expired();
+
+    const refused = await call(gw, { proof: PROOF, presentation });
+    const again = await call(gw, { proof: 'x402-proof-2', presentation });
+
+    expect(refused.status).toBe(403);
+    expect(await claimsOf(gw, refused.receipt)).toMatchObject({
+      status: 'Error',
+      error: 'invalid_credential',
+    });
+    expect(await storedReceipt(presentation)).toMatchObject({
+      status: 'error',
+      error: 'invalid_credential',
+      receipt: refused.receipt,
+    });
+    // Replaying the mandate returns the stored receipt and the same error details
+    expect(again.receipt).toBe(refused.receipt);
+    expect({ ...again.body, requestId: undefined }).toEqual({
+      ...refused.body,
+      requestId: undefined,
+    });
+    expect(await holdOf(presentation)).toBeUndefined();
+    expect(counts.settle).toBe(0);
+  });
+
+  it('keeps no receipt for a refusal another request could pass', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await mandate({ profile: { amount: '500.00' } });
+
+    const refused = await call(gw, { proof: PROOF, presentation });
+
+    expect(refused.status).toBe(403);
+    expect(refused.body['details']).toMatchObject({ reason: 'purchase_mismatch' });
+    expect(refused.body['details']).not.toHaveProperty('ap2Error');
+    expect(refused.receipt).toBeUndefined();
+    expect(await storedReceipt(presentation)).toBeUndefined();
+    expect(await holdOf(presentation)).toBeUndefined();
+  });
+
+  it('signs Success on delivery and answers a second purchase with it', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await mandate();
+
+    const delivered = await call(gw, { proof: PROOF, presentation });
+    const replayed = await call(gw, { proof: 'x402-proof-2', presentation });
+
+    expect(delivered.status).toBe(200);
+    const orderId = await transactionId();
+    expect(await claimsOf(gw, delivered.receipt)).toEqual({
+      status: 'Success',
+      iss: ISSUER,
+      iat: NOW_SECONDS,
+      reference: reference(presentation),
+      order_id: orderId,
+    });
+    expect(await storedReceipt(presentation)).toMatchObject({
+      status: 'success',
+      transactionId: orderId,
+      receipt: delivered.receipt,
+    });
+    const [stored] = await (store as ReceiptStore).listReceipts({ limit: 1 });
+    expect(stored?.authorization?.metadata).toMatchObject({ receipt: delivered.receipt });
+    expect(await holdOf(presentation)).toBe('consumed');
+
+    expect(replayed.status).toBe(409);
+    expect(replayed.body['code']).toBe('AUTHORIZATION_REPLAYED');
+    expect(replayed.receipt).toBe(delivered.receipt);
+    expect(counts).toMatchObject({ settle: 1, backend: 1 });
+  });
+
+  it('redelivers the original Success with the stored response', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await mandate();
+
+    const first = await call(gw, { proof: RETRY_PROOF, presentation });
+    const again = await call(gw, { proof: RETRY_PROOF, presentation });
+
+    expect(first.status).toBe(200);
+    expect(await claimsOf(gw, first.receipt)).toMatchObject({ status: 'Success' });
+    expect(again).toEqual(first);
+    expect(counts).toMatchObject({ settle: 1, backend: 1 });
+  });
+
+  it('signs an undelivered Success when the backend fails after settlement', async () => {
+    const { gw } = await startReceiptsGateway();
+    const presentation = await mandate();
+    backendFails = true;
+
+    const failed = await call(gw, { proof: PROOF, presentation });
+
+    expect(failed.status).toBe(502);
+    expect(failed.body['code']).toBe('BACKEND_ERROR');
+    const orderId = await transactionId();
+    expect(await claimsOf(gw, failed.receipt)).toEqual({
+      status: 'Success',
+      iss: ISSUER,
+      iat: NOW_SECONDS,
+      reference: reference(presentation),
+      order_id: orderId,
+      agent_commerce: { delivered: false },
+    });
+    expect(await storedReceipt(presentation)).toMatchObject({
+      status: 'success',
+      receipt: failed.receipt,
+    });
+    const [stored] = await (store as ReceiptStore).listReceipts({ limit: 1 });
+    expect(stored?.authorization?.metadata).toMatchObject({ receipt: failed.receipt });
+    expect(await holdOf(presentation)).toBe('consumed');
+  });
+
+  it('releases the mandate with no receipt when settlement is refused', async () => {
+    const { gw } = await startReceiptsGateway({
+      rail: {
+        settle: once(REJECTED, { ...REJECTED, status: 'settled', externalReference: '0xtx' }),
+      },
+    });
+    const presentation = await mandate();
+
+    const refused = await call(gw, { proof: PROOF, presentation });
+
+    expect(refused.status).toBe(402);
+    expect(refused.receipt).toBeUndefined();
+    expect(await storedReceipt(presentation)).toBeUndefined();
+    expect(await holdOf(presentation)).toBe('released');
+
+    const delivered = await call(gw, { proof: PROOF, presentation });
+    expect(delivered.status).toBe(200);
+    expect(await claimsOf(gw, delivered.receipt)).toMatchObject({ status: 'Success' });
+  });
+
+  describe('when settlement is uncertain', () => {
+    const lostResponse: RailOptions = {
+      settle: async () => {
+        throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'socket hang up');
+      },
+    };
+
+    it('signs nothing until resolve settles it, then answers with the undelivered Success', async () => {
+      const { gw } = await startReceiptsGateway({ rail: lostResponse });
+      const presentation = await mandate();
+
+      const uncertain = await call(gw, { proof: PROOF, presentation });
+      const held = await call(gw, { proof: 'x402-proof-2', presentation });
+
+      expect(uncertain.status).toBe(502);
+      expect(uncertain.receipt).toBeUndefined();
+      expect(held.status).toBe(409);
+      expect(held.body['code']).toBe('AUTHORIZATION_REPLAYED');
+      expect(held.receipt).toBeUndefined();
+      expect(await holdOf(presentation)).toBe('uncertain');
+      expect(await storedReceipt(presentation)).toBeUndefined();
+
+      const resolved = await resolveAttempt(gw, { status: 'settled', externalReference: '0xtx' });
+      expect(resolved['hold']).toMatchObject({ hold: 'consumed', written: true });
+      const record = await storedReceipt(presentation);
+      expect(record?.status).toBe('success');
+      expect(await claimsOf(gw, record?.receipt)).toMatchObject({
+        status: 'Success',
+        order_id: record?.transactionId,
+        agent_commerce: { delivered: false },
+      });
+
+      const settleCalls = counts.settle;
+      const answered = await call(gw, { proof: 'x402-proof-3', presentation });
+      expect(answered.status).toBe(409);
+      expect(answered.body['code']).toBe('AUTHORIZATION_REPLAYED');
+      expect(answered.receipt).toBe(record?.receipt);
+      expect(counts.settle).toBe(settleCalls);
+      expect(counts.backend).toBe(0);
+    });
+
+    it('signs nothing when resolve rejects it, and frees the mandate', async () => {
+      const { gw } = await startReceiptsGateway({ rail: lostResponse });
+      const presentation = await mandate();
+      await call(gw, { proof: PROOF, presentation });
+
+      const resolved = await resolveAttempt(gw, { status: 'rejected', confirmExpired: true });
+
+      expect(resolved['hold']).toMatchObject({ hold: 'released', written: true });
+      expect(await holdOf(presentation)).toBe('released');
+      expect(await storedReceipt(presentation)).toBeUndefined();
+    });
+  });
+
+  it.each(['mcp', 'a2a'] as const)(
+    'carries the delivered, refused and undelivered receipts on %s',
+    async (surface) => {
+      const { gw } = await startReceiptsGateway();
+      const receiptOn = (raw: unknown): string | undefined => {
+        const result = (raw as { body: { result?: Record<string, unknown> } }).body.result;
+        const meta =
+          surface === 'mcp'
+            ? (result?.['_meta'] as Record<string, unknown> | undefined)
+            : (result?.['task'] as { artifacts?: { metadata?: Record<string, unknown> }[] })
+                ?.artifacts?.[0]?.metadata;
+        return meta?.[AUTHORIZATION_RECEIPT_META_KEY] as string | undefined;
+      };
+      // Give each purchase a distinct checkout `jti` to avoid a replay refusal
+      const delivered = await mandate({ checkout: { jti: 'checkout_delivered' } });
+      const refused = await expired();
+      const undelivered = await mandate({ checkout: { jti: 'checkout_undelivered' } });
+
+      const onDelivery = receiptOn(
+        await answer(gw, surface, { proof: PROOF, presentation: delivered }),
+      );
+      const onRefusal = receiptOn(
+        await answer(gw, surface, { proof: PROOF, presentation: refused }),
+      );
+      backendFails = true;
+      const onFailure = receiptOn(
+        await answer(gw, surface, { proof: 'x402-proof-2', presentation: undelivered }),
+      );
+
+      expect(await claimsOf(gw, onDelivery)).toMatchObject({
+        status: 'Success',
+        reference: reference(delivered),
+      });
+      expect(await claimsOf(gw, onDelivery)).not.toHaveProperty('agent_commerce');
+      expect(await claimsOf(gw, onRefusal)).toMatchObject({
+        status: 'Error',
+        error: 'invalid_credential',
+        reference: reference(refused),
+      });
+      expect(await claimsOf(gw, onFailure)).toMatchObject({
+        status: 'Success',
+        reference: reference(undelivered),
+        agent_commerce: { delivered: false },
+      });
+      for (const [presentation, receipt] of [
+        [delivered, onDelivery],
+        [refused, onRefusal],
+        [undelivered, onFailure],
+      ] as const) {
+        expect((await storedReceipt(presentation))?.receipt).toBe(receipt);
+      }
+    },
+  );
+
+  it('keeps the signing key out of logs and every SQLite row', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ap2-receipts-'));
+    try {
+      const path = join(dir, 'receipts.db');
+      const { gw, logs } = await startReceiptsGateway({ path });
+      await call(gw, { proof: PROOF, presentation: await mandate() });
+      await call(gw, { proof: 'x402-proof-2', presentation: await expired() });
+      backendFails = true;
+      await call(gw, {
+        proof: 'x402-proof-3',
+        presentation: await mandate({ checkout: { jti: 'checkout_undelivered' } }),
+      });
+      await stopGateway();
+
+      const tables = dumpTables(path);
+      // Confirm receipt storage ran before checking the rows and logs for the key
+      expect(tables['authorization_receipts']).toHaveLength(3);
+      for (const text of [JSON.stringify(tables), ...logs]) {
+        expect(text).not.toContain(RECEIPT_KEY.d);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -53,9 +53,13 @@ function fakeRequest(overrides: {
   origin?: string;
   authorization?: string;
 }): FastifyRequest {
+  const url = overrides.url ?? '/api/resources';
+  const method = overrides.method ?? 'GET';
   return {
-    method: overrides.method ?? 'GET',
-    url: overrides.url ?? '/health',
+    method,
+    url,
+    // Model a route registered at the requested path and method
+    routeOptions: { url, method },
     headers: {
       host: overrides.host ?? 'localhost',
       ...(overrides.origin !== undefined ? { origin: overrides.origin } : {}),
@@ -109,6 +113,19 @@ describe('buildAccessControlHook (Host and CORS only)', () => {
     }
   });
 
+  it('skips the Host check for GET and HEAD /health only', async () => {
+    const hook = buildAccessControlHook(BASE);
+    for (const method of ['GET', 'HEAD']) {
+      const reply = fakeReply();
+      await hook(fakeRequest({ method, url: '/health', host: '10.0.3.7:8080' }), reply);
+      expect(reply.statusCode, method).toBeUndefined();
+    }
+    // An adapter may register POST /health
+    const post = fakeReply();
+    await hook(fakeRequest({ method: 'POST', url: '/health', host: '10.0.3.7:8080' }), post);
+    expect(post.statusCode).toBe(403);
+  });
+
   it('rejects a request with no Host header at all', async () => {
     const hook = buildAccessControlHook(BASE);
     const reply = fakeReply();
@@ -148,14 +165,14 @@ describe('buildAccessControlHook (Host and CORS only)', () => {
         'mcp-name',
         'a2a-version',
         'a2a-extensions',
+        'x-a2a-extensions',
         'api-version',
         'idempotency-key',
         'request-id',
         'access-control-expose-headers',
       ]),
     );
-    // Browser code can read only the response headers named here: the
-    // challenge, the settlement result and ACP's echoed headers
+    // Expose these headers in addition to CORS-safelisted response headers
     const exposed = String(reply.headers['access-control-expose-headers']).split(',');
     expect(exposed).toEqual(
       expect.arrayContaining([
@@ -167,6 +184,9 @@ describe('buildAccessControlHook (Host and CORS only)', () => {
         'request-id',
         'idempotent-replayed',
         'retry-after',
+        'a2a-extensions',
+        'x-a2a-extensions',
+        'agent-authorization-receipt',
       ]),
     );
   });

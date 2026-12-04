@@ -1,4 +1,5 @@
 // AP2 mandate verification settings and each resource's authorization requirement
+import { resolve } from 'node:path';
 import type { z } from 'zod';
 import {
   AP2_DEFAULT_CLOCK_SKEW_SECONDS,
@@ -11,10 +12,13 @@ import {
   AP2_SIGNING_ALGORITHM,
   AP2_SPEC_VERSION,
 } from '../../authorization/ap2/constants';
+import { checkReceiptIssuer, parseReceiptSigningKey } from '../../authorization/ap2/receipt-key';
 import type {
   Ap2AuthorizationConfig,
   Ap2Mode,
+  Ap2ReceiptsConfig,
   Ap2TrustedIssuer,
+  EnabledAp2Config,
 } from '../../authorization/ap2/types';
 import {
   type AuthorizationMethodName,
@@ -38,7 +42,10 @@ function ap2Invalid(
   return new CommerceError('CONFIG_INVALID', message, { details: { path, ...extra } });
 }
 
-export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | undefined {
+export function normalizeAp2(
+  raw: RawAp2 | undefined,
+  publicBaseUrl: string,
+): Ap2AuthorizationConfig | undefined {
   if (raw === undefined) return undefined;
   if (!toBoolean(raw.enabled, 'authorization.ap2.enabled')) return { enabled: false };
 
@@ -58,10 +65,9 @@ export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | 
     );
   }
 
-  if (raw.replay === undefined) {
-    throw ap2Invalid(
-      'authorization.ap2.replay',
-      'authorization.ap2.replay is required when AP2 is enabled - it names the SQLite file recording which mandates have been spent, and without it a verified mandate could authorize a second settlement',
+  if (raw.replay !== undefined) {
+    console.warn(
+      '[agent-commerce] authorization.ap2.replay.path is deprecated: the receipt database holds AP2 mandate holds. The first start imports this file and keeps it locked while the gateway runs. Remove the key once no 2.5.x gateway uses the file; 3.0.0 stops reading it.',
     );
   }
 
@@ -73,6 +79,7 @@ export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | 
     raw.trust?.checkoutIssuers,
     'authorization.ap2.trust.checkoutIssuers',
   );
+  const receipts = normalizeReceipts(raw, { mandateIssuers, checkoutIssuers }, publicBaseUrl);
 
   return {
     enabled: true,
@@ -92,8 +99,35 @@ export function normalizeAp2(raw: RawAp2 | undefined): Ap2AuthorizationConfig | 
       raw.requireMandateExpiry ?? false,
       'authorization.ap2.requireMandateExpiry',
     ),
-    replay: { path: raw.replay.path },
+    ...(raw.replay !== undefined ? { replay: { path: raw.replay.path } } : {}),
+    ...(receipts !== undefined ? { receipts } : {}),
   };
+}
+
+// Skip signing key and issuer validation when receipts are disabled
+function normalizeReceipts(
+  raw: RawAp2,
+  trust: EnabledAp2Config['trust'],
+  publicBaseUrl: string,
+): Ap2ReceiptsConfig | undefined {
+  const at = 'authorization.ap2.receipts';
+  const block = raw.receipts;
+  if (block === undefined || !toBoolean(block.enabled, `${at}.enabled`)) return undefined;
+  if (raw.replay !== undefined) {
+    throw ap2Invalid(
+      at,
+      `${at} cannot be enabled while the deprecated authorization.ap2.replay.path is set. Start once with receipts off to import that file, remove the key, then enable receipts.`,
+    );
+  }
+  if (block.signingKey === undefined) {
+    throw ap2Invalid(`${at}.signingKey`, `${at}.signingKey is required when receipts are enabled`);
+  }
+  parseReceiptSigningKey(block.signingKey, trust, `${at}.signingKey`);
+  const issuer =
+    block.issuer !== undefined
+      ? checkReceiptIssuer(block.issuer, `${at}.issuer`)
+      : checkReceiptIssuer(publicBaseUrl, 'merchant.publicBaseUrl');
+  return { signingKey: block.signingKey, issuer };
 }
 
 // Both issuer lists must be non-empty when AP2 is on: verification checks the
@@ -160,7 +194,7 @@ function validateJwk(
     // operator needs to hear about specifically
     if (member === 'd' || member === 'k') {
       fail(
-        `carries private key material ("${member}"). The gateway verifies signatures and never produces them; publish only the public half. Treat the pasted key as compromised and rotate it.`,
+        `carries private key material ("${member}"). The gateway verifies issuer signatures with public keys only: publish only the public half. Its own receipt signing key goes in authorization.ap2.receipts.signingKey. Treat the pasted key as compromised and rotate it.`,
       );
     }
     fail(
@@ -214,28 +248,33 @@ function validateJwk(
   return normalized;
 }
 
-// The AP2 replay store gets its own SQLite file. Reserved mandates, payment
-// attempts and ACP idempotency records have different schemas and retention
-// rules, and a shared file means a migration conflict at startup or a shared
-// write lock on the settlement path.
-export function validateReplayStoreIsolated(
-  replayPath: string,
-  receiptsPath: string,
+// Legacy imports hold write locks, so reject source paths whose resolved
+// path matches another source or the receipt database
+export function validateLegacyStoresIsolated(
+  ap2: Ap2AuthorizationConfig | undefined,
   acp: AcpProtocolConfig,
+  receiptsPath: string,
 ): void {
-  // Every `:memory:` handle is its own private database, so equal strings do
-  // not collide
-  if (replayPath === ':memory:') return;
-
+  const files: [string, string | undefined][] = [
+    ['authorization.ap2.replay.path', ap2?.enabled ? ap2.replay?.path : undefined],
+    ['protocols.acp.idempotency.path', acp.enabled ? acp.idempotency.path : undefined],
+  ];
   const others: [string, string][] = [['storage.receipts.path', receiptsPath]];
-  if (acp.enabled) others.push(['protocols.acp.idempotency.path', acp.idempotency.path]);
-
-  for (const [otherPath, other] of others) {
-    if (replayPath !== other) continue;
-    throw ap2Invalid(
-      'authorization.ap2.replay.path',
-      `authorization.ap2.replay.path is the same file as ${otherPath} ("${replayPath}") - the AP2 replay store keeps its own schema and must not share a database with another store`,
+  for (const [key, path] of files) {
+    // Every `:memory:` handle is its own private database, so equal strings do
+    // not collide
+    if (path === undefined || path === ':memory:') continue;
+    const clash = others.find(
+      ([, other]) => other !== ':memory:' && resolve(other) === resolve(path),
     );
+    if (clash !== undefined) {
+      throw new CommerceError(
+        'CONFIG_INVALID',
+        `${key} is the same file as ${clash[0]} ("${resolve(path)}") - a deprecated store file is imported into the receipt database and then locked, so it must be a separate file`,
+        { details: { path: key } },
+      );
+    }
+    others.push([key, path]);
   }
 }
 

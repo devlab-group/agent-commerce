@@ -25,10 +25,10 @@
  * to make.
  */
 import { z } from 'zod';
-import { CommerceError } from '../../core';
 import { isRecord } from '../../core/is-record';
 import { A2A_JSON_MEDIA_TYPE } from './constants';
 import { A2A_ERROR_CONTENT_TYPE_NOT_SUPPORTED, A2A_ERROR_TASK_NOT_FOUND } from './jsonrpc';
+import { invalid, unsupported } from './params';
 
 // The only role a request message may carry. A2A v1 spells roles this way
 const A2A_USER_ROLE = 'ROLE_USER';
@@ -55,19 +55,18 @@ export interface A2aInvocation {
 }
 
 /**
- * Shape only; every semantic rule is checked below, where the failure can name
- * itself. Parts stay untyped records: zod would collapse a file part and a
- * malformed one into the same union failure.
+ * Check shape here and semantic rules separately so errors identify the failed
+ * rule. Keep array elements `unknown` until length checks run. Typed elements
+ * could allocate one Zod issue per bad entry in a large array, although only
+ * one part and no task references are supported.
  */
-const UnknownRecord = z.record(z.string(), z.unknown());
-
 const MessageSchema = z.object({
   role: z.string(),
   messageId: z.string().optional(),
-  parts: z.array(UnknownRecord),
+  parts: z.array(z.unknown()),
   taskId: z.string().optional(),
   contextId: z.string().optional(),
-  referenceTaskIds: z.array(z.string()).optional(),
+  referenceTaskIds: z.array(z.unknown()).optional(),
 });
 
 const ParamsSchema = z.object({
@@ -76,29 +75,43 @@ const ParamsSchema = z.object({
   contextId: z.string().optional(),
 });
 
-function invalid(message: string): CommerceError {
-  return new CommerceError('INPUT_INVALID', message);
-}
+/** SendMessage parameters with a validated message shape, id and role */
+export type A2aMessageParams = z.infer<typeof ParamsSchema> & {
+  readonly message: { readonly messageId: string };
+};
 
-function unsupported(message: string, a2aErrorCode?: number): CommerceError {
-  return new CommerceError(
-    'PROTOCOL_UNSUPPORTED',
-    message,
-    a2aErrorCode !== undefined ? { details: { a2aErrorCode } } : {},
-  );
+/**
+ * Validate message shape, a non-empty `messageId` and the user role before
+ * looking up any named task
+ */
+export function readMessage(rawParams: unknown): A2aMessageParams {
+  const parsed = ParamsSchema.safeParse(rawParams);
+  if (!parsed.success) {
+    throw invalid(
+      'Request must carry a "message" with a "role" and a "parts" array of structured data parts.',
+    );
+  }
+  const message = parsed.data.message;
+  // A2A requires a message id. This adapter also rejects an empty one
+  if (message.messageId === undefined || message.messageId.length === 0) {
+    throw invalid('Message must carry a non-empty "messageId".');
+  }
+  const roleProblem = userRoleProblem(message.role);
+  if (roleProblem !== undefined) throw invalid(roleProblem);
+  return parsed.data as A2aMessageParams;
 }
 
 /**
  * Continuation is refused rather than ignored: a caller resuming a task would
  * otherwise get a fresh, independently billed execution back and no signal
- * that their task id meant nothing here. Since this adapter stores no tasks,
- * it returns `TaskNotFoundError` for every supplied task id.
+ * that their task id meant nothing here. The adapter handles pending and
+ * retained task ids first; any task id reaching this check is unknown or expired.
  */
-function assertNoContinuation(params: z.infer<typeof ParamsSchema>): void {
+function assertNoContinuation(params: A2aMessageParams): void {
   const message = params.message;
   if (params.taskId !== undefined || message.taskId !== undefined) {
     throw unsupported(
-      'Task not found: tasks are not persisted, so send a request with no taskId.',
+      'Task not found: send the message without a taskId to start a new task.',
       A2A_ERROR_TASK_NOT_FOUND,
     );
   }
@@ -150,24 +163,12 @@ function assertSupportedPart(part: Record<string, unknown>): void {
  * a `CommerceError`. Pure: it resolves no resource and touches no payment.
  */
 export function parseInvocation(rawParams: unknown): A2aInvocation {
-  const parsed = ParamsSchema.safeParse(rawParams);
-  if (!parsed.success) {
-    throw invalid(
-      'Request must carry a "message" with a "role" and a "parts" array of structured data parts.',
-    );
-  }
-  const params = parsed.data;
+  const params = readMessage(rawParams);
   const message = params.message;
-  // A2A requires a message id. This adapter also rejects an empty one.
-  if (message.messageId === undefined || message.messageId.length === 0) {
-    throw invalid('Message must carry a non-empty "messageId".');
-  }
   const messageId = message.messageId;
 
   assertNoContinuation(params);
 
-  const roleProblem = userRoleProblem(message.role);
-  if (roleProblem !== undefined) throw invalid(roleProblem);
   if (message.parts.length === 0) {
     throw invalid('Message carries no parts: send exactly one structured data part.');
   }
@@ -179,6 +180,7 @@ export function parseInvocation(rawParams: unknown): A2aInvocation {
 
   const part = message.parts[0];
   if (part === undefined) throw invalid('Message carries no parts.');
+  if (!isRecord(part)) throw invalid('Message part must be a JSON object.');
   assertSupportedPart(part);
 
   const data = part['data'];

@@ -4,9 +4,9 @@
 Mandate before a paid resource settles. AP2 is disabled unless configured with
 `enabled: true`.
 
-This is merchant-side mandate verification, not a complete AP2 Merchant
-implementation. The AP2 provider verifies closed mandates but does not issue
-mandates or signed Checkout Receipts.
+The gateway verifies closed mandates from configured trusted issuers.
+Enable `authorization.ap2.receipts` to sign
+[Checkout Receipts](#checkout-receipts) for eligible outcomes.
 
 | Property      | Supported value                                           |
 | ------------- | --------------------------------------------------------- |
@@ -59,6 +59,14 @@ recording the payment attempt fails, the pipeline releases the mandate before
 settlement. A backend failure under the `authorization` flow also releases the
 mandate because settlement has not started. Otherwise the settlement outcome
 determines its final state.
+
+On a resource with [`idempotency.redelivery`](../configuration.md#resources), a
+retry with the purchase's client key and original authorization submission,
+byte for byte, can retrieve the stored response. The mandate is not verified
+or reserved again because the purchase consumed it. A missing or different
+mandate prevents redelivery, as does a purchase made before the resource
+required one. See
+[retry after a lost response](../payment-flow.md#retry-after-a-lost-response).
 
 ## Agent Commerce checkout profile
 
@@ -243,8 +251,10 @@ requires `iat` and `exp`.
 
 ## Replay states
 
-AP2 replay state lives in its own SQLite database at
-`authorization.ap2.replay.path`.
+The configured gateway keeps AP2 replay state in the receipt database. To
+import a 2.5 file, keep `authorization.ap2.replay.path` set when running
+2.6.0 `start`; see
+[Deprecated store files](../storage.md#deprecated-store-files).
 
 A mandate's replay reference hashes its issuer-signed SD-JWT token, so
 selective-disclosure variants share a reference. Another valid signature can
@@ -264,6 +274,22 @@ only released rows. A crash between settlement and the final replay-state
 update leaves the row reserved, favoring a refused retry over a possible second
 payment.
 
+After payment resolution, `agent-commerce reconcile` and manual resolution
+(`agent-commerce resolve` or `POST /api/payment-attempts/:id/resolve`) can move
+pending `reserved` or `uncertain` holds to `consumed` for a settled payment or
+`released` for a rejected one. These updates leave `consumed` and `released`
+rows unchanged; a released mandate can still be reserved again. Both paths
+pass the reserving request ID, so a late release cannot change a later
+request's reservation.
+
+A request that stops before reserving a payment attempt can leave a
+`reserved` hold with no current or archived attempt. The pipeline reserves
+an attempt before calling settlement. With AP2 enabled, `reconcile` attempts
+to release these orphan holds once their last update is older than
+`--min-age`. The report's `orphanHolds` lists the scanned holds and release
+results; dry runs only list them, at most one page. The age threshold reduces
+races with active requests; it does not prove a request has finished.
+
 ## Receipt data
 
 A receipt stores a digest and reconciliation identifiers:
@@ -281,6 +307,9 @@ A receipt stores a digest and reconciliation identifiers:
   }
 }
 ```
+
+When the purchase has a signed Checkout Receipt, the authorization record
+stores it at `metadata.receipt`. Redelivery reuses the stored receipt.
 
 The built-in gateway does not persist the presentation, disclosures, checkout
 JWT or `Agent-Authorization` header. Its logger redacts the header, and receipt
@@ -332,6 +361,119 @@ resource validation, hashing and backend execution.
 With the A2A x402 extension, a payment message can carry the mandate when the
 first message did not; see [x402 extension](a2a.md#x402-extension).
 
+## Checkout Receipts
+
+Checkout Receipts are experimental and off by default. Set
+`authorization.ap2.receipts.enabled` to `true` to sign and return receipts
+for eligible outcomes on resources that require AP2.
+
+| Outcome                                                              | Receipt                                                              |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| payment settled and the response was delivered                       | `Success` with `order_id`                                            |
+| payment settled and delivery failed                                  | `Success` with `order_id` and `agent_commerce: { delivered: false }` |
+| a refusal due to a problem with the mandate itself                   | `Error` with `error` and `error_description`                         |
+| a repeat presentation with a stored receipt                          | the stored receipt, returned before mandate verification             |
+
+The gateway skips receipt issuance for a missing or refused payment proof
+(402), a missing mandate (`AUTHORIZATION_REQUIRED`), an unavailable
+verifier or store (503), or a reserved or uncertain hold (409). It also
+skips issuance when settlement is refused, never submitted or uncertain,
+or the backend fails before settlement. If no receipt is already stored,
+a refused presentation of a reserved, consumed or uncertain mandate
+produces no `Error` receipt. This avoids inviting an overlapping purchase
+while the mandate is held or already spent.
+
+Some refusals leave the same mandate eligible for another request. A
+purchase mismatch, a missing or extra disclosure, or a token that may
+become valid later can produce a refusal without a receipt. The gateway
+ignores mandates sent to resources that require none.
+
+### Claims
+
+The gateway signs receipts as compact JWS with ES256. This example shows
+the header and claims for `Success`.
+
+```text
+{ "alg": "ES256", "typ": "JWT", "kid": "<RFC 7638 thumbprint>" }
+{
+  "status": "Success",
+  "iss": "https://merchant.example",
+  "iat": 1796216400,
+  "reference": "<base64url SHA-256 of the mandate JWT>",
+  "order_id": "<transactionId>"
+}
+```
+
+`reference` is the base64url-encoded SHA-256 digest of the closed
+mandate's issuer-signed JWT. It uses the same JWT that the AP2 SDK extracts
+with `MandateClient.get_closed_mandate_jwt`, so the reference stays stable
+across disclosure sets. On `Success`, `order_id` holds the gateway's
+`transactionId`. An `Error` receipt carries an `error` code and the refusal's
+fixed client message in `error_description`.
+
+| `error`                 | Refusals                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_credential`    | a malformed mandate or checkout JWT, an untrusted issuer or key, a failed signature, invalid claims, expiry or an audience mismatch                     |
+| `invalid_mandate`       | a `checkout_hash` mismatch or an unsupported mandate type such as `mandate.payment.1`                                                                   |
+| `unresolved_constraint` | an open mandate, `constraints`, a `cnf` binding or a chain whose final JWT is a delegation hop                                                          |
+
+Only failures in the signed mandate or checkout JWT qualify a refusal
+receipt for storage. A refusal that depends on configured trust lists,
+keys or audience can carry a signed receipt while leaving the mandate
+eligible for verification after a config change. SQLite keeps the first
+receipt for each reference. If a later write finds that receipt, the
+provider returns the stored receipt or refusal outcome.
+
+### Carriers
+
+| Surface | Carrier                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------- |
+| HTTP    | `Agent-Authorization-Receipt` response header, exposed to allowed origins through CORS        |
+| MCP     | `_meta["agent-commerce/authorization-receipt"]`                                               |
+| A2A     | `agent-commerce/authorization-receipt` in the artifact metadata of a completed or failed task |
+
+Delivered and redelivered results can carry a receipt, as can mandate
+refusals (HTTP 403 or 409) and backend failures after `upfront` settlement
+(HTTP 502). Payment-required results and HTTP 402 errors omit it. A2A
+`GetTask` returns the receipt when it returns a stored task with one.
+
+### Verifying a receipt
+
+Read `authorization.ap2.receipts` from `GET /.well-known/agent-commerce`.
+The gateway publishes the `issuer`, one public JWK in `keys` and the
+feature `status`. Use the published issuer and the key that matches the
+receipt header's `kid`. Config loading requires a receipt key separate
+from both AP2 trust lists.
+
+The AP2 SDK's `ReceiptClient.verify_receipt` verifies the gateway's receipt
+fixtures when given a public JWK and an explicit reference callback. It
+returns a verdict. Read `agent_commerce.delivered` from the verified JWT
+payload.
+[AP2 #360](https://github.com/google-agentic-commerce/AP2/issues/360), [AP2 #367](https://github.com/google-agentic-commerce/AP2/issues/367)
+
+Discovery publishes the active key. After rotating it, keep the previous
+public key with the receipts it signed.
+
+### Late receipts
+
+An uncertain settlement returns HTTP 502 without a receipt. If
+`reconcile` or `resolve` consumes the hold for a settled payment, it
+attempts to store a `Success` receipt. It marks the receipt undelivered
+unless the journal shows `delivered` with a saved receipt ID. Any receipt
+already stored for that mandate is kept.
+
+A failed receipt write or a stop between hold consumption and receipt
+issuance leaves the journal hold pending. `reconcile` retries issuance
+once the transaction leaves `delivery-started`, after completion or the
+backend deadline. A repeated write failure keeps the hold pending and
+reports `provider_error`.
+
+Over HTTP, a spent proof can return 402 with a fresh challenge. To retrieve
+the stored receipt, present the same mandate with a fresh proof. The gateway
+verifies the proof, then returns 409 `AUTHORIZATION_REPLAYED` with the
+receipt before settlement. With `idempotency.redelivery`, use a new
+`payment-identifier` if the prior key is still unresolved.
+
 ## Configuration and lifecycle
 
 See [configuration.md](../configuration.md#authorizationap2) for the YAML schema
@@ -345,40 +487,100 @@ npm install @devlab.group/agent-commerce jose @sd-jwt/core canonicalize
 ```
 
 `agent-commerce doctor` reports the AP2 pin, trusted issuer ids and key
-counts, replay-store status, gated resources and unsupported list.
-`GET /.well-known/agent-commerce` reports the descriptor under
-`authorizationProviders`.
+counts, where holds are stored, gated resources and unsupported list.
+When AP2 is enabled, `doctor` also checks whether the gateway advertises the
+receipt issuer and key ID from local config. `GET /.well-known/agent-commerce`
+lists the AP2 descriptor under `authorizationProviders` and publishes the
+issuer and public verification key under `authorization.ap2.receipts` when
+receipt signing is enabled.
 
 Whoever creates an AP2 provider must call `close()`. The application
 composition root does so after `gateway.close()`; `createGateway()` itself
 does not close authorization providers.
 
+## Pins
+
+<!-- support-record:begin pins -->
+
+| Pin                         | Value                                                                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pinned revision             | v0.2.0, tag 2026-04-28, commit `b4587ac`; Direct mode                                                                                                            |
+| Upstream source             | [`google-agentic-commerce/AP2@b4587ac1`](https://github.com/google-agentic-commerce/AP2/tree/b4587ac1d055888a73b4b21750973cffba961793)                           |
+| Declared stable upstream    | no                                                                                                                                                               |
+| Upstream wording            | "Standardization of the specification will continue within the Agentic Authentication Technical and Payments Technical Working Groups in FIDO" (read 2026-11-17) |
+| `jose`                      | `6.2.12`, optional peer                                                                                                                                          |
+| `@sd-jwt/core`              | `0.20.1`, optional peer                                                                                                                                          |
+| `canonicalize`              | `5.0.0`, optional peer                                                                                                                                           |
+| `tests/fixtures/ap2/v0.2.0` | vendored from `b4587ac1`                                                                                                                                         |
+
+<!-- support-record:end -->
+
+## Deviations
+
+Each entry identifies a difference from AP2 v0.2.0 and the tests that cover
+it.
+
+<!-- support-record:begin deviations -->
+
+- **AP2 v0.2.0 `specification.md` §Checkout Mandate, §Verification**: AP2 requires a Checkout Receipt on every accepted or rejected mandate, including each failed verification step. Some refusals leave the mandate available for another request. The gateway releases the hold after a refused or unsubmitted settlement, a backend failure before settlement, or a resolution of `rejected`. A purchase mismatch or a token that may become valid later also leaves the mandate unspent. A final receipt in these cases could prevent a retry or conflict with a later `Success`. If no receipt is already stored, the gateway also omits refusal receipts for reserved, consumed or uncertain holds. An `Error` could imply reuse is safe or conflict with the purchase's eventual `Success`. Tests: `tests/integration/ap2-x402-conformance.test.ts`, `tests/unit/authorization-ap2/receipts.test.ts`.
+- **AP2 v0.2.0 `specification.md` §Dispute; `agent_authorization.md` Mandate Receipt `reference`**: The gateway uses the base64url-encoded SHA-256 digest of the closed mandate's issuer-signed JWT. It takes the last `~~` segment up to its first `~`, matching the SDK's `MandateClient.get_closed_mandate_jwt`. The specification uses the `sd_hash` calculation, which includes the presented disclosures and can change with each selection. Reported upstream: [AP2 #405](https://github.com/google-agentic-commerce/AP2/issues/405) and [PR #406](https://github.com/google-agentic-commerce/AP2/pull/406), which proposes using the SDK calculation in §Dispute. Tests: `tests/unit/authorization-ap2/receipts.test.ts`, `tests/unit/authorization-ap2/sdk-vectors.test.ts`.
+- **AP2 v0.2.0 `agent_authorization.md` Mandate Receipt `result`**: The gateway uses `status` with `Success` or `Error`, matching the v0.2.0 `checkout_receipt.json` schema and the SDK's `CheckoutReceipt` model. The specification text uses `result` with `success` or `error`. Reported upstream: [AP2 #374](https://github.com/google-agentic-commerce/AP2/issues/374). Tests: `tests/unit/authorization-ap2/receipts.test.ts`, `tests/unit/authorization-ap2/sdk-vectors.test.ts`.
+- **AP2 v0.2.0 `agent_authorization.md` Errors**: The gateway uses `invalid_mandate` for unsupported mandate types such as `mandate.payment.1`. AP2 has no error specific to an unsupported type. `mandates_not_supported` means the action does not accept mandates at all. An open mandate, a constraint or an agent key binding gets `unresolved_constraint`. Tests: `tests/unit/authorization-ap2/receipts.test.ts`.
+- **AP2 v0.2.0 `agent_authorization.md` Errors; `flows.md` and `specification.md` on overlapping mandates**: When payment settles and delivery fails, the gateway returns `Success` with `agent_commerce: { delivered: false }`. AP2 has no error code for this outcome. An `Error` could lead the agent to present an overlapping mandate after payment has already settled. Tests: `tests/unit/core/execution/pipeline-authorization.test.ts`, `tests/integration/ap2-x402-conformance.test.ts`, `tests/e2e/authorization/ap2-x402.e2e.test.ts`.
+
+<!-- support-record:end -->
+
 ## Not implemented
 
-`src/authorization/ap2/descriptor.ts` is authoritative for the unsupported list
-published through discovery and `doctor`. The broader implementation limits are:
+The AP2 descriptor in `GET /.well-known/agent-commerce` lists these names in
+`unsupported`, and `agent-commerce doctor` prints them when AP2 is enabled:
 
-- autonomous mode and open Checkout Mandates (`mandate.checkout.open.1`)
-- Payment Mandates (`mandate.payment.1`)
-- spending-constraint evaluation
-- `cnf`-bound agent keys, delegation chains and key-binding JWTs
-- User Credential delegation through OpenID4VP
-- JWKS, issuer metadata, remote key discovery or remote revocation
-- key rotation without a config change
-- signatures other than ES256 or digests other than SHA-256
-- mandate issuance or signed AP2 Checkout Receipts
-- an AP2 transport adapter or `/.well-known/ap2`
-- AP2 as a payment rail
-- AP2 over ACP
+<!-- support-record:begin exclusions -->
 
-Open mandates are refused because their spending constraints are not evaluated.
+- `autonomous mode`
+- `open checkout mandates (mandate.checkout.open.1)`: Rejected because the provider does not evaluate spending constraints.
+- `payment mandates (mandate.payment.1)`
+- `spending constraint evaluation`
+- `cnf-bound agent keys`
+- `user credential delegation (OpenID4VP)`
+- `delegation chains and key-binding JWTs`
+- `JWKS and any key discovery by URL (jku, x5u)`: Operators supply all keys in config.
+- `issuer metadata fetching`
+- `remote revocation`
+- `key rotation without a config change`
+- `signature algorithms other than ES256`
+- `digest algorithms other than sha-256`
+- `mandate issuance`
+- `AP2 transport adapter or /.well-known/ap2`: HTTP, MCP and A2A carry the mandate in the gateway's own carriers; AP2 v0.2.0 defines none.
+- `AP2 as a payment rail`
+- `AP2 over the ACP checkout adapter`
+
+<!-- support-record:end -->
+
+The descriptor includes these Checkout Receipt exclusions in `unsupported`
+regardless of the receipt setting.
+
+<!-- support-record:begin exclusions:checkout-receipts -->
+
+- `Payment Receipts`: In AP2, the payment processor issues these receipts.
+- `receipt verification`: Clients verify signed Checkout Receipts with the published public key.
+- `earlier receipt keys after a rotation`: Discovery publishes the active key. Keep earlier public keys with the receipts they signed.
+- `receipt key discovery outside /.well-known/agent-commerce`: The gateway publishes the key in its discovery document. AP2 v0.2.0 leaves key discovery to the integration.
+- `receipts for a mandate on a resource that requires none`: The pipeline processes the purchase without applying AP2 to the supplied mandate.
+- `checking checkout_hash against the merchant's latest checkout JWT`: The gateway verifies the checkout JWT in the presentation. Comparing it with the merchant's latest checkout is the merchant's responsibility.
+- `the mandates_not_supported receipt error`: The gateway accepts mandates only on resources that require them.
+- `presentations kept as dispute evidence`: Authorization records keep the mandate reference, issuer IDs and checkout ID. [AP2 PR #406](https://github.com/google-agentic-commerce/AP2/pull/406) proposes retaining the closed mandate's disclosures for disputes.
+
+<!-- support-record:end -->
 
 ## Code map
 
 | Path                                             | Responsibility                                     |
 | ------------------------------------------------ | -------------------------------------------------- |
 | `src/authorization/ap2/`                         | verifier, trust, purchase binding and replay store |
+| `src/authorization/ap2/receipts.ts`              | Checkout Receipt signing and lookup                |
+| `src/authorization/ap2/receipt-key.ts`           | signing key validation and receipt reference       |
 | `src/core/domain/authorization.ts`               | generic authorization contract                     |
 | `src/core/execution/pipeline/admission.ts`       | verification and reservation ordering              |
-| `tests/integration/ap2-x402-conformance.test.ts` | end-to-end refusal cases                           |
+| `tests/integration/ap2-x402-conformance.test.ts` | refusal and receipt cases through the gateway      |
 | `tests/e2e/authorization/`                       | on-chain gated settlement                          |

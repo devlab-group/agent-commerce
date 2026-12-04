@@ -9,6 +9,7 @@
  * The chain is an ephemeral Anvil this file spawns. The merchant backend is
  * stubbed, because everything in front of it is under test.
  */
+import { PERMIT2_ADDRESS } from '@x402/evm';
 import { Challenge, Credential, Receipt } from 'mppx';
 import { charge as clientCharge } from 'mppx/evm/client';
 import { createTestClient, http, type LocalAccount } from 'viem';
@@ -242,6 +243,10 @@ describe('MPP settlement - real local chain', () => {
   it('1. a credential from the mppx client settles on chain, delivers once and returns a Payment-Receipt', async () => {
     const { gateway, store } = await startGateway();
     const credential = await mppCredential(gateway);
+    const { request } = Credential.deserialize(credential).challenge;
+    expect((request as MutableCredential['challenge']['request']).methodDetails).toMatchObject({
+      permit2Address: PERMIT2_ADDRESS,
+    });
     const before = await balances();
     const callsBefore = backendCalls;
 
@@ -447,14 +452,18 @@ describe('MPP settlement - real local chain', () => {
       uncertain = await invoke(gateway, { authorization: credential });
       pending = await balances();
     } finally {
-      // Re-enabling automine also mines what is pending
       await chain.setAutomine(true);
+      // Mine the pending broadcast now rather than rely on the automine switch
+      await chain.mine({ blocks: 1 });
     }
 
     expect(uncertain.statusCode).toBe(502);
     expect(uncertain.body['code']).toBe('PAYMENT_SETTLEMENT_FAILED');
     const details = uncertain.body['details'] as Record<string, unknown>;
     expect(details['settlementUncertain']).toBe(true);
+    // A throw before anything was sent is also uncertain; this case needs the broadcast
+    const txHash = details['transactionHash'];
+    expect(txHash).toMatch(/^0x[0-9a-f]{64}$/);
     // The default upfront flow settles first, so the backend never ran
     expect(backendCalls).toBe(callsBefore);
     expect(uncertain.body).not.toHaveProperty('report');
@@ -470,7 +479,7 @@ describe('MPP settlement - real local chain', () => {
       before,
       after: await balances(),
       amountBaseUnits: ONE_USDC,
-      txHash: details['transactionHash'] as string,
+      txHash: txHash as string,
     });
   }, 150_000);
 

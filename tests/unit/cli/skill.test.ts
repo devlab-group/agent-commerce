@@ -14,7 +14,8 @@ import { RawConfigSchema } from '../../../src/config/schema/raw';
 import { createCapturingIo } from './fixtures';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const skillDir = join(root, 'skills', 'agent-commerce');
+const pluginDir = join(root, 'plugins', 'agent-commerce-gateway');
+const skillDir = join(pluginDir, 'skills', 'agent-commerce');
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 const manifest = readJson<{ name: string; version: string; license: string }>(
   join(root, 'package.json'),
@@ -62,24 +63,25 @@ function merge(base: unknown, patch: unknown): unknown {
 }
 
 // Every key path the config schema accepts, with `*` for a record key
-function schemaPaths(schema: z.ZodTypeAny, prefix: string[] = [], out = new Set<string>()) {
+function schemaPaths(schema: z.ZodType, prefix: string[] = [], out = new Set<string>()) {
   if (prefix.length > 8) return out;
   if (prefix.length > 0) out.add(prefix.join('.'));
-  const def = schema._def as Record<string, unknown>;
-  const inner = [def['innerType'], def['schema'], def['type'], def['in'], def['out']];
+  // Optional, nullable and default wrappers keep their schema in `innerType`, pipes in `in` and `out`
+  const def = schema._def as unknown as Record<string, unknown>;
+  const inner = [def['innerType'], def['in'], def['out']];
   if (schema instanceof z.ZodObject) {
-    for (const [key, value] of Object.entries(schema.shape as Record<string, z.ZodTypeAny>)) {
+    for (const [key, value] of Object.entries(schema.shape as Record<string, z.ZodType>)) {
       schemaPaths(value, [...prefix, key], out);
     }
   } else if (schema instanceof z.ZodRecord) {
-    schemaPaths(schema.valueSchema as z.ZodTypeAny, [...prefix, '*'], out);
+    schemaPaths(schema.valueType as z.ZodType, [...prefix, '*'], out);
   } else if (schema instanceof z.ZodUnion || schema instanceof z.ZodDiscriminatedUnion) {
-    for (const option of schema.options as z.ZodTypeAny[]) schemaPaths(option, prefix, out);
+    for (const option of schema.options as z.ZodType[]) schemaPaths(option, prefix, out);
   } else if (schema instanceof z.ZodIntersection) {
-    schemaPaths(schema._def.left, prefix, out);
-    schemaPaths(schema._def.right, prefix, out);
+    schemaPaths(schema._def.left as z.ZodType, prefix, out);
+    schemaPaths(schema._def.right as z.ZodType, prefix, out);
   } else if (schema instanceof z.ZodLazy) {
-    schemaPaths(schema.schema, prefix, out);
+    schemaPaths(schema.unwrap() as z.ZodType, prefix, out);
   } else if (!(schema instanceof z.ZodArray)) {
     for (const next of inner) if (next instanceof z.ZodType) schemaPaths(next, prefix, out);
   }
@@ -234,7 +236,7 @@ describe('agent skill', () => {
 
 describe('Claude Code plugin', () => {
   const plugin = readJson<{ name: string; version: string; license: string }>(
-    join(root, '.claude-plugin', 'plugin.json'),
+    join(pluginDir, '.claude-plugin', 'plugin.json'),
   );
   const marketplace = readJson<{ name: string; plugins: { name: string; source: string }[] }>(
     join(root, '.claude-plugin', 'marketplace.json'),
@@ -246,10 +248,59 @@ describe('Claude Code plugin', () => {
     expect(plugin.license).toBe(manifest.license);
   });
 
-  it('is listed in the marketplace from the repository root, beside the skill', () => {
+  it('is listed in the marketplace from its own folder, which holds the skill', () => {
+    // Installs copy only the plugin folder: the skill must be inside it, and
+    // the repository's package.json and lockfile must stay outside it
     expect(marketplace.plugins).toEqual([
-      expect.objectContaining({ name: plugin.name, source: '.' }),
+      expect.objectContaining({ name: plugin.name, source: './plugins/agent-commerce-gateway' }),
     ]);
-    expect(existsSync(join(root, 'skills', plugin.name, 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(skillDir, 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(pluginDir, 'README.md'))).toBe(true);
+    // The directory takes the listing icon from here when the plugin is first submitted
+    expect(existsSync(join(pluginDir, '.claude-plugin', 'icon.png'))).toBe(true);
+    expect(existsSync(join(pluginDir, 'package.json'))).toBe(false);
+  });
+});
+
+describe('Cursor plugin', () => {
+  const plugin = readJson<{
+    name: string;
+    displayName: string;
+    version: string;
+    description: string;
+    license: string;
+    logo: string;
+    skills: string;
+  }>(join(pluginDir, '.cursor-plugin', 'plugin.json'));
+  const claude = readJson<{ name: string; displayName: string; description: string }>(
+    join(pluginDir, '.claude-plugin', 'plugin.json'),
+  );
+  const marketplace = readJson<{ name: string; plugins: { name: string; source: string }[] }>(
+    join(root, '.cursor-plugin', 'marketplace.json'),
+  );
+
+  it('releases with the package version and matches the Claude Code plugin', () => {
+    expect(plugin.version).toBe(manifest.version);
+    expect(plugin.license).toBe(manifest.license);
+    expect(plugin).toMatchObject({
+      name: claude.name,
+      displayName: claude.displayName,
+      description: claude.description,
+    });
+  });
+
+  it('is listed in the marketplace from the same folder', () => {
+    expect(marketplace.plugins).toEqual([
+      expect.objectContaining({ name: plugin.name, source: './plugins/agent-commerce-gateway' }),
+    ]);
+  });
+
+  it('points at files inside the plugin folder', () => {
+    // Cursor requires relative manifest paths without `..`
+    for (const path of [plugin.logo, plugin.skills]) {
+      expect(path).not.toMatch(/^\/|^[a-z]+:|\.\./);
+      expect(existsSync(join(pluginDir, path))).toBe(true);
+    }
+    expect(existsSync(join(pluginDir, plugin.skills, 'agent-commerce', 'SKILL.md'))).toBe(true);
   });
 });

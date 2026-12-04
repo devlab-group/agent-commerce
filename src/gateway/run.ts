@@ -1,8 +1,8 @@
 /**
  * Concrete startup shared by `main.ts` and `agent-commerce start`.
  *
- * Await enabled rail, AP2 and MCP imports before opening replay stores, so
- * missing startup peers leave no database behind. Solana, NEAR and CDP loads
+ * Await enabled rail, AP2 and MCP imports before opening the receipt store,
+ * so missing startup peers leave no database behind. Solana and NEAR loads
  * begin during provider construction, but their errors surface in health
  * checks or requests. Store failures abort startup; adapter start failures
  * are isolated. `createGateway` accepts injected implementations without
@@ -45,7 +45,11 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
 
   const { core: logger } = createGatewayLogger({ name: config.merchant.id });
 
-  const paymentProviders = await createConfiguredPaymentProviders(config.payments, logger);
+  const paymentProviders = await createConfiguredPaymentProviders(
+    config.payments,
+    logger,
+    config.integrations,
+  );
   const ap2 = config.authorization?.ap2;
   const ap2Module = ap2?.enabled
     ? await importOptionalPeer('authorization.ap2', () => import('../authorization/ap2'))
@@ -55,17 +59,33 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
     ? await importOptionalPeer('protocols.mcp', () => import('../protocols/mcp'))
     : undefined;
 
+  // Import configured legacy files during init. Acquired write locks stay
+  // held until the store closes, blocking writers on those files.
+  const acp = config.protocols.acp;
+  const ap2Replay = ap2?.enabled ? ap2.replay?.path : undefined;
+  const acpIdempotency = acp.enabled ? acp.idempotency.path : undefined;
   const store: ReceiptStore = createSqliteReceiptStore({
     path: config.storage.receipts.path,
     logger,
+    legacyStores: {
+      ...(ap2Replay !== undefined ? { ap2Replay } : {}),
+      ...(acpIdempotency !== undefined ? { acpIdempotency } : {}),
+      enabled: { ap2: ap2?.enabled === true, acp: acp.enabled },
+    },
   });
-  await store.init();
+  try {
+    await store.init();
+  } catch (error) {
+    await store.close();
+    throw error;
+  }
 
-  // Built only when enabled: the constructor opens the replay database, so a
-  // disabled AP2 block creates no file and holds no handle
+  // Built only when enabled; mandates are held in the receipt store
   const authorizationProviders: Ap2AuthorizationProvider[] = [];
   if (ap2?.enabled && ap2Module !== undefined) {
-    authorizationProviders.push(ap2Module.createAp2AuthorizationProvider({ config: ap2, logger }));
+    authorizationProviders.push(
+      ap2Module.createAp2AuthorizationProvider({ config: ap2, logger, store }),
+    );
   }
 
   // Config validation already rejects a paid resource with no enabled rail;
@@ -88,7 +108,16 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
 
   const protocolAdapters: ProtocolAdapter[] = [];
   if (mcpModule !== undefined) {
-    protocolAdapters.push(mcpModule.createMcpAdapter({ mountPath: mcp.mountPath }));
+    // The registry's `server.json` defines `version` as `Implementation.version`:
+    // a listed server reports the listing's name and version at `initialize`
+    protocolAdapters.push(
+      mcpModule.createMcpAdapter({
+        mountPath: mcp.mountPath,
+        ...(mcp.registry !== undefined
+          ? { serverName: mcp.registry.name, serverVersion: mcp.registry.version }
+          : {}),
+      }),
+    );
   }
   if (config.protocols.a2a.enabled) {
     protocolAdapters.push(
@@ -97,11 +126,12 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
         // The Agent Card names the merchant, not the software: a client
         // picking between agents is choosing whose resources to buy
         agentName: config.merchant.name,
+        store,
+        ...(config.protocols.a2a.tasks !== undefined ? { tasks: config.protocols.a2a.tasks } : {}),
       }),
     );
   }
 
-  const acp = config.protocols.acp;
   if (acp.enabled) {
     protocolAdapters.push(
       createAcpAdapter({
@@ -109,6 +139,7 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
         token: acp.auth.token,
         operations: acp.checkout.operations,
         idempotency: acp.idempotency,
+        store,
         ...(acp.discovery !== undefined ? { discovery: acp.discovery } : {}),
       }),
     );
@@ -172,9 +203,15 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
     console.log('');
   }
 
+  // The first signal waits for in-flight requests and A2A background tasks
+  // without a time limit.
+  // A second exits immediately with status 1, skipping cleanup as a crash would.
   let shuttingDown = false;
   const shutdown = (signal: string): void => {
-    if (shuttingDown) return;
+    if (shuttingDown) {
+      logger.warn({ signal }, 'second signal, exiting without waiting for in-flight requests');
+      process.exit(1);
+    }
     shuttingDown = true;
     logger.info({ signal }, 'shutting down');
     void (async () => {

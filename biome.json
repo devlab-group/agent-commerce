@@ -18,7 +18,11 @@
       "!contracts/lib",
       "!package-lock.json",
       "!src/protocols/acp/spec",
-      "!tests/fixtures/acp"
+      "!tests/fixtures/acp",
+      "!tests/fixtures/a2a",
+      "!tests/fixtures/ap2/v0.2.0/schemas",
+      "!tests/fixtures/mcp-registry",
+      "!tests/integration/goldens"
     ]
   },
   "formatter": {

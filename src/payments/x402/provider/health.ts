@@ -2,12 +2,15 @@
 
 import type { SupportedKind } from '@x402/core/types';
 import { PERMIT2_ADDRESS, x402ExactPermit2ProxyAddress } from '@x402/evm';
+import { erc20Abi } from 'viem';
 import { type AdapterHealth, CommerceError } from '../../../core';
 import { redactedErrorText } from '../../../core/errors';
 import { isRecord } from '../../../core/is-record';
+import { gotNoAnswer } from '../../../core/no-answer';
 import { normalizeAddress } from '../addresses';
 import type { createLocalPublicClient } from '../chain';
 import type { FacilitatorBinding } from '../facilitator';
+import { jsonRpc } from '../json-rpc';
 import { describeDeploymentMode } from '../networks';
 import { x402OfferName } from '../options';
 import { HEALTH_TIMEOUT_MS, X402_VERSION } from './constants';
@@ -40,6 +43,18 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
       return {
         status: 'fail',
         detail: `No contract code found at configured asset address ${offer.asset}`,
+      };
+    }
+    // Decimals scale signed amounts; verify them on-chain, as for Solana and NEAR
+    const decimals = await healthClient.readContract({
+      address: offer.asset,
+      abi: erc20Abi,
+      functionName: 'decimals',
+    });
+    if (decimals !== offer.assetDecimals) {
+      return {
+        status: 'fail',
+        detail: `Token ${offer.asset} has ${decimals} decimals, configured ${offer.assetDecimals}`,
       };
     }
     // Permit2 offers settle through two contracts the merchant does not deploy
@@ -113,7 +128,7 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
     const { profile, rpcOrigin, binding } = offer;
     // A missing Solana peer fails readiness, not the first paid request
     const svmModule = await svm();
-    const genesis = await jsonRpc(offer.rpcUrl, 'getGenesisHash', []);
+    const genesis = await rpc(offer.rpcUrl, 'getGenesisHash', []);
     const cluster = typeof genesis === 'string' ? `solana:${genesis.slice(0, 32)}` : undefined;
     if (cluster !== offer.network) {
       return {
@@ -121,10 +136,7 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
         detail: `RPC at ${rpcOrigin} serves ${cluster ?? 'an unknown cluster'}, expected ${offer.network} (${profile.displayName})`,
       };
     }
-    const mint = await jsonRpc(offer.rpcUrl, 'getAccountInfo', [
-      offer.asset,
-      { encoding: 'base64' },
-    ]);
+    const mint = await rpc(offer.rpcUrl, 'getAccountInfo', [offer.asset, { encoding: 'base64' }]);
     const mintInfo = readMint(mint);
     if (mintInfo === undefined) {
       return {
@@ -146,7 +158,7 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
       offer.asset,
       tokenProgram,
     );
-    const account = await jsonRpc(offer.rpcUrl, 'getAccountInfo', [
+    const account = await rpc(offer.rpcUrl, 'getAccountInfo', [
       payeeAccount,
       { encoding: 'base64' },
     ]);
@@ -190,7 +202,7 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
     const { profile, rpcOrigin, binding, rpcUrl } = offer;
     // A missing NEAR peer fails readiness, not the first paid request
     await near();
-    const status = await jsonRpc(rpcUrl, 'status', []);
+    const status = await rpc(rpcUrl, 'status', []);
     const chainId = isRecord(status) ? status['chain_id'] : undefined;
     const expected = offer.network.slice('near:'.length);
     if (chainId !== expected) {
@@ -199,7 +211,7 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
         detail: `RPC at ${rpcOrigin} serves chain ${String(chainId ?? 'unknown')}, expected ${expected} (${profile.displayName})`,
       };
     }
-    const token = await jsonRpc(rpcUrl, 'query', {
+    const token = await rpc(rpcUrl, 'query', {
       request_type: 'view_account',
       finality: 'final',
       account_id: offer.asset,
@@ -290,27 +302,37 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
       return supported;
     };
 
-    const results = await Promise.all(
+    const results: readonly OfferResult[] = await Promise.all(
       offers.map((offer) =>
-        offerHealth(offer, kinds).catch((err: unknown) => ({
-          status: 'fail' as const,
-          detail: `x402 health check failed: ${redactedErrorText(err)}`,
-        })),
+        offerHealth(offer, kinds).catch(
+          (err: unknown): OfferResult => ({
+            status: 'fail',
+            detail: `x402 health check failed: ${redactedErrorText(err)}`,
+            // The SDK throws its own timeout error from `/supported`
+            ...(gotNoAnswer(err, ['FacilitatorTimeoutError'])
+              ? { undetermined: 'unreachable' }
+              : {}),
+          }),
+        ),
       ),
     );
     const failed = results.some((result) => result.status === 'fail');
     const details = offers.flatMap((offer, index) => {
-      const result = results[index] as (typeof results)[number];
+      const result = results[index] as OfferResult;
       if (failed && result.status !== 'fail') return [];
       return [offers.length === 1 ? result.detail : `${x402OfferName(offer)}: ${result.detail}`];
     });
     return {
       status: failed ? 'fail' : 'pass',
       detail: details.join('; '),
-      components: offers.map((offer, index) => ({
-        name: x402OfferName(offer),
-        status: (results[index] as (typeof results)[number]).status,
-      })),
+      components: offers.map((offer, index) => {
+        const { status, undetermined } = results[index] as OfferResult;
+        return {
+          name: x402OfferName(offer),
+          status,
+          ...(undetermined !== undefined ? { undetermined } : {}),
+        };
+      }),
       checkedAt,
       durationMs: clock.monotonicMs() - startedAt,
     };
@@ -347,6 +369,13 @@ export function createHealthCheck(ctx: ProviderContext): () => Promise<AdapterHe
   return health;
 }
 
+// One offer's probe result; `undetermined` marks a recognized transport failure
+interface OfferResult {
+  readonly status: 'pass' | 'fail';
+  readonly detail: string;
+  readonly undetermined?: 'unreachable';
+}
+
 const PERMIT2_CONTRACTS = [
   ['Permit2', PERMIT2_ADDRESS],
   ['x402 exact Permit2 proxy', x402ExactPermit2ProxyAddress],
@@ -377,22 +406,8 @@ function readMint(
 }
 
 // One JSON-RPC call for health(), bounded like the EVM client's
-async function jsonRpc(rpcUrl: string, method: string, params: unknown): Promise<unknown> {
-  const response = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-  });
-  const body = (await response.json()) as { result?: unknown; error?: unknown };
-  if (body.error !== undefined) {
-    throw new CommerceError(
-      'PAYMENT_PROVIDER_UNAVAILABLE',
-      `RPC ${method} failed: ${JSON.stringify(body.error)}`,
-    );
-  }
-  return body.result;
-}
+const rpc = (rpcUrl: string, method: string, params: unknown) =>
+  jsonRpc(rpcUrl, method, params, HEALTH_TIMEOUT_MS);
 
 // A NEAR contract view call at final finality, its result parsed as JSON
 async function nearView(
@@ -401,7 +416,7 @@ async function nearView(
   method: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  const result = await jsonRpc(rpcUrl, 'query', {
+  const result = await rpc(rpcUrl, 'query', {
     request_type: 'call_function',
     finality: 'final',
     account_id: accountId,

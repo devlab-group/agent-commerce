@@ -7,34 +7,40 @@
  *    (INPUT_INVALID, or BACKEND_ERROR for an illegal configured header)
  * 3. resolve price
  * 4. free: straight to the backend
- * 5. paid: pick provider and createRequirement, then return a challenge, or
- *    select the offer the proof pays, verify it, and reserve authorization and
- *    replay identities
+ * 5. paid: validate retry support, pick provider and resolve authorization
+ *    providers, then check retry state for an exact proof resend. Otherwise
+ *    createRequirement and return a challenge for a missing proof, or select
+ *    the offer and verify the proof. Claim the retry key, which may also return
+ *    a stored response, before reserving authorization and replay identities
  * 6. settle before calling the backend, or call the backend first and settle
  *    only if it succeeds. Finalize authorization according to the outcome
  *    (BACKEND_TIMEOUT / BACKEND_ERROR)
- * 7. persist receipt, emit events, return outcome
+ * 7. persist receipt, finish the retry claim, emit events, return outcome
  */
 
 import type { AuthorizationRecord } from '../../domain/authorization';
 import type { PaymentResult } from '../../domain/payment';
 import type { CommerceReceipt } from '../../domain/receipt';
 import type { CanonicalRequest, ExecutionOutcome, ExecutionPipeline } from '../../domain/request';
-import type { CommerceResource } from '../../domain/resource';
-import { RESERVED_INPUT_FIELDS } from '../../domain/wire';
+import { type CommerceResource, DEFAULT_BACKEND_TIMEOUT_MS } from '../../domain/resource';
+import { AUTHORIZATION_RECEIPT_DETAIL, RESERVED_INPUT_FIELDS } from '../../domain/wire';
 import { CommerceError, toCommerceError } from '../../errors';
 import type { BackendResponse } from '../../interfaces/backend';
 import { isRecord } from '../../is-record';
 import { validateBackendRequestShape } from '../backend-request';
+import { createFlow, type Flow, failuresOf } from '../journal';
 import { SETTLE_AFTER_BACKEND_METADATA_KEY } from '../settlement-order';
 import { compileJsonSchema, type Validator } from '../validation';
 import { createPaymentAdmission } from './admission';
 import { createAuthorizeAndReserve } from './authorization';
 import {
+  type AuthorizationHold,
   type CreateExecutionPipelineOptions,
   createPipelineContext,
+  issueFinalReceipt,
   type SettleArgs,
 } from './context';
+import { createRetryGate } from './retry';
 import { createSettlement } from './settlement';
 
 export type { CreateExecutionPipelineOptions } from './context';
@@ -53,9 +59,10 @@ export function createExecutionPipeline(
   }
 
   const ctx = createPipelineContext(options);
-  const { safeEmit, safePersist, buildEvent } = ctx;
+  const { safeEmit, safePersist, recordStep, buildEvent } = ctx;
   const { settle, abandonSettlement } = createSettlement(ctx);
-  const admitPayment = createPaymentAdmission(ctx, createAuthorizeAndReserve(ctx));
+  const retryGate = createRetryGate(ctx);
+  const admitPayment = createPaymentAdmission(ctx, createAuthorizeAndReserve(ctx), retryGate);
 
   async function execute(request: CanonicalRequest): Promise<ExecutionOutcome> {
     const pipelineStart = options.clock.monotonicMs();
@@ -75,10 +82,14 @@ export function createExecutionPipeline(
       );
     }
 
+    // Allocate one ID per resolved execution for events, returned outcomes and
+    // receipts. Only paid executions that reach replay reservation can open a
+    // journal row.
+    const flow = createFlow(request, options.ids.next('txn'));
+
     await safeEmit(
-      buildEvent({
+      buildEvent(flow, {
         type: 'resource.requested',
-        requestId: request.requestId,
         resourceId: resource.id,
         adapter: request.protocol,
       }),
@@ -135,15 +146,45 @@ export function createExecutionPipeline(
       );
     }
 
-    let paymentResult: PaymentResult | undefined;
-    let authorization: AuthorizationRecord | undefined;
-    let deferredSettlement: SettleArgs | undefined;
-
+    let settleArgs: SettleArgs | undefined;
     if (resource.pricing.type === 'fixed') {
-      const admission = await admitPayment(request, resource, resource.pricing, validInput);
-      if (admission.kind === 'payment-required') return admission;
-      const { settleArgs } = admission;
-      authorization = settleArgs.hold?.record;
+      const admission = await admitPayment(
+        flow,
+        request,
+        resource,
+        resource.pricing,
+        validInput,
+        pipelineStart,
+      );
+      if (admission.kind !== 'admitted') return admission;
+      settleArgs = admission.settleArgs;
+    }
+
+    try {
+      return await settleAndDeliver(flow, resource, validInput, settleArgs, pipelineStart);
+    } catch (error) {
+      if (settleArgs?.retry !== undefined) await retryGate.finishFailed(flow, settleArgs.retry);
+      throw error;
+    } finally {
+      // Attempt the final journal step after settleAndDeliver returns or throws.
+      // A failure is logged after the outcome and event snapshots are built, so
+      // it cannot appear in those snapshots.
+      await recordStep(flow, { kind: 'completed', ...failuresOf(flow) });
+    }
+  }
+
+  async function settleAndDeliver(
+    flow: Flow,
+    resource: CommerceResource,
+    validInput: unknown,
+    settleArgs: SettleArgs | undefined,
+    pipelineStart: number,
+  ): Promise<ExecutionOutcome> {
+    const { request } = flow;
+    const authorization: AuthorizationRecord | undefined = settleArgs?.hold?.record;
+    let paymentResult: PaymentResult | undefined;
+    let deferredSettlement: SettleArgs | undefined;
+    if (settleArgs !== undefined) {
       if (settleArgs.requirement.metadata?.[SETTLE_AFTER_BACKEND_METADATA_KEY] === true) {
         deferredSettlement = settleArgs;
       } else {
@@ -152,39 +193,52 @@ export function createExecutionPipeline(
     }
 
     // 6. call backend
+    await recordStep(flow, {
+      kind: 'backend-dispatched',
+      deadlineAt: backendDeadline(options.clock.now(), resource),
+    });
     const backendStart = options.clock.monotonicMs();
+    const idempotencyKey = request.idempotencyKey ?? settleArgs?.merchantKey;
     let backendResponse: BackendResponse;
     try {
       backendResponse = await options.backend.call(resource.handler, {
         requestId: request.requestId,
         resourceId: resource.id,
         input: validInput,
-        ...(request.idempotencyKey !== undefined ? { idempotencyKey: request.idempotencyKey } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         ...(request.backendHeaders !== undefined ? { backendHeaders: request.backendHeaders } : {}),
       });
     } catch (error) {
       const commerceError = toCommerceError(error, 'BACKEND_ERROR', 'Backend call failed');
-      await safeEmit(
-        buildEvent({
-          type: 'backend.failed',
-          requestId: request.requestId,
-          resourceId: resource.id,
-          adapter: request.protocol,
-          status: 'error',
-          durationMs: Math.round(options.clock.monotonicMs() - backendStart),
-          data: { code: commerceError.code },
-        }),
-      );
+      await recordStep(flow, {
+        kind: 'backend-result',
+        status: backendErrorStatus(commerceError),
+        errorCode: commerceError.code,
+      });
+      const backendFailed = (data: Record<string, unknown> = {}) =>
+        safeEmit(
+          buildEvent(flow, {
+            type: 'backend.failed',
+            resourceId: resource.id,
+            adapter: request.protocol,
+            status: 'error',
+            durationMs: Math.round(options.clock.monotonicMs() - backendStart),
+            data: { code: commerceError.code, ...data },
+          }),
+        );
 
       if (deferredSettlement !== undefined) {
+        await backendFailed();
         await abandonSettlement(deferredSettlement, commerceError.code);
         throw commerceError;
       }
 
       if (paymentResult !== undefined) {
-        // The payment settled and the backend then failed. Record an
-        // undelivered receipt for the merchant and tell the buyer what they
-        // paid, including the settlement reference.
+        // Payment settled before the backend failed. Include its details and
+        // any settlement reference in the buyer's error. Attempt to save the
+        // merchant's undelivered receipt before backend.failed so that event
+        // can report a failed save.
+        const authorizationReceipt = await finalReceipt(flow, settleArgs?.hold, false);
         const failedReceipt: CommerceReceipt = {
           id: options.ids.next('receipt'),
           requestId: request.requestId,
@@ -193,14 +247,14 @@ export function createExecutionPipeline(
           backendStatus: backendErrorStatus(commerceError),
           protocol: request.protocol,
           payment: paymentResult,
-          ...(authorization !== undefined ? { authorization } : {}),
+          ...(authorization !== undefined
+            ? { authorization: withReceipt(authorization, authorizationReceipt) }
+            : {}),
           metadata: { delivered: false, backendErrorCode: commerceError.code },
+          transactionId: flow.transactionId,
         };
-        await safePersist(
-          () => options.store.saveReceipt(failedReceipt),
-          'saveReceipt(backend-failed-after-settlement)',
-          request.requestId,
-        );
+        await saveReceipt(flow, failedReceipt, 'saveReceipt(backend-failed-after-settlement)');
+        await backendFailed(failuresOf(flow));
 
         throw new CommerceError(
           'BACKEND_ERROR',
@@ -227,18 +281,22 @@ export function createExecutionPipeline(
                   ? { receipt: paymentResult.metadata['receipt'] }
                   : {}),
               },
+              ...(authorizationReceipt !== undefined
+                ? { [AUTHORIZATION_RECEIPT_DETAIL]: authorizationReceipt }
+                : {}),
             },
           },
         );
       }
 
+      await backendFailed();
       throw commerceError;
     }
+    await recordStep(flow, { kind: 'backend-result', status: backendResponse.status });
 
     await safeEmit(
-      buildEvent({
+      buildEvent(flow, {
         type: 'backend.called',
-        requestId: request.requestId,
         resourceId: resource.id,
         adapter: request.protocol,
         status: 'ok',
@@ -252,6 +310,7 @@ export function createExecutionPipeline(
     if (deferredSettlement !== undefined) {
       paymentResult = await settle(deferredSettlement);
     }
+    const authorizationReceipt = await finalReceipt(flow, settleArgs?.hold, true);
 
     // 7. persist receipt, emit final event, return outcome
     const receipt: CommerceReceipt = {
@@ -263,27 +322,41 @@ export function createExecutionPipeline(
       durationMs: backendResponse.durationMs,
       protocol: request.protocol,
       ...(paymentResult !== undefined ? { payment: paymentResult } : {}),
-      ...(authorization !== undefined ? { authorization } : {}),
+      ...(authorization !== undefined
+        ? { authorization: withReceipt(authorization, authorizationReceipt) }
+        : {}),
+      transactionId: flow.transactionId,
     };
 
-    await safePersist(() => options.store.saveReceipt(receipt), 'saveReceipt', request.requestId);
+    await saveReceipt(flow, receipt, 'saveReceipt');
+    if (settleArgs?.retry !== undefined) {
+      await retryGate.finishDelivered(
+        flow,
+        settleArgs.retry,
+        settleArgs.verification,
+        backendResponse,
+        receipt,
+      );
+    }
 
     const totalDurationMs = Math.round(options.clock.monotonicMs() - pipelineStart);
+    const failures = failuresOf(flow);
 
     await safeEmit(
-      buildEvent({
+      buildEvent(flow, {
         type: 'resource.delivered',
-        requestId: request.requestId,
         resourceId: resource.id,
         adapter: request.protocol,
         status: 'ok',
         durationMs: totalDurationMs,
+        ...(failures.persistenceFailures !== undefined ? { data: failures } : {}),
       }),
     );
 
     return {
       kind: 'delivered',
       requestId: request.requestId,
+      transactionId: flow.transactionId,
       resourceId: resource.id,
       backendStatus: backendResponse.status,
       body: backendResponse.body,
@@ -291,10 +364,61 @@ export function createExecutionPipeline(
       ...(paymentResult !== undefined ? { payment: paymentResult } : {}),
       receipt,
       durationMs: totalDurationMs,
+      ...failures,
     };
   }
 
+  // Complete the deferred hold update unless the issuer reports a failed write.
+  // Preserve the purchase outcome and track any receipt storage failure.
+  async function finalReceipt(
+    flow: Flow,
+    hold: AuthorizationHold | undefined,
+    delivered: boolean,
+  ): Promise<string | undefined> {
+    if (hold?.receipts === undefined) return undefined;
+    const issued = await issueFinalReceipt(
+      hold.receipts,
+      hold.reservationId,
+      { requestId: flow.request.requestId, transactionId: flow.transactionId, delivered },
+      options.logger,
+    );
+    if (issued.storeFailed) {
+      if (!flow.persistenceFailures.includes(RECEIPT_STORE_FAILURE)) {
+        flow.persistenceFailures.push(RECEIPT_STORE_FAILURE);
+      }
+    } else if (flow.receiptPending) {
+      await recordStep(flow, { kind: 'hold', hold: 'consumed' });
+    }
+    return issued.receipt;
+  }
+
+  async function saveReceipt(flow: Flow, receipt: CommerceReceipt, label: string): Promise<void> {
+    if (await safePersist(flow, () => options.store.saveReceipt(receipt), label, 'receipt')) {
+      await recordStep(flow, { kind: 'receipt', receiptId: receipt.id });
+    }
+  }
+
   return { execute };
+}
+
+// Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt
+const RECEIPT_STORE_FAILURE = 'authorization-receipt';
+
+// Store the signed receipt in authorization metadata for redelivery to reuse
+function withReceipt(
+  record: AuthorizationRecord,
+  receipt: string | undefined,
+): AuthorizationRecord {
+  return receipt === undefined ? record : { ...record, metadata: { ...record.metadata, receipt } };
+}
+
+// Add a scheduling margin to the backend timeout when setting the journal's
+// waiting deadline; a missing result before then may still be in progress
+const BACKEND_DEADLINE_MARGIN_MS = 5_000;
+
+function backendDeadline(dispatchedAt: Date, resource: CommerceResource): string {
+  const timeoutMs = resource.handler.timeoutMs ?? DEFAULT_BACKEND_TIMEOUT_MS;
+  return new Date(dispatchedAt.getTime() + timeoutMs + BACKEND_DEADLINE_MARGIN_MS).toISOString();
 }
 
 // The status the backend returned, which backend-http.ts puts on

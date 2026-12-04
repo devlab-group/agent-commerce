@@ -22,9 +22,10 @@ server:
   port: ${GATEWAY_PORT}
   host: 0.0.0.0
 
-  # Required to serve the operator routes (/api/receipts, /api/events). If
-  # unset they return 404 rather than serving the merchant's commerce ledger
-  # openly. Use a real secret in any deployment reachable by anyone else.
+  # Required for /api/receipts, /api/events and /api/payment-attempts.
+  # These routes expose the merchant's commerce ledger and return 404
+  # when this token is unset. Use a real secret if anyone else can reach
+  # the deployment.
   adminToken: ${ADMIN_TOKEN}
 
   # Browser origins permitted to read the gateway. Empty (the default) means
@@ -43,14 +44,26 @@ protocols:
   mcp:
     enabled: true
     mountPath: /mcp
-  # A2A (Agent2Agent) v1.0.1 - experimental, off by default.
-  # Serves JSON-RPC `SendMessage` at mountPath and the Agent Card at
-  # /.well-known/agent-card.json. Enable at least one resource with
-  # `expose: [a2a]`. Clients send `A2A-Version: 1.0`.
+    # Experimental MCP Registry fields. Export them to server.json with
+    # `agent-commerce export mcp-registry`. The gateway also reports name and
+    # version in MCP serverInfo. See docs/configuration.md#protocolsmcpregistry.
+    # registry:
+    #   name: io.github.acme/weather
+    #   version: 1.0.0
+    #   description: Weather forecasts, paid per call
+  # A2A (Agent2Agent) v1.0.1 is off by default; its x402 extension is experimental.
+  # Serves JSON-RPC `SendMessage`, `GetTask`, `ListTasks` and `CancelTask` at
+  # mountPath and the Agent Card at /.well-known/agent-card.json. Enable at
+  # least one resource with `expose: [a2a]`. Clients send `A2A-Version: 1.0`.
   # See docs/protocols/a2a.md for supported features.
   a2a:
     enabled: false
     mountPath: /a2a
+    # Retain task responses in the receipt database for later reads.
+    # At capacity, refuse new records and keep existing ones.
+    # tasks:
+    #   retentionHours: 24   # 1 to 8760
+    #   maxRetained: 1000    # 1 to 1,000,000
   # ACP (Agentic Commerce Protocol), stable snapshot 2026-04-17 - experimental,
   # off by default. Enabling it serves the five checkout routes under mountPath
   # and the specification-fixed discovery document at /.well-known/acp.json.
@@ -109,6 +122,15 @@ resources:
     # What the backend returns, declared in each x402 challenge before payment;
     # an HTTP delivery keeps the backend's own Content-Type when it is text
     # mimeType: application/json
+    # Experimental paid retries, off by default. merchantKey sends the backend
+    # an Idempotency-Key derived from the purchase. redelivery stores the
+    # response, so a retry with the buyer's key gets it without another charge.
+    # See docs/configuration.md#resources.
+    # idempotency:
+    #   merchantKey: true
+    #   redelivery:
+    #     retentionHours: 24
+    #     required: false
 
 payments:
   x402:
@@ -124,6 +146,19 @@ payments:
     payTo: ${MERCHANT_WALLET}
     # Seconds a payment challenge stays valid
     maxTimeoutSeconds: 120
+    # Experimental ERC-8409 quotes for EVM offers in x402 challenges.
+    # Use a dedicated, unfunded key, never the merchant's. See
+    # docs/configuration.md#erc-8409-quotes.
+    # quote:
+    #   enabled: true
+    #   signerPrivateKey: ${X402_QUOTE_SIGNER_KEY}
+    # Experimental discovery. publicResourceUrl replaces resource:// identifiers
+    # with public endpoint URLs in x402 challenges on HTTP, MCP and A2A.
+    # bazaar adds catalog metadata on HTTP and MCP and requires publicResourceUrl.
+    # See docs/configuration.md#public-resource-url.
+    # publicResourceUrl: true
+    # bazaar:
+    #   enabled: true
     # Settlement order: authorization (the default) calls the backend first
     # and settles only if it succeeds; upfront settles first. A paid resource
     # can set its own paymentFlow, which applies to the rail that serves it.
@@ -135,16 +170,16 @@ payments:
     #               on mainnet, and a well-known Anvil key is refused against
     #               any RPC that is not local or private.
     #
-    # mode: remote  an HTTP facilitator does the signing; this gateway holds no
-    #               signing key. Requires https, except on a local or private
+    # mode: remote  an HTTP facilitator handles settlement; the gateway holds no
+    #               facilitator signing key. Requires https, except on a local or private
     #               host off mainnet, and on mainnet a credential unless
     #               allowUnauthenticatedFacilitator is set.
     facilitator:
       mode: local
       signerPrivateKey: ${X402_FACILITATOR_PRIVATE_KEY}
     #
-    # A public testnet instead - no key anywhere in this file. Drop the asset
-    # fields: a public network settles only in its USDC.
+    # Public testnet example: no private key. Omit the MockUSDC asset fields
+    # to use the network's USDC.
     #
     # network: eip155:84532
     # facilitator:
@@ -214,11 +249,6 @@ payments:
 #     # mandates without them; the checkout JWT requires both regardless.
 #     requireMandateAudience: false
 #     requireMandateExpiry: false
-#     replay:
-#       # Its own file. An authorization replay is not a payment replay, and a
-#       # spent mandate must stay spent for as long as you can be asked what
-#       # you delivered.
-#       path: ./data/ap2-authorizations.sqlite
 #     trust:
 #       # Who may issue a Checkout Mandate. Usually the buyer's shopping agent
 #       # or credential provider.
@@ -236,6 +266,13 @@ payments:
 #           keys:
 #             - kid: checkout-2026-01
 #               jwk: { kty: EC, crv: P-256, x: "...", y: "..." }
+#     # Checkout Receipts are experimental and off by default. Use a private
+#     # P-256 key dedicated to receipts, separate from payment and AP2 trust keys.
+#     # See docs/configuration.md#ap2-checkout-receipts.
+#     receipts:
+#       enabled: true
+#       signingKey: ${AP2_RECEIPT_SIGNING_KEY}
+#       issuer: https://merchant.example   # default: merchant.publicBaseUrl
 #
 # Then require it on a paid resource, under `resources:`:
 #
@@ -244,3 +281,19 @@ payments:
 #     payments: [x402]
 #     authorization:
 #       required: [ap2]
+
+# ---------------------------------------------------------------------------
+# Sharp Labs payment scoring - experimental, off by default.
+#
+# Requires payments.x402 with an EIP-3009 offer. Before settlement, Sharp Labs
+# receives the signed authorization and payment terms for eligible payments.
+# The payment.verified event records the advisory score. The gateway sends
+# outcome reports in the background and keeps resource input out of both calls.
+#
+# Full reference: docs/configuration.md#integrationssharplabs
+# ---------------------------------------------------------------------------
+# integrations:
+#   sharpLabs:
+#     enabled: true
+#     apiKey: ${SHARP_API_KEY}
+#     timeoutMs: 500     # default; must stay below maxTimeoutSeconds

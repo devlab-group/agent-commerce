@@ -1,7 +1,8 @@
 // The Zod schemas for `config.yaml`: shape only, before any business rule
-import { type ZodTypeAny, z } from 'zod';
+import { z } from 'zod';
 import { X402_PAYMENT_FLOWS } from '../../payments/x402/payment-flow';
 import { ACP_WELL_KNOWN_PATH } from '../../protocols/acp/constants';
+import { McpRegistrySchema } from './mcp-registry';
 
 export const SUPPORTED_CONFIG_VERSION = 1;
 
@@ -24,7 +25,7 @@ const RpcUrl = z
   .min(1)
   .refine(isHttpUrl, { message: 'must be an http:// or https:// URL' });
 
-function isHttpUrl(value: string): boolean {
+export function isHttpUrl(value: string): boolean {
   try {
     const { protocol } = new URL(value);
     return protocol === 'http:' || protocol === 'https:';
@@ -45,8 +46,8 @@ const ServerSchema = z
   .object({
     port: NumberOrString,
     host: z.string().min(1),
-    // Shared secret gating /api/receipts and /api/events. Without it both
-    // routes 404.
+    // Operator routes (/api/receipts, /api/events, /api/payment-attempts,
+    // /api/transactions and the resolve route) return 404 without this token
     adminToken: z.string().min(1).optional(),
     // Browser origins allowed to call the gateway; none by default. A request
     // with any other `Origin` gets 403 on every route. Entries match the
@@ -97,6 +98,10 @@ const RESERVED_GATEWAY_PATHS = [
   '/api/resources/:id/invoke',
   '/api/receipts',
   '/api/events',
+  '/api/payment-attempts',
+  '/api/payment-attempts/:id/resolve',
+  '/api/transactions',
+  '/api/transactions/:id',
 ] as const;
 
 // A bad `mountPath` would throw inside Fastify route registration at
@@ -130,7 +135,7 @@ const AcpAuthSchema = z.object({ type: z.literal('bearer'), token: z.string().mi
 
 const AcpIdempotencySchema = z
   .object({
-    path: z.string().min(1),
+    path: z.string().min(1).optional(),
     retentionHours: NumberOrString.optional(),
     merchantIdempotent: z.boolean().optional(),
   })
@@ -138,7 +143,9 @@ const AcpIdempotencySchema = z
 
 // Operation names are checked against `ACP_CHECKOUT_OPERATIONS` in the
 // business pass, which names a missing or misspelled operation
-const AcpCheckoutSchema = z.object({ operations: z.record(z.string().min(1)) }).strict();
+const AcpCheckoutSchema = z
+  .object({ operations: z.record(z.string(), z.string().min(1)) })
+  .strict();
 
 // Optional discovery metadata, omitted when not configured
 const AcpDiscoverySchema = z
@@ -157,6 +164,9 @@ const ProtocolsSchema = z
       .object({
         enabled: BooleanOrString,
         mountPath: MountPathSchema,
+        // Experimental metadata for `export mcp-registry` and `doctor --registry`.
+        // Validated at config load; unused by the MCP adapter.
+        registry: McpRegistrySchema.optional(),
       })
       .strict(),
     // Optional; A2A is off unless configured
@@ -164,6 +174,13 @@ const ProtocolsSchema = z
       .object({
         enabled: BooleanOrString,
         mountPath: MountPathSchema.optional(),
+        tasks: z
+          .object({
+            retentionHours: NumberOrString.optional(),
+            maxRetained: NumberOrString.optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),
@@ -224,7 +241,7 @@ const PricingSchema = z.discriminatedUnion('type', [
     .strict(),
 ]);
 
-const JsonSchemaValueSchema: ZodTypeAny = z.record(z.string(), z.unknown());
+const JsonSchemaValueSchema = z.record(z.string(), z.unknown());
 
 // Settlement network, payee and token, resolved by x402/options.ts. Network
 // and payee fields follow the SDK's `PaymentOption`; asset fields override defaults
@@ -263,6 +280,19 @@ const ResourceEntrySchema = z
       .object({ required: z.array(z.string().min(1)).min(1) })
       .strict()
       .optional(),
+    idempotency: z
+      .object({
+        merchantKey: BooleanOrString.optional(),
+        redelivery: z
+          .object({
+            retentionHours: NumberOrString.optional(),
+            required: BooleanOrString.optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -273,8 +303,7 @@ const ResourcesMapSchema = z.record(z.string().min(1), ResourceEntrySchema);
 const FacilitatorAuthSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('none') }).strict(),
   z.object({ type: z.literal('bearer'), token: z.string().min(1) }).strict(),
-  // Coinbase Developer Platform. Needs the optional peer `@coinbase/x402`,
-  // which signs a fresh JWT per request.
+  // Coinbase Developer Platform: the gateway signs a fresh JWT per request
   z
     .object({
       type: z.literal('cdp'),
@@ -335,6 +364,18 @@ const X402Schema = z
     allowMainnet: BooleanOrString.optional(),
     // Accepts credential-free facilitator access on mainnet. Never defaulted
     allowUnauthenticatedFacilitator: BooleanOrString.optional(),
+    // Experimental: use the configured public endpoint in x402 challenges
+    publicResourceUrl: BooleanOrString.optional(),
+    // Experimental Bazaar discovery metadata; enabling it requires publicResourceUrl
+    bazaar: z.object({ enabled: BooleanOrString }).strict().optional(),
+    // Experimental ERC-8409 quotes; signing a quote transfers no funds
+    quote: z
+      .object({
+        enabled: BooleanOrString,
+        signerPrivateKey: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -407,12 +448,37 @@ const Ap2Schema = z
       .object({ path: z.string().min(1) })
       .strict()
       .optional(),
+    // Config normalization requires and parses the key when receipts are enabled
+    receipts: z
+      .object({
+        enabled: BooleanOrString,
+        signingKey: z.string().optional(),
+        issuer: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
 // Optional and off by default. The business pass requires the sub-blocks only
 // when AP2 is enabled, and names the missing piece.
 const AuthorizationSchema = z.object({ ap2: Ap2Schema.optional() }).strict();
+
+// Reject unknown advisory integrations and settings
+const IntegrationsSchema = z
+  .object({
+    // Experimental advisory scoring of x402 EIP-3009 payments
+    sharpLabs: z
+      .object({
+        enabled: BooleanOrString,
+        apiKey: z.string().optional(),
+        timeoutMs: NumberOrString.optional(),
+        url: z.string().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 export const RawConfigSchema = z
   .object({
@@ -424,6 +490,7 @@ export const RawConfigSchema = z
     resources: ResourcesMapSchema,
     payments: PaymentsSchema,
     authorization: AuthorizationSchema.optional(),
+    integrations: IntegrationsSchema.optional(),
   })
   .strict();
 

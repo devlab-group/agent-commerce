@@ -47,22 +47,76 @@ const MESSAGES: Readonly<Record<Ap2RejectionReason, string>> = {
   purchase_mismatch: 'The mandate does not authorize this purchase.',
 };
 
+export function isAp2RejectionReason(value: unknown): value is Ap2RejectionReason {
+  return (AP2_REJECTION_REASONS as readonly unknown[]).includes(value);
+}
+
 export interface Ap2ErrorContext {
   readonly requestId?: string;
   readonly resourceId?: string;
   readonly cause?: unknown;
+  /**
+   * True for failures in signed content. Trust, key and audience failures
+   * remain eligible for verification under a later config.
+   */
+  readonly fromSignedContent?: boolean;
 }
 
-/** The buyer's mandate is bad. Fail closed */
+/**
+ * AP2 refusal codes for Checkout Receipts on resources that require a
+ * mandate. See `agent_authorization.md` for the full list.
+ */
+export type Ap2ReceiptError = 'invalid_credential' | 'unresolved_constraint' | 'invalid_mandate';
+
+/**
+ * A refusal eligible for a signed `Error` receipt. Only failures in signed
+ * content qualify for storage. A config-dependent refusal can pass after
+ * the operator changes the trust lists, verification keys or audience.
+ */
+export interface Ap2Refusal {
+  readonly error: Ap2ReceiptError;
+  readonly stored: boolean;
+}
+
+// Keep receipt classification internal, out of client error details
+const REFUSALS = new WeakMap<CommerceError, Ap2Refusal>();
+
+export function refusalOf(error: CommerceError): Ap2Refusal | undefined {
+  return REFUSALS.get(error);
+}
+
+/**
+ * Reject the mandate with a stable client reason. Pass a receipt code for
+ * a final refusal. Use `none` if a later request with the same signed JWT
+ * could pass.
+ */
 export function ap2Rejected(
   reason: Ap2RejectionReason,
-  context: Ap2ErrorContext = {},
+  context: Ap2ErrorContext,
+  receipt: Ap2ReceiptError | 'none',
 ): CommerceError {
-  return new CommerceError('AUTHORIZATION_INVALID', MESSAGES[reason], {
+  const error = new CommerceError('AUTHORIZATION_INVALID', MESSAGES[reason], {
     details: { method: 'ap2', reason },
     ...(context.requestId !== undefined ? { requestId: context.requestId } : {}),
     ...(context.resourceId !== undefined ? { resourceId: context.resourceId } : {}),
     ...(context.cause !== undefined ? { cause: context.cause } : {}),
+  });
+  if (receipt !== 'none') {
+    REFUSALS.set(error, { error: receipt, stored: context.fromSignedContent === true });
+  }
+  return error;
+}
+
+/** Copy the error and merge `extra` into its details */
+export function withDetails(
+  error: CommerceError,
+  extra: Readonly<Record<string, unknown>>,
+): CommerceError {
+  return new CommerceError(error.code, error.message, {
+    details: { ...error.details, ...extra },
+    ...(error.requestId !== undefined ? { requestId: error.requestId } : {}),
+    ...(error.resourceId !== undefined ? { resourceId: error.resourceId } : {}),
+    ...(error.cause !== undefined ? { cause: error.cause } : {}),
   });
 }
 

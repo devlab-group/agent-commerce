@@ -4,9 +4,10 @@
  * `enabled` flag, not resource prices: an enabled rail needs its peers even
  * when every resource is free.
  */
+import type { Ap2AuthorizationProvider } from '../authorization/ap2';
 import type { GatewayConfig } from '../config';
 import type { X402OptionConfig } from '../config/schema';
-import type { Logger, PaymentProvider } from '../core';
+import type { Logger, PaymentProvider, ReceiptStore } from '../core';
 import type { X402OfferOptions } from '../payments/x402';
 import { importOptionalPeer } from './optional-peer';
 
@@ -28,6 +29,7 @@ function offerOptions(option: X402OptionConfig): X402OfferOptions {
 export async function createConfiguredPaymentProviders(
   payments: GatewayConfig['payments'],
   logger: Logger,
+  integrations?: GatewayConfig['integrations'],
 ): Promise<PaymentProvider[]> {
   const providers: PaymentProvider[] = [];
   const { x402, mpp } = payments;
@@ -58,12 +60,19 @@ export async function createConfiguredPaymentProviders(
         ...(x402.resourceMimeTypes !== undefined
           ? { resourceMimeTypes: x402.resourceMimeTypes }
           : {}),
+        ...(x402.resourceUrls !== undefined ? { resourceUrls: x402.resourceUrls } : {}),
+        ...(x402.resourceBazaar !== undefined ? { resourceBazaar: x402.resourceBazaar } : {}),
         facilitator: x402.facilitator,
         ...(x402.allowMainnet !== undefined ? { allowMainnet: x402.allowMainnet } : {}),
         ...(x402.allowUnauthenticatedFacilitator !== undefined
           ? { allowUnauthenticatedFacilitator: x402.allowUnauthenticatedFacilitator }
           : {}),
         ...(x402.networks !== undefined ? { customNetworks: x402.networks } : {}),
+        // Pass quote settings only to x402; MPP builds a separate settlement
+        // provider without quotes
+        ...(x402.quote !== undefined ? { quote: x402.quote } : {}),
+        // Pass Sharp Labs settings only to the x402 provider
+        ...(integrations?.sharpLabs !== undefined ? { sharpLabs: integrations.sharpLabs } : {}),
         logger,
       }),
     );
@@ -100,4 +109,23 @@ export async function createConfiguredPaymentProviders(
     );
   }
   return providers;
+}
+
+/**
+ * Build enabled authorization providers for CLI hold updates. AP2 uses
+ * `store` when it has the hold methods, otherwise its configured legacy file.
+ * The caller must close each provider; providers leave the shared store open.
+ */
+export async function createConfiguredAuthorizationProviders(
+  authorization: GatewayConfig['authorization'],
+  logger: Logger,
+  store: ReceiptStore,
+): Promise<Ap2AuthorizationProvider[]> {
+  const ap2 = authorization?.ap2;
+  if (!ap2?.enabled) return [];
+  const { createAp2AuthorizationProvider } = await importOptionalPeer(
+    'authorization.ap2',
+    () => import('../authorization/ap2'),
+  );
+  return [createAp2AuthorizationProvider({ config: ap2, logger, store })];
 }

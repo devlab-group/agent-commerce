@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import { connect } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Quiet output, and no pino-pretty worker thread for each of the many Fastify
@@ -5,21 +7,33 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 process.env['NODE_ENV'] = 'test';
 
 import type {
+  AdapterHealthComponent,
+  AuthorizationProvider,
   BackendExecutor,
   CanonicalRequest,
   Clock,
+  ExecutionOutcome,
   ExecutionPipeline,
   IdGenerator,
   Logger,
+  ReceiptStore,
 } from '../../../src/core';
 import {
+  AUTHORIZATION_HEADER,
+  CommerceError,
   DELIVERY_SUMMARY_META_KEY,
   PAYMENT_HEADER,
   PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
 } from '../../../src/core';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_HEADER,
+} from '../../../src/core/domain/wire';
+import type { PaymentScorer } from '../../../src/core/execution/pipeline/context';
 import { MOUNT_BODY_LIMIT_BYTES } from '../../../src/gateway/adapters';
 import { createGateway, type GatewayInstance } from '../../../src/gateway/server';
+import type { X402PaymentProvider } from '../../../src/payments/x402/provider';
 import { PACKAGE_VERSION } from '../../../src/version';
 import {
   createFakeHttpAdapter,
@@ -359,6 +373,88 @@ describe('createGateway HTTP surface', () => {
     expect(res.json().payments.x402.payTo).toBeDefined();
   });
 
+  it('publishes the quote issuer of the x402 provider, and nothing when it signs no quotes', async () => {
+    const quote = {
+      issuer: '0x5555555555555555555555555555555555555555',
+      requestScheme: 'agent-commerce/request/v1',
+      extension: 'erc-8409',
+    } as const;
+    // The key is in config but never published; the issuer comes from the provider
+    const base = makeGatewayConfig();
+    const x402 = base.payments.x402 as NonNullable<typeof base.payments.x402>;
+    const config = makeGatewayConfig({
+      payments: { x402: { ...x402, quote: { signerPrivateKey: '0xQUOTE_SECRET_KEY' } } },
+    });
+    const wellKnown = async (provider: X402PaymentProvider) => {
+      const gateway = await buildGateway({ config, paymentProviders: [provider] });
+      return (
+        await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+      ).json();
+    };
+
+    const signing = await wellKnown({ ...createFakePaymentProvider(), quote });
+    expect(signing.payments.x402.quote).toEqual({ ...quote, status: 'experimental' });
+    // Quote metadata from another rail must not appear under x402
+    const other = await wellKnown({ ...createFakePaymentProvider({ name: 'mpp' }), quote });
+    expect(other.payments.x402).not.toHaveProperty('quote');
+    const plain = await wellKnown(createFakePaymentProvider());
+    expect(plain.payments.x402).not.toHaveProperty('quote');
+    expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
+  });
+
+  it('publishes the AP2 receipt key member by member, and nothing without receipts', async () => {
+    const publicKey = {
+      kty: 'EC',
+      crv: 'P-256',
+      x: 'X-COORDINATE',
+      y: 'Y-COORDINATE',
+      kid: 'KEY-ID',
+      alg: 'ES256',
+      use: 'sig',
+    } as const;
+    const ap2 = (receipts?: object): AuthorizationProvider => {
+      const unused = async (): Promise<never> => {
+        throw new Error('not called');
+      };
+      const provider: AuthorizationProvider = {
+        name: 'ap2',
+        descriptor: {
+          name: 'ap2',
+          kind: 'authorization',
+          implementationVersion: 'test',
+          supportedSpec: 'ap2/v0.2.0',
+          capabilities: [],
+          status: 'experimental',
+        },
+        requirement: { method: 'ap2', version: '0.2.0' },
+        verifyAndReserve: unused,
+        consume: unused,
+        release: unused,
+        markUncertain: unused,
+        health: async () => ({ status: 'pass', checkedAt: '2026-01-01T00:00:00.000Z' }),
+      };
+      return receipts === undefined ? provider : Object.assign(provider, { receipts });
+    };
+    const wellKnown = async (provider: AuthorizationProvider) => {
+      const gateway = await buildGateway({ authorizationProviders: [provider] });
+      return (
+        await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' })
+      ).json();
+    };
+
+    // Include a private `d` field in the fixture to verify discovery omits it
+    const signing = await wellKnown(
+      ap2({ issuer: 'https://merchant.example', publicKey: { ...publicKey, d: 'PRIVATE-D' } }),
+    );
+    expect(signing.authorization).toEqual({
+      ap2: {
+        receipts: { issuer: 'https://merchant.example', keys: [publicKey], status: 'experimental' },
+      },
+    });
+    expect(JSON.stringify(signing)).not.toContain('PRIVATE-D');
+    expect(await wellKnown(ap2())).not.toHaveProperty('authorization');
+  });
+
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {
     const base = makeGatewayConfig();
     const x402 = base.payments.x402 as NonNullable<typeof base.payments.x402>;
@@ -439,6 +535,87 @@ describe('createGateway HTTP surface', () => {
     });
     expect(res.payload).not.toContain('OPTION-RPC-KEY');
     expect(res.payload).not.toContain('SECRET-DETAIL');
+  });
+
+  // A single offer's probe appears on the rail block; with `options`, each
+  // listed offer carries its own result
+  it('publishes the probe result of a single-offer x402 block and the MPP block, with the no-answer mark', async () => {
+    const base = makeGatewayConfig();
+    const x402 = base.payments.x402 as NonNullable<typeof base.payments.x402>;
+    const mpp = {
+      enabled: true,
+      network: 'eip155:84532' as const,
+      rpcUrl: 'https://sepolia.example/v2/RPC-KEY',
+      asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+      assetName: 'USDC',
+      assetVersion: '2',
+      recipient: '0x1111111111111111111111111111111111111111',
+      realm: 'api.example.com',
+      challengeSecret: 'CHALLENGE-SECRET-'.padEnd(32, 'x'),
+      facilitator: {
+        mode: 'remote' as const,
+        url: 'https://facilitator.example',
+        auth: { type: 'none' as const },
+      },
+    };
+    const config = makeGatewayConfig({ payments: { x402, mpp } });
+    const offerName = (network: string, asset: string, payTo: string) =>
+      `${network} ${asset.toLowerCase()} ${payTo.toLowerCase()}`;
+    const withHealth = (name: 'x402' | 'mpp', components: AdapterHealthComponent[]) => ({
+      ...createFakePaymentProvider({ name }),
+      health: async () => ({ status: 'fail' as const, checkedAt: 'x', components }),
+    });
+    const gateway = await buildGateway({
+      config,
+      paymentProviders: [
+        withHealth('x402', [
+          {
+            name: offerName(x402.network, x402.asset, x402.payTo),
+            status: 'fail',
+            undetermined: 'unreachable',
+          },
+        ]),
+        withHealth('mpp', [
+          { name: offerName(mpp.network, mpp.asset, mpp.recipient), status: 'fail' },
+        ]),
+      ],
+    });
+    const res = await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' });
+    const { payments } = res.json();
+    expect(payments.x402).toMatchObject({ status: 'fail', undetermined: 'unreachable' });
+    expect(payments.x402).not.toHaveProperty('options');
+    // A wrong answer is a verdict, and carries no mark
+    expect(payments.mpp.status).toBe('fail');
+    expect(payments.mpp).not.toHaveProperty('undetermined');
+  });
+
+  it('marks each listed x402 offer, and leaves the multi-offer block and an unprobed offer bare', async () => {
+    const base = makeGatewayConfig();
+    const x402 = base.payments.x402 as NonNullable<typeof base.payments.x402>;
+    const second = { ...x402, asset: '0x2222222222222222222222222222222222222222' };
+    const config = makeGatewayConfig({ payments: { x402: { ...x402, options: [x402, second] } } });
+    const provider = {
+      ...createFakePaymentProvider(),
+      health: async () => ({
+        status: 'fail' as const,
+        checkedAt: 'x',
+        // No component for the first offer
+        components: [
+          {
+            name: `${second.network} ${second.asset} ${second.payTo.toLowerCase()}`,
+            status: 'fail' as const,
+            undetermined: 'unreachable' as const,
+          },
+        ],
+      }),
+    };
+    const gateway = await buildGateway({ config, paymentProviders: [provider] });
+    const res = await gateway.server.inject({ method: 'GET', url: '/.well-known/agent-commerce' });
+    const block = res.json().payments.x402;
+    expect(block).not.toHaveProperty('status');
+    expect(block).not.toHaveProperty('undetermined');
+    expect(block.options[0]).not.toHaveProperty('status');
+    expect(block.options[1]).toMatchObject({ status: 'fail', undetermined: 'unreachable' });
   });
 
   it('GET /api/resources lists resources without leaking backend header secrets', async () => {
@@ -924,6 +1101,75 @@ describe('createGateway HTTP surface', () => {
     expect(res.headers['retry-after']).toBe('5');
   });
 
+  // Responses omit the cause chain; preserve it in HTTP logs
+  it('logs a 5xx invoke error with its cause at warn, and a 4xx at debug', async () => {
+    const { CommerceError } = await import('../../../src/core');
+    const lines: Array<{ level: string; entry: Record<string, unknown> }> = [];
+    const logger: Logger = {
+      debug: (entry) => lines.push({ level: 'debug', entry }),
+      info: (entry) => lines.push({ level: 'info', entry }),
+      warn: (entry) => lines.push({ level: 'warn', entry }),
+      error: (entry) => lines.push({ level: 'error', entry }),
+      child: () => logger,
+    };
+    const provider = x402Provider({
+      verify: async () => {
+        throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'no verdict', {
+          cause: new Error('Facilitator verify failed (401)'),
+        });
+      },
+    });
+    const gateway = await buildGateway({ paymentProviders: [provider], logger });
+
+    expect((await invokePaid(gateway)).statusCode).toBe(503);
+    const failed = lines.filter(({ entry }) => entry['resourceId'] === 'market_report');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.level).toBe('warn');
+    expect(failed[0]?.entry['err']).toMatchObject({
+      code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+      cause: ['Error: Facilitator verify failed (401)'],
+    });
+
+    const missing = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/no_such_resource/invoke',
+      payload: {},
+    });
+    expect(missing.statusCode).toBe(404);
+    const notFound = lines.filter(({ entry }) => entry['resourceId'] === 'no_such_resource');
+    expect(notFound.map(({ level }) => level)).toEqual(['debug']);
+  });
+
+  // The client sees only INTERNAL_ERROR; the log must retain the underlying error
+  it('logs an unexpected invoke error, a 500, at warn with the original error', async () => {
+    const lines: Array<{ level: string; entry: Record<string, unknown> }> = [];
+    const logger: Logger = {
+      debug: (entry) => lines.push({ level: 'debug', entry }),
+      info: (entry) => lines.push({ level: 'info', entry }),
+      warn: (entry) => lines.push({ level: 'warn', entry }),
+      error: (entry) => lines.push({ level: 'error', entry }),
+      child: () => logger,
+    };
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()], logger });
+    (gateway.pipeline as { execute: ExecutionPipeline['execute'] }).execute = async () => {
+      throw new TypeError('offer is undefined');
+    };
+
+    const res = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(500);
+    const failed = lines.filter(({ entry }) => entry['resourceId'] === 'market_report');
+    expect(failed.map(({ level }) => level)).toEqual(['warn']);
+    expect(failed[0]?.entry['err']).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      cause: ['TypeError: offer is undefined'],
+    });
+  });
+
   it('sends no Retry-After on a refused payment', async () => {
     const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
     const res = await gateway.server.inject({
@@ -1121,7 +1367,7 @@ describe('createGateway HTTP surface', () => {
     const gateway = await buildGateway();
     const res = await gateway.server.inject({
       method: 'GET',
-      url: '/health',
+      url: '/api/resources',
       headers: { host: 'attacker-controlled.example' },
     });
     expect(res.statusCode).toBe(403);
@@ -1131,10 +1377,80 @@ describe('createGateway HTTP surface', () => {
     const gateway = await buildGateway();
     const res = await gateway.server.inject({
       method: 'GET',
-      url: '/health',
+      url: '/api/resources',
       headers: { host: '127.0.0.1:8080' },
     });
     expect(res.statusCode).toBe(200);
+  });
+
+  it('serves /health to any Host, for platform health checks', async () => {
+    const gateway = await buildGateway();
+    const get = (url: string, headers: Record<string, string>) =>
+      gateway.server.inject({ method: 'GET', url, headers });
+    const foreignHost = { host: '10.0.3.7:8080' };
+
+    const health = await get('/health', foreignHost);
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ status: 'ok' });
+    // Encoded paths receive the matched route's exemption
+    expect((await get('/%68ealth', foreignHost)).statusCode).toBe(200);
+    const head = await gateway.server.inject({
+      method: 'HEAD',
+      url: '/health',
+      headers: foreignHost,
+    });
+    expect(head.statusCode).toBe(200);
+
+    // Other routes and unmatched paths still require an allowed Host
+    expect((await get('/ready', foreignHost)).statusCode).toBe(403);
+    expect((await get('/health/x', foreignHost)).statusCode).toBe(403);
+    // The Origin allowlist still applies to /health
+    const withOrigin = await get('/health', { ...foreignHost, origin: 'https://attacker.example' });
+    expect(withOrigin.statusCode).toBe(403);
+    expect(withOrigin.json().message).toBe('Origin not allowed');
+  });
+
+  it('checks the Host on an adapter route at /health', async () => {
+    const adapter = createFakeHttpAdapter({
+      mountPath: '/fake',
+      additionalHttpRoutes: [
+        {
+          method: 'POST',
+          path: '/health',
+          handleHttp: async (_req, res) => {
+            res.writeHead(200);
+            res.end('adapter');
+          },
+        },
+      ],
+    });
+    const gateway = await buildGateway({ protocolAdapters: [adapter] });
+    const res = await gateway.server.inject({
+      method: 'POST',
+      url: '/health',
+      headers: { host: '10.0.3.7:8080' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().message).toBe('Host not allowed');
+  });
+
+  it('checks the Host on a raw dot-segment path under /health', async () => {
+    // Use a socket because inject() normalizes '..' before routing
+    const gateway = await buildGateway();
+    await gateway.server.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = gateway.server.server.address() as AddressInfo;
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, '127.0.0.1', () => {
+        socket.end('GET /health/../api/receipts HTTP/1.1\r\nHost: 10.0.3.7:8080\r\n\r\n');
+      });
+      let data = '';
+      socket.on('data', (chunk) => {
+        data += chunk.toString();
+      });
+      socket.on('end', () => resolve(data.split('\r\n')[0] ?? ''));
+      socket.on('error', reject);
+    });
+    expect(statusLine).toBe('HTTP/1.1 403 Forbidden');
   });
 
   it('GET /ready is 503 when store.health() itself throws, without leaking the raw error message', async () => {
@@ -1225,6 +1541,127 @@ describe('createGateway HTTP surface', () => {
       headers: adminHeaders(ADMIN_TOKEN),
     });
     expect(eventsRes.statusCode).toBe(400);
+  });
+
+  it('passes ?undelivered=true to the store and rejects invalid flags', async () => {
+    const config = makeGatewayConfig({
+      server: { ...makeGatewayConfig().server, adminToken: ADMIN_TOKEN },
+    });
+    const store = createFakeStore();
+    const listReceipts = vi.spyOn(store, 'listReceipts');
+    const gateway = await buildGateway({ config, store });
+    const get = (url: string) =>
+      gateway.server.inject({ method: 'GET', url, headers: adminHeaders(ADMIN_TOKEN) });
+
+    expect((await get('/api/receipts?undelivered=true&limit=5')).statusCode).toBe(200);
+    expect(listReceipts).toHaveBeenLastCalledWith({ limit: 5, undelivered: true });
+    await get('/api/receipts?undelivered=false');
+    expect(listReceipts).toHaveBeenLastCalledWith({});
+    await get('/api/receipts?undelivered=true&undelivered=false');
+    expect(listReceipts).toHaveBeenLastCalledWith({ undelivered: true });
+
+    listReceipts.mockClear();
+    for (const bad of ['yes', '1', '']) {
+      const res = await get(`/api/receipts?undelivered=${bad}`);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().code).toBe('INPUT_INVALID');
+    }
+    expect(listReceipts).not.toHaveBeenCalled();
+  });
+
+  // This route exposes uncertain settlements that receipt queries cannot find
+  it('lists an uncertain settlement at /api/payment-attempts?uncertain=true, with its transaction hash', async () => {
+    const { CommerceError } = await import('../../../src/core');
+    const { createSqliteReceiptStore } = await import('../../../src/storage/receipts');
+    const config = makeGatewayConfig({
+      server: { ...makeGatewayConfig().server, adminToken: ADMIN_TOKEN },
+    });
+    const store = createSqliteReceiptStore({
+      path: ':memory:',
+      clock: createFakeClock(),
+      ids: createFakeIdGenerator(),
+    });
+    await store.init();
+    let payments = 0;
+    const provider = x402Provider({
+      verify: async () => ({
+        status: 'verified',
+        provider: 'x402',
+        amount: '0.01',
+        currency: 'USDC',
+        replayKey: `replay-${++payments}`,
+      }),
+      settle: async (ctx) => {
+        if (ctx.verification.replayKey === 'replay-1') {
+          throw new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'broadcast, not confirmed', {
+            details: { transactionHash: '0xabc' },
+          });
+        }
+        return { status: 'settled', provider: 'x402', amount: '0.01', currency: 'USDC' };
+      },
+    });
+    const gateway = await buildGateway({ config, store, paymentProviders: [provider] });
+    expect((await invokePaid(gateway)).statusCode).toBe(502);
+    expect((await invokePaid(gateway)).statusCode).toBe(200);
+    const get = (url: string) =>
+      gateway.server.inject({ method: 'GET', url, headers: adminHeaders(ADMIN_TOKEN) });
+
+    const all = await get('/api/payment-attempts');
+    expect(all.statusCode).toBe(200);
+    expect(
+      all
+        .json()
+        .paymentAttempts.map((a: { replayKey: string; status: string }) => [a.replayKey, a.status]),
+    ).toEqual([
+      ['replay-2', 'settled'],
+      ['replay-1', 'settlement-uncertain'],
+    ]);
+
+    const uncertain = await get('/api/payment-attempts?uncertain=true');
+    expect(uncertain.statusCode).toBe(200);
+    expect(uncertain.json().paymentAttempts).toEqual([
+      expect.objectContaining({
+        replayKey: 'replay-1',
+        resourceId: 'market_report',
+        status: 'settlement-uncertain',
+        externalReference: '0xabc',
+        amount: '0.01',
+        currency: 'USDC',
+      }),
+    ]);
+  });
+
+  it('gates /api/payment-attempts like the other operator routes', async () => {
+    const closed = await buildGateway();
+    expect(
+      (await closed.server.inject({ method: 'GET', url: '/api/payment-attempts' })).statusCode,
+    ).toBe(404);
+
+    const config = makeGatewayConfig({
+      server: { ...makeGatewayConfig().server, adminToken: ADMIN_TOKEN },
+    });
+    const store = createFakeStore();
+    const listPaymentAttempts = vi.spyOn(store, 'listPaymentAttempts');
+    const gateway = await buildGateway({ config, store });
+    const get = (url: string, token?: string) =>
+      gateway.server.inject({
+        method: 'GET',
+        url,
+        ...(token !== undefined ? { headers: adminHeaders(token) } : {}),
+      });
+
+    expect((await get('/api/payment-attempts?uncertain=true')).statusCode).toBe(401);
+    expect((await get('/api/payment-attempts?uncertain=true', 'not-the-token')).statusCode).toBe(
+      401,
+    );
+    expect(listPaymentAttempts).not.toHaveBeenCalled();
+
+    for (const bad of ['yes', '1', '']) {
+      const res = await get(`/api/payment-attempts?uncertain=${bad}`, ADMIN_TOKEN);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().code).toBe('INPUT_INVALID');
+    }
+    expect(listPaymentAttempts).not.toHaveBeenCalled();
   });
 
   it('.well-known shows a remote facilitator URL (never signerPrivateKey) and handles no x402 config', async () => {
@@ -1386,6 +1823,68 @@ describe('createGateway HTTP surface', () => {
   });
 });
 
+describe('createGateway startup with payment retry keys', () => {
+  // Support claims without the optional lookup used for redelivery
+  function storeWithoutRedelivery(
+    recover: NonNullable<ReceiptStore['recoverIdempotencyKeys']>,
+  ): ReceiptStore {
+    return {
+      ...createFakeStore(),
+      claimIdempotencyKey: async () => ({ kind: 'reserved' }),
+      updateIdempotencyKey: async () => {},
+      recoverIdempotencyKeys: recover,
+    };
+  }
+
+  function withRedelivery(): ReturnType<typeof makeGatewayConfig> {
+    const config = makeGatewayConfig();
+    return {
+      ...config,
+      resources: config.resources.map((resource) =>
+        resource.id === 'market_report'
+          ? { ...resource, idempotency: { redelivery: { retentionHours: 24, required: false } } }
+          : resource,
+      ),
+    };
+  }
+
+  it('starts a 2.6-era store without the opt-in and never asks it to recover', async () => {
+    const recover = vi.fn(async () => 0);
+
+    await buildGateway({ store: storeWithoutRedelivery(recover) });
+
+    // Avoid recovery through stores that may ignore the payment prefix
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('refuses a 2.6-era store for a resource with redelivery, before recovering', async () => {
+    const recover = vi.fn(async () => 0);
+
+    await expect(
+      buildGateway({ config: withRedelivery(), store: storeWithoutRedelivery(recover) }),
+    ).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message:
+        'Resource "market_report" sets idempotency, which requires a store with idempotency claims and getIdempotencyKey',
+    });
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('stops startup when payment key recovery fails', async () => {
+    const store: ReceiptStore = {
+      ...storeWithoutRedelivery(async () => {
+        throw new Error('disk I/O error');
+      }),
+      getIdempotencyKey: async () => undefined,
+    };
+
+    await expect(buildGateway({ store })).rejects.toMatchObject({
+      code: 'STORAGE_ERROR',
+      message: 'Payment retry keys could not be recovered',
+    });
+  });
+});
+
 describe('the content type of a delivered HTTP response', () => {
   // The fixture's market_report is paid with x402
   async function paidResponse(backendType: string | undefined, body: unknown, mimeType?: string) {
@@ -1498,5 +1997,212 @@ describe('the content type of a delivered HTTP response', () => {
     const res = await paidResponse('text/csv', 'a,b', 'text/html');
 
     expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+  });
+});
+
+describe('a scorer carried by a payment provider', () => {
+  function scoringProvider(overrides: Partial<PaymentScorer> = {}) {
+    const observed: string[] = [];
+    const scorer: PaymentScorer = {
+      name: 'test-scorer',
+      score: async () => ({ outcome: 'scored', score: 10 }),
+      observe: (event) => {
+        observed.push(event.type);
+      },
+      close: async () => {},
+      ...overrides,
+    };
+    return { provider: { ...x402Provider(), scorer }, observed };
+  }
+
+  it('scores a paid call and sees every stored event, in order', async () => {
+    const store = createFakeStore();
+    const { provider, observed } = scoringProvider();
+    const gateway = await buildGateway({ store, paymentProviders: [provider] });
+
+    expect((await invokePaid(gateway)).statusCode).toBe(200);
+
+    expect(observed).toEqual(expect.arrayContaining(['payment.verified', 'payment.settled']));
+    expect(observed).toEqual(store.events.map((event) => event.type));
+    expect(store.events.find((event) => event.type === 'payment.verified')?.data).toEqual({
+      score: {
+        outcome: 'scored',
+        score: 10,
+        scorer: 'test-scorer',
+        durationMs: expect.any(Number),
+      },
+    });
+  });
+
+  it('delivers and stores every event when observe throws, and logs the failure', async () => {
+    const store = createFakeStore();
+    const errors: Record<string, unknown>[] = [];
+    const logger: Logger = { ...NOOP_LOGGER, error: (entry) => errors.push(entry) };
+    const { provider } = scoringProvider({
+      observe: () => {
+        throw new Error('observer bug');
+      },
+    });
+    const gateway = await buildGateway({ store, paymentProviders: [provider], logger });
+
+    expect((await invokePaid(gateway)).statusCode).toBe(200);
+
+    expect(store.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(['payment.verified', 'payment.settled']),
+    );
+    expect(errors.length).toBe(store.events.length);
+    expect(errors[0]).toMatchObject({ scorer: 'test-scorer' });
+  });
+
+  it('waits for the scorer to close before close() resolves', async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let closing = false;
+    // Reuse the same promise when test cleanup closes the gateway again
+    const { provider } = scoringProvider({
+      close: () => {
+        closing = true;
+        return finished;
+      },
+    });
+    const gateway = await buildGateway({ paymentProviders: [provider] });
+    let closed = false;
+
+    const done = gateway.close().then(() => {
+      closed = true;
+    });
+    await vi.waitFor(() => expect(closing).toBe(true));
+    expect(closed).toBe(false);
+    finish();
+    await done;
+
+    expect(closed).toBe(true);
+  });
+
+  it('closes and logs when the scorer fails to close', async () => {
+    const errors: Record<string, unknown>[] = [];
+    const logger: Logger = { ...NOOP_LOGGER, error: (entry) => errors.push(entry) };
+    const { provider } = scoringProvider({ close: async () => Promise.reject(new Error('stuck')) });
+    const gateway = await buildGateway({ paymentProviders: [provider], logger });
+
+    await expect(gateway.close()).resolves.toBeUndefined();
+
+    expect(errors).toEqual([expect.objectContaining({ scorer: 'test-scorer' })]);
+  });
+});
+
+describe('the authorization receipt on an HTTP response', () => {
+  const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
+
+  function delivered(redelivered?: true): ExecutionOutcome {
+    return {
+      kind: 'delivered',
+      requestId: 'req-1',
+      resourceId: 'market_report',
+      backendStatus: 200,
+      body: { ok: true },
+      durationMs: 1,
+      ...(redelivered !== undefined ? { redelivered } : {}),
+      receipt: {
+        id: 'rcpt-1',
+        requestId: 'req-1',
+        resourceId: 'market_report',
+        deliveredAt: '2026-01-01T00:00:00.000Z',
+        backendStatus: 200,
+        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+      },
+    };
+  }
+
+  async function invokeWith(result: ExecutionOutcome | CommerceError) {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    (gateway.pipeline as { execute: ExecutionPipeline['execute'] }).execute = async () => {
+      if (result instanceof CommerceError) throw result;
+      return result;
+    };
+    return gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+  }
+
+  it('sends the receipt in its header on a delivered response', async () => {
+    const res = await invokeWith(delivered());
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+  });
+
+  it('sends the stored receipt again on a redelivered response', async () => {
+    const res = await invokeWith(delivered(true));
+
+    expect(res.headers['idempotent-replayed']).toBe('true');
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+  });
+
+  it('sends a refusal receipt in the header and keeps it out of the error body', async () => {
+    const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { method: 'ap2', reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const res = await invokeWith(refusal);
+
+    expect(res.statusCode).toBe(403);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBe(RECEIPT);
+    expect(res.json().details).toEqual({ method: 'ap2', reason: 'expired' });
+    expect(res.body).not.toContain(RECEIPT);
+  });
+
+  // Reject a malformed header before the request reaches the pipeline
+  it('refuses a malformed authorization header without a receipt or an execution', async () => {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    const executed = spyOnPipelineExecute(gateway);
+
+    const res = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      headers: { [AUTHORIZATION_HEADER]: 'not-base64url-json' },
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe('AUTHORIZATION_INVALID');
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(executed).toEqual([]);
+  });
+
+  it('sends no receipt header on a 402 error, whatever its details carry', async () => {
+    const refused = new CommerceError('PAYMENT_INVALID', 'Payment refused', {
+      httpStatus: 402,
+      details: { [AUTHORIZATION_RECEIPT_DETAIL]: RECEIPT },
+    });
+
+    const res = await invokeWith(refused);
+
+    expect(res.statusCode).toBe(402);
+    expect(res.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(res.body).not.toContain(RECEIPT);
+  });
+
+  it('sends no receipt header on a 402 challenge or a delivery without one', async () => {
+    const gateway = await buildGateway({ paymentProviders: [x402Provider()] });
+    const challenge = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+    const free = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/weather_basic/invoke',
+      payload: { city: 'Paris' },
+    });
+
+    expect(challenge.statusCode).toBe(402);
+    expect(challenge.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
+    expect(free.statusCode).toBe(200);
+    expect(free.headers[AUTHORIZATION_RECEIPT_HEADER]).toBeUndefined();
   });
 });

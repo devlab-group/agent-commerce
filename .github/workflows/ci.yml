@@ -125,6 +125,68 @@ jobs:
       # with deployed or preloaded tokens and no public RPC or facilitator.
       - run: npm run test:e2e
 
+  tck:
+    name: A2A TCK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Use the same record for the TCK revision and expected outcomes
+      - name: Read the TCK pin
+        id: pin
+        run: |
+          node -p "'repo=' + require('./src/support/a2a.json').conformance.upstream.repo" >> "$GITHUB_OUTPUT"
+          node -p "'commit=' + require('./src/support/a2a.json').conformance.upstream.commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: tck
+          persist-credentials: false
+      # Use the TCK lockfile to key the uv cache
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.9'
+          python-version: '3.15.2'
+          enable-cache: true
+          cache-dependency-glob: tck/uv.lock
+      - run: uv sync --frozen
+        working-directory: tck
+      # The gateway's backend, RPC and facilitator URLs use loopback
+      # addresses in tests/tck/config.yaml
+      - name: Start the demo merchant and the gateway
+        run: |
+          npx tsx demo/merchant/src/main.ts > "$RUNNER_TEMP/merchant.log" 2>&1 &
+          AGENT_COMMERCE_CONFIG=tests/tck/config.yaml npx tsx src/gateway/main.ts > "$RUNNER_TEMP/gateway.log" 2>&1 &
+          for url in http://127.0.0.1:3000/api/report http://127.0.0.1:8099/health; do
+            for _ in $(seq 60); do
+              node -e "fetch('$url').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && break
+              sleep 1
+            done
+            node -e "fetch('$url').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+          done
+      # Run the comparison even if expected failures make the TCK exit
+      # non-zero. A missing report or one with no test cases fails the job.
+      - name: Run the TCK at MUST level
+        working-directory: tck
+        run: uv run --frozen ./run_tck.py --sut-host http://127.0.0.1:8099 --transport jsonrpc --level must || true
+      - name: Compare the run with the record
+        run: npx tsx scripts/tck-compare.ts tck/reports/junitreport.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tck-reports
+          path: |
+            tck/reports/
+            ${{ runner.temp }}/gateway.log
+          retention-days: 7
+
   package:
     name: npm package
     runs-on: ubuntu-latest
@@ -151,6 +213,8 @@ jobs:
       # startup even when in-repo tests pass because peers are installed here.
       # Then install peers and check that the subpaths work with the main entry.
       - name: Install package without optional peers
+        # Enable pipefail so a failed npm pack fails the step
+        shell: bash
         run: |
           TARBALL="$(npm pack --silent | tail -1)"
           mkdir -p "$RUNNER_TEMP/bare" && cd "$RUNNER_TEMP/bare"
@@ -219,11 +283,23 @@ jobs:
             await gateway.close();
             console.log('bare install ok: gateway composed, served and closed');
           "
+          # The store conformance cases need no peer and no test runner
+          node --input-type=module -e "
+            import { receipts } from '@devlab.group/agent-commerce';
+            import { receiptStoreConformanceCases } from '@devlab.group/agent-commerce/testing';
+            const cases = await receiptStoreConformanceCases(({ clock }) => ({
+              store: receipts({ path: ':memory:', clock }),
+            }));
+            let passed = 0;
+            for (const c of cases) if (c.skip === undefined) { await c.run(); passed++; }
+            if (passed === 0) throw new Error('no conformance case ran');
+            console.log('bare install ok: ' + passed + ' store conformance cases passed');
+          "
 
       - name: Install package with optional peers
         run: |
           cd "$RUNNER_TEMP/bare"
-          npm install @modelcontextprotocol/server@2.3.0 @x402/core@2.25.0 @x402/evm@2.25.0 viem@2.57.1
+          npm install @modelcontextprotocol/server@2.3.0 @x402/core@2.30.0 @x402/evm@2.30.0 viem@2.57.1
           node --input-type=module -e "
             import { createGateway, loadConfig, receipts, CommerceError } from '@devlab.group/agent-commerce';
             import { mcp } from '@devlab.group/agent-commerce/mcp';
@@ -304,3 +380,31 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+
+  image:
+    name: Gateway image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # The release builds deploy/image from the npm package. CI builds the
+      # same Dockerfile from this commit's tarball.
+      - name: Build the image from the package tarball
+        # Enable pipefail so a failed npm pack fails the step
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg"
+          TARBALL="$(npm pack --silent --pack-destination "$RUNNER_TEMP/pkg" | tail -1)"
+          docker build --build-context pkg="$RUNNER_TEMP/pkg" \
+            --build-arg ACG_PACKAGE="/tmp/pkg/$TARBALL" -t agent-commerce:ci deploy/image
+      # The starter config names a public RPC and facilitator, which CI must not
+      # reach. Without a network the gateway still serves the 402 challenge, and
+      # only x402's readiness check fails, on its RPC
+      - name: Serve the starter configuration offline
+        run: bash deploy/image/check.sh agent-commerce:ci

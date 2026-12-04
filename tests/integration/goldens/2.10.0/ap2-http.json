@@ -1,0 +1,665 @@
+{
+  "delivered": [
+    {
+      "status": 402,
+      "headers": {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "672",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "payment-required",
+        "code": "PAYMENT_REQUIRED",
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+        "payment": {
+          "provider": "x402",
+          "version": "2",
+          "amount": "0.01",
+          "currency": "USDC",
+          "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "network": "eip155:31337",
+          "asset": "0x1111111111111111111111111111111111111111",
+          "accepts": [
+            {
+              "scheme": "exact",
+              "network": "eip155:31337"
+            },
+            {
+              "scheme": "exact",
+              "network": "eip155:8453"
+            }
+          ]
+        },
+        "authorization": {
+          "required": [
+            {
+              "method": "ap2",
+              "version": "0.2.0",
+              "profile": "agent-commerce/ap2/checkout/v1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4dHgiLCJuZXR3b3JrIjoiZWlwMTU1OjMxMzM3IiwicGF5ZXIiOiIweEJVWUVSIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHh0eCJ9",
+        "cache-control": "private",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "15",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "report": "ok"
+      }
+    }
+  ],
+  "mandate without a payment proof": [
+    {
+      "status": 402,
+      "headers": {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "672",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "payment-required",
+        "code": "PAYMENT_REQUIRED",
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "message": "Payment of 0.01 USDC is required for resource \"market_report\". Retry with a x402 payment proof.",
+        "payment": {
+          "provider": "x402",
+          "version": "2",
+          "amount": "0.01",
+          "currency": "USDC",
+          "destination": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "network": "eip155:31337",
+          "asset": "0x1111111111111111111111111111111111111111",
+          "accepts": [
+            {
+              "scheme": "exact",
+              "network": "eip155:31337"
+            },
+            {
+              "scheme": "exact",
+              "network": "eip155:8453"
+            }
+          ]
+        },
+        "authorization": {
+          "required": [
+            {
+              "method": "ap2",
+              "version": "0.2.0",
+              "profile": "agent-commerce/ap2/checkout/v1"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "altered signature": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "257",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate signature did not verify.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "invalid_signature"
+        }
+      }
+    }
+  ],
+  "expired": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "250",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate is expired or not yet valid.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "expired"
+        }
+      }
+    }
+  ],
+  "untrusted issuer": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "282",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate was issued by a party this merchant does not trust.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "untrusted_issuer"
+        }
+      }
+    }
+  ],
+  "trusted kid, untrusted key": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "257",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate signature did not verify.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "invalid_signature"
+        }
+      }
+    }
+  ],
+  "unknown kid": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "275",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate names a signing key this merchant does not trust.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "unknown_key"
+        }
+      }
+    }
+  ],
+  "checkout_hash mismatch": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "293",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The merchant checkout document bound to the mandate did not verify.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "checkout_binding_failed"
+        }
+      }
+    }
+  ],
+  "other resource": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other input": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other amount": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other currency": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other payment method": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other network": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other asset": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "silent about the chain": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    }
+  ],
+  "other offer, then its own offer": [
+    {
+      "status": 403,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "265",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_INVALID",
+        "message": "The mandate does not authorize this purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "purchase_mismatch"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4dHgiLCJuZXR3b3JrIjoiZWlwMTU1OjMxMzM3IiwicGF5ZXIiOiIweEJVWUVSIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHh0eCJ9",
+        "cache-control": "private",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "15",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "report": "ok"
+      }
+    }
+  ],
+  "replay": [
+    {
+      "status": 200,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4dHgiLCJuZXR3b3JrIjoiZWlwMTU1OjMxMzM3IiwicGF5ZXIiOiIweEJVWUVSIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHh0eCJ9",
+        "cache-control": "private",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "15",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "report": "ok"
+      }
+    },
+    {
+      "status": 409,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "309",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_REPLAYED",
+        "message": "This mandate has already been presented and cannot authorize another purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "replayed",
+          "state": "consumed"
+        }
+      }
+    }
+  ],
+  "verifier outage": [
+    {
+      "status": 503,
+      "headers": {
+        "retry-after": "5",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "102",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_PROVIDER_UNAVAILABLE",
+        "message": "store down",
+        "retryable": true
+      }
+    }
+  ],
+  "rejected proof, then a valid one": [
+    {
+      "status": 402,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "242",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "PAYMENT_INVALID",
+        "message": "signature does not match payer",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "reason": "signature does not match payer"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4dHgiLCJuZXR3b3JrIjoiZWlwMTU1OjMxMzM3IiwicGF5ZXIiOiIweEJVWUVSIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHh0eCJ9",
+        "cache-control": "private",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "15",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "report": "ok"
+      }
+    }
+  ],
+  "settlement refused, then settled": [
+    {
+      "status": 402,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJpbnN1ZmZpY2llbnQgYmFsYW5jZSIsInRyYW5zYWN0aW9uIjoiIiwibmV0d29yayI6ImVpcDE1NTozMTMzNyIsInBheWVyIjoiMHhCVVlFUiJ9",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "275",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "PAYMENT_SETTLEMENT_FAILED",
+        "message": "insufficient balance",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "reason": "insufficient balance",
+          "network": "eip155:31337",
+          "payer": "0xBUYER"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4dHgiLCJuZXR3b3JrIjoiIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHh0eCJ9",
+        "cache-control": "private",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "15",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "report": "ok"
+      }
+    }
+  ],
+  "settlement response lost, then a new proof": [
+    {
+      "status": 502,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJ1bmV4cGVjdGVkX3NldHRsZV9lcnJvciIsInRyYW5zYWN0aW9uIjoiIiwibmV0d29yayI6ImVpcDE1NTozMTMzNyIsInBheWVyIjoiMHhCVVlFUiJ9",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "283",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "PAYMENT_SETTLEMENT_FAILED",
+        "message": "Settlement could not be confirmed",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "settlementUncertain": true,
+          "network": "eip155:31337",
+          "payer": "0xBUYER"
+        }
+      }
+    },
+    {
+      "status": 409,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "310",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_REPLAYED",
+        "message": "This mandate has already been presented and cannot authorize another purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "replayed",
+          "state": "uncertain"
+        }
+      }
+    }
+  ],
+  "settlement broadcast, never confirmed": [
+    {
+      "status": 502,
+      "headers": {
+        "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJzZXR0bGVtZW50X3BlbmRpbmciLCJ0cmFuc2FjdGlvbiI6IjB4YWJjIiwibmV0d29yayI6ImVpcDE1NTozMTMzNyIsInBheWVyIjoiMHhCVVlFUiJ9",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "309",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "PAYMENT_SETTLEMENT_FAILED",
+        "message": "Settlement could not be confirmed",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "settlementUncertain": true,
+          "transactionHash": "0xabc",
+          "network": "eip155:31337",
+          "payer": "0xBUYER"
+        }
+      }
+    },
+    {
+      "status": 409,
+      "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "310",
+        "connection": "keep-alive"
+      },
+      "body": {
+        "status": "error",
+        "code": "AUTHORIZATION_REPLAYED",
+        "message": "This mandate has already been presented and cannot authorize another purchase.",
+        "retryable": false,
+        "requestId": "req_<uuid>",
+        "resourceId": "market_report",
+        "details": {
+          "method": "ap2",
+          "reason": "replayed",
+          "state": "uncertain"
+        }
+      }
+    }
+  ]
+}

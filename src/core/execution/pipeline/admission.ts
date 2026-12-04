@@ -2,13 +2,21 @@
 
 import type { PaymentMethodName } from '../../domain/common';
 import type { PaymentProvider, PaymentRequirement, PaymentResult } from '../../domain/payment';
-import type { CanonicalRequest, PaymentRequiredOutcome } from '../../domain/request';
+import type { PaymentAttempt } from '../../domain/receipt';
+import type {
+  CanonicalRequest,
+  DeliveredOutcome,
+  PaymentRequiredOutcome,
+} from '../../domain/request';
 import type { CommerceResource, Pricing } from '../../domain/resource';
-import { CommerceError, isCommerceError, toCommerceError } from '../../errors';
+import { CommerceError, describeError, isCommerceError, toCommerceError } from '../../errors';
+import { type Flow, inputDigest, newTransaction } from '../journal';
+import { paidOperationKey } from '../merchant-key';
 import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
 import { type AuthorizeAndReserve, resolveAuthorizationProviders } from './authorization';
-import { replayError, retryChallenge } from './challenge';
-import type { PipelineContext, SettleArgs } from './context';
+import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
+import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
+import { assertRetrySupport, type RetryGate } from './retry';
 
 /** A verified payment whose authorization and replay identity are reserved */
 export interface AdmittedPayment {
@@ -17,24 +25,33 @@ export interface AdmittedPayment {
 }
 
 export type AdmitPayment = (
+  flow: Flow,
   request: CanonicalRequest,
   resource: CommerceResource,
   pricing: Extract<Pricing, { type: 'fixed' }>,
   validInput: unknown,
-) => Promise<PaymentRequiredOutcome | AdmittedPayment>;
+  pipelineStart: number,
+) => Promise<PaymentRequiredOutcome | DeliveredOutcome | AdmittedPayment>;
 
 /**
- * Builds the payment phase. It returns the challenge when the request carries
- * no proof, and otherwise verifies the proof and reserves the authorization
- * and replay identity, or throws.
+ * Build payment admission. Return a challenge, a stored retry response or
+ * verified claims for delivery; failures throw.
  */
 export function createPaymentAdmission(
   ctx: PipelineContext,
   authorizeAndReserve: AuthorizeAndReserve,
+  retryGate: RetryGate,
 ): AdmitPayment {
   const { options, safeEmit, buildEvent } = ctx;
 
-  return async function admitPayment(request, resource, pricing, validInput) {
+  return async function admitPayment(flow, request, resource, pricing, validInput, pipelineStart) {
+    // Check retry dependencies before provider calls and before upfront settlement can charge
+    const support = assertRetrySupport(
+      resource,
+      options.store,
+      options.deployment,
+      request.requestId,
+    );
     const provider = pickProvider(options.paymentProviders, resource.paymentMethods);
     if (!provider) {
       throw new CommerceError(
@@ -48,13 +65,23 @@ export function createPaymentAdmission(
       );
     }
 
-    // Resolved before the challenge so the 402 can name what the retry must
-    // also carry, and so an uncheckable method fails before payment starts
+    // Resolve authorization before building the challenge, so the 402 lists required
+    // methods and unsupported methods fail before payment starts
     const authProviders = resolveAuthorizationProviders(
       options.authorizationProviders ?? [],
       resource,
       request.requestId,
     );
+
+    const retry = await retryGate.open(
+      flow,
+      resource,
+      provider,
+      validInput,
+      support,
+      pipelineStart,
+    );
+    if (retry?.kind === 'delivered') return retry;
 
     let requirement: PaymentRequirement;
     try {
@@ -64,6 +91,8 @@ export function createPaymentAdmission(
         amount: pricing.amount,
         currency: pricing.currency,
         requestedAt: options.clock.nowIso(),
+        input: validInput,
+        protocol: request.protocol,
         // Transport facts a rail may bind into its challenge, such as a body digest
         ...(request.metadata !== undefined ? { metadata: request.metadata } : {}),
       });
@@ -79,9 +108,8 @@ export function createPaymentAdmission(
 
     if (!request.payment) {
       await safeEmit(
-        buildEvent({
+        buildEvent(flow, {
           type: 'payment.required',
-          requestId: request.requestId,
           resourceId: resource.id,
           adapter: request.protocol,
           paymentProvider: provider.name,
@@ -90,6 +118,7 @@ export function createPaymentAdmission(
       return {
         kind: 'payment-required',
         requestId: request.requestId,
+        transactionId: flow.transactionId,
         resourceId: resource.id,
         requirement,
         ...(authProviders.length > 0
@@ -131,9 +160,8 @@ export function createPaymentAdmission(
             ...retryChallenge(requirement),
           });
       await safeEmit(
-        buildEvent({
+        buildEvent(flow, {
           type: 'payment.rejected',
-          requestId: request.requestId,
           resourceId: resource.id,
           adapter: request.protocol,
           paymentProvider: provider.name,
@@ -145,33 +173,29 @@ export function createPaymentAdmission(
     }
 
     if (verification.status !== 'verified') {
+      const refusal = await refusalFor(verification, requirement, request, resource);
       await safeEmit(
-        buildEvent({
+        buildEvent(flow, {
           type: 'payment.rejected',
-          requestId: request.requestId,
           resourceId: resource.id,
           adapter: request.protocol,
           paymentProvider: provider.name,
           status: 'error',
-          data: verification.rejectionReason ? { reason: verification.rejectionReason } : {},
+          data:
+            refusal.code !== 'PAYMENT_INVALID'
+              ? { reason: refusal.code }
+              : verification.rejectionReason
+                ? { reason: verification.rejectionReason }
+                : {},
         }),
       );
-      throw new CommerceError(
-        'PAYMENT_INVALID',
-        verification.rejectionReason ?? 'Payment was rejected',
-        {
-          requestId: request.requestId,
-          resourceId: resource.id,
-          ...retryChallenge(requirement, verification.rejectionReason),
-        },
-      );
+      throw refusal;
     }
 
     if (!verification.replayKey) {
       await safeEmit(
-        buildEvent({
+        buildEvent(flow, {
           type: 'payment.rejected',
-          requestId: request.requestId,
           resourceId: resource.id,
           adapter: request.protocol,
           paymentProvider: provider.name,
@@ -185,78 +209,205 @@ export function createPaymentAdmission(
       });
     }
     const replayKey = verification.replayKey;
+    // Reuse one input digest for the retry claim, journal and merchant key
+    const digest = retry?.fingerprint ?? inputDigest(validInput);
 
-    const hold = await authorizeAndReserve(
-      request,
-      resource,
-      authProviders,
-      requirement,
-      validInput,
-    );
+    // Claim the retry key before authorization holds or replay reservations, so a losing
+    // request has no new reservation to release
+    if (retry !== undefined) {
+      const stored = await retryGate.claim(
+        flow,
+        resource,
+        provider,
+        retry,
+        verification,
+        pipelineStart,
+      );
+      if (stored !== undefined) return stored;
+    }
 
     try {
-      await options.store.reservePaymentAttempt({
-        requestId: request.requestId,
-        resourceId: resource.id,
-        provider: provider.name,
-        replayKey,
-        amount: verification.amount,
-        currency: verification.currency,
-        ...(verification.payer !== undefined ? { payer: verification.payer } : {}),
-        ...(verification.payee !== undefined ? { payee: verification.payee } : {}),
-        ...(requirement.metadata?.[REUSE_REJECTED_AUTHORIZATION_METADATA_KEY] === true
-          ? { reclaimRejected: true }
-          : {}),
-      });
-    } catch (error) {
-      // A duplicate replayKey arrives as PAYMENT_REPLAYED and is kept. Any
-      // other failure (a full disk, a dropped connection) is STORAGE_ERROR,
-      // never a replay.
-      const mapped = toCommerceError(
-        error,
-        'STORAGE_ERROR',
-        'Payment attempt could not be recorded',
+      const hold = await authorizeAndReserve(
+        flow,
+        request,
+        resource,
+        authProviders,
+        requirement,
+        validInput,
       );
-      await hold?.finalize('release');
-      await safeEmit(
-        buildEvent({
-          type: 'payment.rejected',
+
+      try {
+        const attempt = await options.store.reservePaymentAttempt({
           requestId: request.requestId,
+          resourceId: resource.id,
+          provider: provider.name,
+          replayKey,
+          amount: verification.amount,
+          currency: verification.currency,
+          ...(verification.payer !== undefined ? { payer: verification.payer } : {}),
+          ...(verification.payee !== undefined ? { payee: verification.payee } : {}),
+          ...(requirement.metadata?.[REUSE_REJECTED_AUTHORIZATION_METADATA_KEY] === true
+            ? { reclaimRejected: true }
+            : {}),
+          transaction: newTransaction(
+            flow,
+            resource,
+            requirement,
+            verification,
+            digest,
+            hold !== undefined ? { ...hold.record, reservationId: hold.reservationId } : undefined,
+          ),
+        });
+        // Require a matching transaction ID and recordTransactionStep before enabling
+        // journaling; legacy stores can then ignore the transaction data
+        flow.journaled =
+          attempt.transactionId === flow.transactionId &&
+          options.store.recordTransactionStep !== undefined;
+      } catch (error) {
+        // Preserve CommerceError codes, including PAYMENT_REPLAYED; map untyped
+        // storage failures to STORAGE_ERROR
+        const mapped = toCommerceError(
+          error,
+          'STORAGE_ERROR',
+          'Payment attempt could not be recorded',
+        );
+        await hold?.finalize('release');
+        await safeEmit(
+          buildEvent(flow, {
+            type: 'payment.rejected',
+            resourceId: resource.id,
+            adapter: request.protocol,
+            paymentProvider: provider.name,
+            status: 'error',
+            data: { reason: mapped.code },
+          }),
+        );
+        throw replayError(mapped, requirement);
+      }
+
+      // Score only after verification, authorization checks and replay reservation succeed
+      const score = await scorePayment(options.scorers?.[provider.name], {
+        payment,
+        requirement,
+        verification,
+        transactionId: flow.transactionId,
+        requestId: request.requestId,
+      });
+      await safeEmit(
+        buildEvent(flow, {
+          type: 'payment.verified',
           resourceId: resource.id,
           adapter: request.protocol,
           paymentProvider: provider.name,
-          status: 'error',
-          data: { reason: mapped.code },
+          status: 'ok',
+          ...(score !== undefined ? { data: { score } } : {}),
         }),
       );
-      throw replayError(mapped, requirement);
+
+      const merchantKey =
+        support !== undefined && resource.idempotency?.merchantKey === true
+          ? paidOperationKey({
+              deployment: support.deployment,
+              resourceId: resource.id,
+              replayKey,
+              inputDigest: digest,
+              ...(retry !== undefined ? { clientKey: retry.clientKey } : {}),
+              ...(verification.payer !== undefined ? { payer: verification.payer } : {}),
+            })
+          : undefined;
+
+      return {
+        kind: 'admitted',
+        settleArgs: {
+          flow,
+          request,
+          resource,
+          provider,
+          requirement,
+          payment,
+          verification,
+          replayKey,
+          hold,
+          ...(merchantKey !== undefined ? { merchantKey } : {}),
+          ...(retry !== undefined ? { retry } : {}),
+        },
+      };
+    } catch (error) {
+      if (retry !== undefined) await retryGate.finishFailed(flow, retry);
+      throw error;
     }
-
-    await safeEmit(
-      buildEvent({
-        type: 'payment.verified',
-        requestId: request.requestId,
-        resourceId: resource.id,
-        adapter: request.protocol,
-        paymentProvider: provider.name,
-        status: 'ok',
-      }),
-    );
-
-    return {
-      kind: 'admitted',
-      settleArgs: {
-        request,
-        resource,
-        provider,
-        requirement,
-        payment,
-        verification,
-        replayKey,
-        hold,
-      },
-    };
   };
+
+  // Keep the reserved payment attempt moving when the scorer throws
+  async function scorePayment(
+    scorer: PaymentScorer | undefined,
+    input: PaymentScoreInput,
+  ): Promise<Readonly<Record<string, unknown>> | undefined> {
+    if (scorer === undefined) return undefined;
+    const started = options.clock.monotonicMs();
+    let entry: Readonly<Record<string, unknown>> | undefined;
+    try {
+      entry = await scorer.score(input);
+    } catch (error) {
+      options.logger.error(
+        {
+          err: describeError(error),
+          scorer: scorer.name,
+          requestId: input.requestId,
+          transactionId: input.transactionId,
+        },
+        'Payment scorer failed; the payment continues',
+      );
+      entry = { outcome: 'failed', reason: 'hook-error' };
+    }
+    if (entry === undefined) return undefined;
+    return {
+      ...entry,
+      scorer: scorer.name,
+      durationMs: Math.round(options.clock.monotonicMs() - started),
+    };
+  }
+
+  // A spent authorization can fail verification before reaching the replay
+  // reservation. If its key belongs to an unfinished attempt, return 409
+  // without a challenge to avoid prompting another payment. A store without
+  // the lookup keeps the 402 response.
+  async function refusalFor(
+    verification: PaymentResult,
+    requirement: PaymentRequirement,
+    request: CanonicalRequest,
+    resource: CommerceResource,
+  ): Promise<CommerceError> {
+    const ids = { requestId: request.requestId, resourceId: resource.id };
+    if (verification.replayKey !== undefined) {
+      let attempt: PaymentAttempt | undefined;
+      try {
+        attempt = await options.store.findPaymentAttemptByReplayKey?.(verification.replayKey);
+      } catch (error) {
+        return new CommerceError('STORAGE_ERROR', 'Payment attempt could not be read', {
+          ...ids,
+          cause: error,
+        });
+      }
+      if (attempt !== undefined && !isFinishedAttempt(attempt.status)) {
+        return replayError(
+          new CommerceError('PAYMENT_REPLAYED', 'Payment authorization has already been used', {
+            ...ids,
+            details: { attemptStatus: attempt.status },
+          }),
+          requirement,
+        );
+      }
+    }
+    return new CommerceError(
+      'PAYMENT_INVALID',
+      verification.rejectionReason ?? 'Payment was rejected',
+      {
+        ...ids,
+        ...retryChallenge(requirement, verification.rejectionReason),
+      },
+    );
+  }
 }
 
 function pickProvider(

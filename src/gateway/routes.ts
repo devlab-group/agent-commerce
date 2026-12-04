@@ -22,10 +22,16 @@ import {
   parseAuthorizationHeader,
   type ReceiptStore,
   type ResourceRegistry,
+  TRANSACTION_STATES,
+  type Transaction,
   toCommerceError,
   toErrorEnvelope,
   toPaymentRequiredEnvelope,
 } from '../core';
+import { AUTHORIZATION_RECEIPT_HEADER, authorizationReceiptOf } from '../core/domain/wire';
+import { toLogInfo } from '../core/errors';
+import { journalOf, resolveManually } from '../core/execution/reconcile';
+import { isUsableIdempotencyKey } from '../core/idempotency-key';
 import { isRecord } from '../core/is-record';
 import { mppProblem, mppProblemDetail } from '../payments/mpp/problems';
 import { CONTENT_DIGEST_METADATA_KEY, contentDigest } from '../payments/mpp/transport';
@@ -36,7 +42,7 @@ import {
   x402ErrorCode,
   x402RefusalStatus,
 } from '../payments/x402/transport';
-import { buildOperatorTokenHook } from './access-control';
+import { buildOperatorTokenHook, HEALTH_PATH } from './access-control';
 import type { AdapterRuntime } from './adapters';
 import { toPublicResource } from './public-resource';
 import { createReadinessProbe } from './readiness';
@@ -44,6 +50,18 @@ import { buildWellKnownDocument } from './well-known';
 
 // Legacy x402 proof header; this gateway accepts v2 only
 const X402_V1_PAYMENT_HEADER = 'x-payment';
+
+// Bound resolve JSON separately from core's per-field text limits
+const RESOLVE_BODY_LIMIT_BYTES = 4096;
+const RESOLVE_FIELDS: readonly string[] = [
+  'status',
+  'actor',
+  'reason',
+  'externalReference',
+  'confirmExpired',
+];
+// Maximum events returned with a transaction, newest first
+const TRANSACTION_EVENT_LIMIT = 50;
 
 export interface RegisterRoutesOptions {
   readonly server: FastifyInstance;
@@ -72,7 +90,8 @@ export function registerRoutes(options: RegisterRoutesOptions): void {
     logger: options.logger,
   });
 
-  server.get('/health', async () => ({ status: 'ok' }));
+  // GET and HEAD on this route skip the Host check in access-control.ts
+  server.get(HEALTH_PATH, async () => ({ status: 'ok' }));
 
   server.get('/ready', async (_request, reply) => {
     const readiness = await readinessProbe.check();
@@ -109,19 +128,153 @@ export function registerRoutes(options: RegisterRoutesOptions): void {
     },
   );
 
-  // The admin token gate is per route, not global; access-control.ts says why
+  // Require the admin token on each operator route below
   const tokenHook = buildOperatorTokenHook(options.config.server.adminToken);
 
   server.get(
     '/api/receipts',
     { onRequest: tokenHook },
-    ledgerHandler('receipts', (list) => options.store.listReceipts(list)),
+    ledgerHandler('receipts', (list, query) =>
+      options.store.listReceipts(
+        parseFlag(query['undelivered'], 'undelivered') ? { ...list, undelivered: true } : list,
+      ),
+    ),
   );
   server.get(
     '/api/events',
     { onRequest: tokenHook },
     ledgerHandler('events', (list) => options.store.listEvents(list)),
   );
+  server.get(
+    '/api/payment-attempts',
+    { onRequest: tokenHook },
+    ledgerHandler('paymentAttempts', (list, query) =>
+      options.store.listPaymentAttempts(
+        parseFlag(query['uncertain'], 'uncertain') ? { ...list, uncertain: true } : list,
+      ),
+    ),
+  );
+
+  const { store, clock } = options;
+  const journal = () => journalOf(store);
+  const withAge = (transaction: Transaction) => ({
+    ...transaction,
+    ageSeconds: Math.max(
+      0,
+      Math.floor((clock.now().getTime() - Date.parse(transaction.createdAt)) / 1000),
+    ),
+  });
+
+  server.get(
+    '/api/transactions',
+    { onRequest: tokenHook },
+    operatorHandler(async (request) => {
+      const query = request.query as Record<string, unknown>;
+      const limit = parseLimit(query['limit']);
+      const state = parseText(query['state']);
+      if (state !== undefined && !(TRANSACTION_STATES as readonly string[]).includes(state)) {
+        throw new CommerceError('INPUT_INVALID', `Unknown transaction state "${state}"`, {
+          details: { field: 'state' },
+        });
+      }
+      const requestId = parseText(query['requestId']);
+      const cursor = parseText(query['cursor']);
+      const page = await journal().listTransactions({
+        ...(limit !== undefined ? { limit } : {}),
+        ...(parseFlag(query['unresolved'], 'unresolved') ? { unresolved: true } : {}),
+        ...(state !== undefined ? { state } : {}),
+        ...(requestId !== undefined ? { requestId } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      return {
+        transactions: page.transactions.map(withAge),
+        ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+      };
+    }),
+  );
+
+  server.get(
+    '/api/transactions/:id',
+    { onRequest: tokenHook },
+    operatorHandler(async (request) => {
+      const id = (request.params as { id: string }).id;
+      const transaction = await journal().getTransaction(id);
+      if (transaction === undefined) {
+        throw new CommerceError('RESOURCE_NOT_FOUND', `Transaction "${id}" was not found`);
+      }
+      // Reclaimed attempts may be archived; getPaymentAttempt searches both tables
+      const [attempt, receipt, events] = await Promise.all([
+        journal().getPaymentAttempt(transaction.payment.attemptId),
+        transaction.receiptId !== undefined ? store.getReceipt(transaction.receiptId) : undefined,
+        store.listEvents({ requestId: transaction.requestId, limit: TRANSACTION_EVENT_LIMIT }),
+      ]);
+      return {
+        transaction: withAge(transaction),
+        ...(attempt !== undefined ? { attempt } : {}),
+        ...(receipt !== undefined ? { receipt } : {}),
+        events,
+      };
+    }),
+  );
+
+  server.post(
+    '/api/payment-attempts/:id/resolve',
+    { onRequest: tokenHook, bodyLimit: RESOLVE_BODY_LIMIT_BYTES },
+    operatorHandler(async (request) => {
+      const result = await resolveManually({
+        store,
+        authorizationProviders: options.authorizationProviders,
+        clock,
+        logger: options.logger,
+        attemptId: (request.params as { id: string }).id,
+        ...parseResolveBody(request.body),
+      });
+      if (!result.resolved) {
+        // The attempt's current state conflicts with the request
+        throw new CommerceError('INPUT_INVALID', result.message, {
+          httpStatus: 409,
+          details: { reason: result.refusal, attemptStatus: result.attempt.status },
+        });
+      }
+      return {
+        attempt: result.attempt,
+        ...(result.hold !== undefined ? { hold: result.hold } : {}),
+      };
+    }),
+  );
+}
+
+// Reject unknown fields and invalid types; core validates field values
+function parseResolveBody(body: unknown): {
+  status: string;
+  actor: string;
+  reason: string;
+  externalReference?: string;
+  confirmExpired?: boolean;
+} {
+  if (!isRecord(body)) {
+    throw new CommerceError('INPUT_INVALID', 'The request body must be a JSON object');
+  }
+  const field = (name: string, type: 'string' | 'boolean', required: boolean) => {
+    const value = body[name];
+    if ((value === undefined && required) || (value !== undefined && typeof value !== type)) {
+      throw new CommerceError('INPUT_INVALID', `Field "${name}" must be a ${type}`, {
+        details: { field: name },
+      });
+    }
+  };
+  const unknownField = Object.keys(body).find((name) => !RESOLVE_FIELDS.includes(name));
+  if (unknownField !== undefined) {
+    throw new CommerceError('INPUT_INVALID', `Unknown field "${unknownField}"`, {
+      details: { field: unknownField },
+    });
+  }
+  field('status', 'string', true);
+  field('actor', 'string', true);
+  field('reason', 'string', true);
+  field('externalReference', 'string', false);
+  field('confirmExpired', 'boolean', false);
+  return body as ReturnType<typeof parseResolveBody>;
 }
 
 // Keep a digest of each invoke body's original bytes through parsing.
@@ -142,21 +295,32 @@ function digestingStream(request: FastifyRequest): Transform {
   });
 }
 
-// `GET /api/receipts` and `GET /api/events`: one page of a ledger
-function ledgerHandler<K extends string>(
-  key: K,
-  list: (options: { limit?: number }) => Promise<unknown>,
-): (request: FastifyRequest, reply: FastifyReply) => Promise<Record<K, unknown> | undefined> {
+// Convert thrown errors to error envelopes with their mapped HTTP status
+function operatorHandler<T>(
+  handle: (request: FastifyRequest, reply: FastifyReply) => Promise<T>,
+): (request: FastifyRequest, reply: FastifyReply) => Promise<T | undefined> {
   return async (request, reply) => {
     try {
-      const limit = parseLimit((request.query as Record<string, unknown>)['limit']);
-      return { [key]: await list(limit !== undefined ? { limit } : {}) } as Record<K, unknown>;
+      return await handle(request, reply);
     } catch (error) {
       const commerceError = toCommerceError(error);
       reply.status(commerceError.httpStatus).send(toErrorEnvelope(commerceError));
       return undefined;
     }
   };
+}
+
+// List one page of receipts, events or payment attempts
+function ledgerHandler<K extends string>(
+  key: K,
+  list: (options: { limit?: number }, query: Record<string, unknown>) => Promise<unknown>,
+): (request: FastifyRequest, reply: FastifyReply) => Promise<Record<K, unknown> | undefined> {
+  return operatorHandler(async (request) => {
+    const query = request.query as Record<string, unknown>;
+    const limit = parseLimit(query['limit']);
+    const page = await list(limit !== undefined ? { limit } : {}, query);
+    return { [key]: page } as Record<K, unknown>;
+  });
 }
 
 async function handleInvoke(
@@ -186,6 +350,11 @@ async function handleInvoke(
       paymentValue !== undefined && paymentMethod !== undefined
         ? { method: paymentMethod, payload: paymentValue }
         : undefined;
+    // MPP carries its retry key in Idempotency-Key, separately from the credential
+    const retryKey =
+      paymentMethod === 'mpp' && resource.idempotency?.redelivery !== undefined
+        ? mppRetryKey(request, resourceId)
+        : undefined;
 
     // Its own header rather than a reserved body field: HTTP already carries
     // the payment proof out of band, and an authorization inside the body
@@ -203,6 +372,7 @@ async function handleInvoke(
       protocol: 'http',
       receivedAt: options.clock.nowIso(),
       ...(payment !== undefined ? { payment } : {}),
+      ...(retryKey !== undefined ? { retryKey } : {}),
       ...(authorization !== undefined ? { authorization } : {}),
       ...(digest !== undefined ? { metadata: { [CONTENT_DIGEST_METADATA_KEY]: digest } } : {}),
     };
@@ -256,13 +426,23 @@ async function handleInvoke(
         encodeHeaderDocument(settlementResponse(outcome.payment)),
       );
       const receipt = outcome.payment.metadata?.['receipt'];
-      if (outcome.payment.provider === 'mpp' && typeof receipt === 'string') {
+      // On redelivery, send Payment-Receipt only for 2xx responses. Preserve the
+      // original-delivery behavior for compatibility.
+      const success = outcome.backendStatus >= 200 && outcome.backendStatus < 300;
+      if (
+        outcome.payment.provider === 'mpp' &&
+        typeof receipt === 'string' &&
+        (success || outcome.redelivered !== true)
+      ) {
         reply.header('payment-receipt', receipt);
       }
       // Payment headers identify this buyer's payment; MPP also requires
       // private caching for responses carrying `Payment-Receipt`
       reply.header('cache-control', 'private');
     }
+    sendAuthorizationReceipt(reply, authorizationReceiptOf(outcome));
+    // Mark redelivery with the same replay header as ACP
+    if (outcome.redelivered === true) reply.header('idempotent-replayed', 'true');
     const contentType = relayedContentType(outcome.headers?.['content-type'], outcome.body);
     if (contentType !== undefined) reply.type(contentType);
     if (typeof outcome.body === 'string') {
@@ -272,7 +452,16 @@ async function handleInvoke(
     }
     reply.status(outcome.backendStatus).send(outcome.body);
   } catch (error) {
-    sendInvokeError(reply, toCommerceError(error), paymentMethod);
+    const commerceError = toCommerceError(error);
+    // Preserve the cause chain omitted from responses. Log 5xx failures at warn
+    // and other errors at debug to limit noise from unauthenticated requests.
+    const entry = { resourceId, requestId: request.id, err: toLogInfo(commerceError) };
+    if (commerceError.httpStatus >= 500) {
+      options.logger.warn(entry, 'http adapter: execution failed');
+    } else {
+      options.logger.debug(entry, 'http adapter: execution failed');
+    }
+    sendInvokeError(reply, commerceError, paymentMethod);
   }
 }
 
@@ -313,7 +502,7 @@ const PROVIDER_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 const PROVIDER_RETRY_AFTER_SECONDS = 5;
 
-// Codes whose MPP response body is a Problem Details document
+// These codes and payment_identifier_ reasons produce MPP Problem Details
 const MPP_PROBLEM_CODES: ReadonlySet<string> = new Set([
   'PAYMENT_INVALID',
   'PAYMENT_REPLAYED',
@@ -321,14 +510,25 @@ const MPP_PROBLEM_CODES: ReadonlySet<string> = new Set([
   'PAYMENT_PROVIDER_UNAVAILABLE',
 ]);
 
+function sendAuthorizationReceipt(reply: FastifyReply, receipt: string | undefined): void {
+  if (receipt !== undefined) reply.header(AUTHORIZATION_RECEIPT_HEADER, receipt);
+}
+
 function sendInvokeError(
   reply: FastifyReply,
   error: CommerceError,
   paymentMethod: PaymentMethodName | undefined,
 ): void {
   const details = error.details;
+  const reason = typeof details?.['reason'] === 'string' ? details['reason'] : undefined;
+  sendAuthorizationReceipt(reply, authorizationReceiptOf(error));
   if (PROVIDER_UNAVAILABLE_CODES.has(error.code)) {
     reply.header('retry-after', String(PROVIDER_RETRY_AFTER_SECONDS));
+  }
+  // Tell clients to wait before retrying an in-flight claim
+  const retryAfter = details?.['retryAfterSeconds'];
+  if (typeof retryAfter === 'number' && Number.isSafeInteger(retryAfter) && retryAfter >= 0) {
+    reply.header('retry-after', String(retryAfter));
   }
   // Report a settled payment even if backend delivery fails. MPP forbids a
   // `Payment-Receipt` header on error responses, so send only this summary
@@ -359,17 +559,22 @@ function sendInvokeError(
   }
 
   const envelope = toErrorEnvelope(error);
-  if (paymentMethod === 'mpp' && MPP_PROBLEM_CODES.has(error.code)) {
-    // RFC 9457 `status` is the HTTP status, so it replaces the envelope's
+  if (
+    paymentMethod === 'mpp' &&
+    (MPP_PROBLEM_CODES.has(error.code) || reason?.startsWith('payment_identifier_') === true)
+  ) {
+    // RFC 9457 `status` is the HTTP status, which replaces the envelope's
     // `status: 'error'`; the other envelope fields stay as extension members
     const { status: _envelopeStatus, ...members } = envelope;
-    const reason = typeof details?.['reason'] === 'string' ? details['reason'] : undefined;
+    // draft-ietf-httpapi-idempotency-key-header-08 section 2.7 uses 422 for payload conflicts.
+    // A client may treat 409 as "retry unchanged" and loop on a permanent conflict.
+    const problemStatus = reason === 'payment_identifier_conflict' ? 422 : error.httpStatus;
     reply
       .header('content-type', 'application/problem+json')
-      .status(error.httpStatus)
+      .status(problemStatus)
       .send({
-        ...mppProblem(error.code, error.httpStatus, reason),
-        status: error.httpStatus,
+        ...mppProblem(error.code, problemStatus, reason),
+        status: problemStatus,
         // The reason token stays in `message` and `details.reason`
         detail: mppProblemDetail(reason, error.message),
         ...members,
@@ -382,6 +587,30 @@ function sendInvokeError(
       ? x402RefusalStatus(error.code, error.httpStatus, details?.['reason'])
       : error.httpStatus;
   reply.status(status).send(envelope);
+}
+
+// RFC 9651 section 4.2.5: a quoted string of printable ASCII, where only `"`
+// and `\` are escaped
+const SF_STRING = /^"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"$/;
+
+// Accept Structured Field Strings from the Idempotency-Key draft and bare keys
+// from ACP/Stripe clients. Normalize "abc" and abc to the same purchase key.
+// The key unlocks a stored response, so validation errors must not quote it.
+function mppRetryKey(request: FastifyRequest, resourceId: string): string | undefined {
+  const value = request.headers['idempotency-key'];
+  if (value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const key = trimmed.startsWith('"')
+      ? SF_STRING.exec(trimmed)?.[1]?.replace(/\\(["\\])/g, '$1')
+      : trimmed;
+    if (key !== undefined && isUsableIdempotencyKey(key)) return key;
+  }
+  throw new CommerceError(
+    'INPUT_INVALID',
+    'The Idempotency-Key header must be 1 to 255 printable ASCII characters',
+    { requestId: request.id, resourceId, details: { reason: 'payment_identifier_invalid' } },
+  );
 }
 
 // Each rail has its own proof header. MPP uses HTTP authentication, and an
@@ -429,4 +658,20 @@ function parseLimit(value: unknown): number | undefined {
     );
   }
   return n;
+}
+
+// The first value of a query parameter, or undefined when absent or empty
+function parseText(value: unknown): string | undefined {
+  if (Array.isArray(value)) return parseText(value[0]);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+// Reject invalid flags with INPUT_INVALID rather than returning an unfiltered list
+function parseFlag(value: unknown, field: string): boolean {
+  if (Array.isArray(value)) return parseFlag(value[0], field);
+  if (value === undefined || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new CommerceError('INPUT_INVALID', `Query parameter "${field}" must be true or false`, {
+    details: { field },
+  });
 }

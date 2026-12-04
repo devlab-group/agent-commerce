@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseConfig } from '../../../src/config/schema';
 import {
   type CommerceError,
+  type CommerceResource,
   isCommerceError,
   PAYMENT_METHOD_NAMES,
   RESERVED_INPUT_FIELDS,
@@ -321,7 +322,7 @@ describe('parseConfig', () => {
   describe('x402 deployment guardrails', () => {
     const MERCHANT = '0x1111111111111111111111111111111111111111';
     const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
-    // Public Base Sepolia, which settles only in its USDC
+    // Base Sepolia's default USDC
     const BASE_SEPOLIA = {
       network: 'eip155:84532',
       asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
@@ -578,22 +579,6 @@ describe('parseConfig', () => {
       );
     });
 
-    it('rejects a mainnet asset that is not the canonical USDC', () => {
-      const message = messageFor(
-        withX402({
-          network: 'eip155:8453',
-          payTo: MERCHANT,
-          allowMainnet: true,
-          facilitator: {
-            mode: 'remote',
-            url: 'https://facilitator.example.com',
-            auth: { type: 'bearer', token: 'secret-token' },
-          },
-        }),
-      );
-      expect(message).toContain('is not USDC on Base');
-    });
-
     it('rejects a facilitator URL that is neither http nor https', () => {
       expect(
         messageFor(
@@ -662,11 +647,28 @@ describe('parseConfig', () => {
       expect(message).toContain('apiKeySecret is empty');
     });
 
-    // `@coinbase/x402` signs for CDP's host and route whatever URL is set
+    // The SDK appends `/verify` to the URL string, so a query or fragment
+    // would swallow the route
+    it.each([
+      ['a query string', 'https://facilitator.example.com/api?api_key=abc', 'none'],
+      ['an empty query', 'https://facilitator.example.com/api?', 'none'],
+      ['a fragment', 'https://facilitator.example.com/api#abc', 'none'],
+      ['a query on the CDP URL', 'https://api.cdp.coinbase.com/platform/v2/x402?tenant=abc', 'cdp'],
+      ['a fragment on the CDP URL', 'https://api.cdp.coinbase.com/platform/v2/x402#abc', 'cdp'],
+    ])('rejects a facilitator url with %s', (_label, url, type) => {
+      const auth =
+        type === 'cdp' ? { type, apiKeyId: 'key-id', apiKeySecret: 'key-secret' } : { type };
+      const message = messageFor(
+        withX402({ payTo: MERCHANT, facilitator: { mode: 'remote', url, auth } }),
+      );
+      expect(message).toContain('query string or fragment');
+      expect(message).not.toContain('abc');
+    });
+
+    // The CDP JWT names CDP's host and route whatever URL is set
     it.each([
       ['another host', 'https://facilitator.example.com'],
       ['another CDP route', 'https://api.cdp.coinbase.com/platform/v1/x402'],
-      ['a query string', 'https://api.cdp.coinbase.com/platform/v2/x402?tenant=a'],
     ])('rejects CDP auth against %s', (_label, url) => {
       const message = messageFor(
         withX402({
@@ -681,7 +683,6 @@ describe('parseConfig', () => {
       expect(message).toContain(
         'signs requests for https://api.cdp.coinbase.com/platform/v2/x402 only',
       );
-      expect(message).not.toContain('tenant=a');
     });
 
     it('accepts CDP auth with a trailing slash on its URL', () => {
@@ -1137,6 +1138,29 @@ describe('parseConfig', () => {
     }
   });
 
+  // Preserve 2.x compatibility by warning about an invalid URL
+  it.each([
+    ['https//shop.example', 1],
+    ['shop.example', 1],
+    ['ftp://shop.example', 1],
+    ['https://shop.example', 0],
+    ['http://localhost:8080', 0],
+  ])('merchant.publicBaseUrl %s warns %i time(s)', (publicBaseUrl, warnings) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const raw = validRawConfig();
+      (raw['merchant'] as Record<string, unknown>)['publicBaseUrl'] = publicBaseUrl;
+
+      expect(parseConfig(raw, {}).merchant.publicBaseUrl).toBe(publicBaseUrl);
+      const calls = warn.mock.calls.filter(([message]) =>
+        String(message).includes('merchant.publicBaseUrl'),
+      );
+      expect(calls).toHaveLength(warnings);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   describe('unsupported schema keyword warning', () => {
     let warnSpy: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
@@ -1180,6 +1204,45 @@ describe('parseConfig', () => {
 
     it('does not warn for a schema using only the supported subset', () => {
       parseConfig(validRawConfig(), {});
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it.each(['minProperties', 'prefixItems', 'nullable', '$schema'])(
+      'warns about %s, which the validator does not read',
+      (keyword) => {
+        const raw = validRawConfig();
+        (
+          raw['resources'] as { market_report: { input: Record<string, unknown> } }
+        ).market_report.input = {
+          type: 'object',
+          properties: {},
+          additionalProperties: false,
+          [keyword]: 1,
+        };
+        parseConfig(raw, {});
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0]?.[0]).toContain(
+          `resource "market_report" input uses JSON Schema keyword "${keyword}"`,
+        );
+      },
+    );
+
+    it('does not warn about annotations, the singular example of an imported schema included', () => {
+      const raw = validRawConfig();
+      (
+        raw['resources'] as { market_report: { input: Record<string, unknown> } }
+      ).market_report.input = {
+        type: 'object',
+        title: 'Query',
+        description: 'A query',
+        properties: {
+          city: { type: 'string', example: 'Oslo', examples: ['Oslo'], default: 'Oslo' },
+          old: { type: 'string', deprecated: true, readOnly: false, writeOnly: false },
+        },
+        $comment: 'internal',
+        additionalProperties: false,
+      };
+      parseConfig(raw, {});
       expect(warnSpy).not.toHaveBeenCalled();
     });
   });
@@ -1409,6 +1472,8 @@ describe('protocols.mcp.mountPath', () => {
     ['a trailing newline', '/mcp\n', 'must not contain'],
     ['a route the gateway serves', '/health', 'must not collide'],
     ['another route the gateway serves', '/api/receipts', 'must not collide'],
+    ['the payment attempts operator route', '/api/payment-attempts', 'must not collide'],
+    ['the transactions operator route', '/api/transactions', 'must not collide'],
     ['a prefix of a gateway route', '/api', 'must not collide'],
     ['the root path, which is a prefix of everything', '/', 'must not collide'],
   ])('rejects %s', (_label, mountPath, message) => {
@@ -1555,6 +1620,63 @@ describe('protocols.a2a', () => {
     const config = parseConfig(withA2a({ enabled: false, mountPath: '/mcp' }), {});
     expect(config.protocols.a2a.enabled).toBe(false);
   });
+
+  describe('tasks', () => {
+    it('keeps the task limits it sets, including env-substituted strings', () => {
+      const config = parseConfig(
+        withA2a({
+          enabled: true,
+          tasks: { retentionHours: '${A2A_RETENTION}', maxRetained: 5000 },
+        }),
+        { A2A_RETENTION: '48' },
+      );
+      expect(config.protocols.a2a).toEqual({
+        enabled: true,
+        mountPath: '/a2a',
+        tasks: { retentionHours: 48, maxRetained: 5000 },
+      });
+    });
+
+    it('leaves an unset limit absent for the adapter default', () => {
+      const config = parseConfig(withA2a({ enabled: true, tasks: { maxRetained: 1 } }), {});
+      expect(config.protocols.a2a.tasks).toEqual({ maxRetained: 1 });
+    });
+
+    it.each([
+      ['retentionHours', 1],
+      ['retentionHours', 8760],
+      ['maxRetained', 1],
+      ['maxRetained', 1_000_000],
+    ])('accepts %s at its bound %s', (key, value) => {
+      const config = parseConfig(withA2a({ enabled: true, tasks: { [key]: value } }), {});
+      expect(config.protocols.a2a.tasks).toEqual({ [key]: value });
+    });
+
+    it.each([
+      ['retentionHours', 0, '>= 1'],
+      ['retentionHours', 8761, '<= 8760'],
+      ['retentionHours', '8761', '<= 8760'],
+      ['retentionHours', 1.5, 'must be an integer'],
+      ['retentionHours', 'soon', 'decimal digits'],
+      ['maxRetained', 0, '>= 1'],
+      ['maxRetained', 1_000_001, '<= 1000000'],
+      ['maxRetained', -1, '>= 1'],
+    ])('refuses %s %s', (key, value, message) => {
+      expectConfigInvalid(
+        () => parseConfig(withA2a({ enabled: true, tasks: { [key]: value } }), {}),
+        `protocols.a2a.tasks.${key}`,
+        message,
+      );
+    });
+
+    it('rejects an unknown key inside the tasks block', () => {
+      expectConfigInvalid(
+        () => parseConfig(withA2a({ enabled: true, tasks: { history: true } }), {}),
+        'protocols.a2a.tasks',
+        /history/,
+      );
+    });
+  });
 });
 
 describe('protocols.acp', () => {
@@ -1687,7 +1809,6 @@ describe('protocols.acp', () => {
     ['no auth block', { auth: undefined }, 'protocols.acp.auth'],
     ['a scheme other than bearer', { auth: { type: 'none' } }, 'protocols.acp.auth.type'],
     ['an empty token', { auth: { type: 'bearer', token: '' } }, 'protocols.acp.auth.token'],
-    ['no idempotency block', { idempotency: undefined }, 'protocols.acp.idempotency'],
     ['an empty idempotency path', { idempotency: { path: '' } }, 'protocols.acp.idempotency.path'],
   ])('rejects an enabled block with %s', (_label, overrides, path) => {
     const acp = enabledAcp();
@@ -1696,6 +1817,38 @@ describe('protocols.acp', () => {
       else acp[key] = value;
     }
     expectConfigInvalid(() => parseConfig(withAcp(acp), {}), path);
+  });
+
+  // The receipt store holds claims from 2.6.0, so the block only tunes them
+  it('accepts an enabled block with no idempotency block, with the defaults', () => {
+    const config = parseConfig(withAcp(enabledAcp({ idempotency: undefined })), {});
+    if (!config.protocols.acp.enabled) return expect.unreachable();
+    expect(config.protocols.acp.idempotency).toEqual({
+      retentionHours: 24,
+      merchantIdempotent: false,
+    });
+  });
+
+  it('warns that an idempotency path is deprecated, and keeps it for the import', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const config = parseConfig(withAcp(enabledAcp()), {});
+      if (!config.protocols.acp.enabled) return expect.unreachable();
+      expect(config.protocols.acp.idempotency.path).toBe('./acp-idempotency.sqlite');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('protocols.acp.idempotency.path is deprecated'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rejects an idempotency path shared with the receipt store', () => {
+    const raw = withAcp(enabledAcp());
+    const receipts = (raw['storage'] as { receipts: { path: string } }).receipts.path;
+    const acp = (raw['protocols'] as { acp: { idempotency: { path: string } } }).acp;
+    acp.idempotency.path = receipts;
+    expectConfigInvalid(() => parseConfig(raw, {}), 'protocols.acp.idempotency.path');
   });
 
   // 24 hours is ACP's retry window (see ACP_RETENTION_HOURS)
@@ -2497,5 +2650,554 @@ describe('resource mimeType', () => {
       'resources.weather_basic.mimeType',
       'requires fixed pricing and "x402" in payments',
     );
+  });
+});
+
+describe('payments.x402.publicResourceUrl', () => {
+  function withPublicUrl(value: unknown, edit: (raw: Record<string, unknown>) => void = () => {}) {
+    const raw = validRawConfig();
+    (raw['payments'] as { x402: Record<string, unknown> }).x402['publicResourceUrl'] = value;
+    edit(raw);
+    return raw;
+  }
+
+  it.each([
+    ['absent', validRawConfig()],
+    ['false', withPublicUrl(false)],
+  ])('gives the x402 rail no resource URLs when %s', (_label, raw) => {
+    expect(parseConfig(raw, {}).payments.x402?.resourceUrls).toBeUndefined();
+  });
+
+  it.each([true, 'true'])(
+    'names the invoke route and MCP mount of each paid resource with %j',
+    (value) => {
+      // weather_basic is free and gets no URL
+      expect(parseConfig(withPublicUrl(value), {}).payments.x402?.resourceUrls).toEqual({
+        market_report: {
+          http: 'http://localhost:8080/api/resources/market_report/invoke',
+          mcp: 'http://localhost:8080/mcp',
+        },
+      });
+    },
+  );
+
+  it('joins a base URL with a path and a trailing slash, and adds the A2A mount', () => {
+    const raw = withPublicUrl(true, (r) => {
+      (r['merchant'] as Record<string, unknown>)['publicBaseUrl'] = 'https://shop.example/gw/';
+      (r['protocols'] as Record<string, unknown>)['a2a'] = { enabled: true, mountPath: '/agents' };
+      (r['resources'] as { market_report: Record<string, unknown> }).market_report['expose'] = [
+        'http',
+        'a2a',
+      ];
+    });
+    expect(parseConfig(raw, {}).payments.x402?.resourceUrls).toEqual({
+      market_report: {
+        http: 'https://shop.example/gw/api/resources/market_report/invoke',
+        a2a: 'https://shop.example/gw/agents',
+      },
+    });
+  });
+
+  it('writes each URL in the URL parser form, as the MCP Registry listing does', () => {
+    const raw = withPublicUrl(true, (r) => {
+      (r['merchant'] as Record<string, unknown>)['publicBaseUrl'] = 'HTTPS://Shop.Example:443';
+    });
+    expect(parseConfig(raw, {}).payments.x402?.resourceUrls).toEqual({
+      market_report: {
+        http: 'https://shop.example/api/resources/market_report/invoke',
+        mcp: 'https://shop.example/mcp',
+      },
+    });
+  });
+
+  it('refuses the opt-in when merchant.publicBaseUrl is not an http(s) URL', () => {
+    const raw = withPublicUrl(true, (r) => {
+      (r['merchant'] as Record<string, unknown>)['publicBaseUrl'] = 'localhost:8080';
+    });
+    expectConfigInvalid(
+      () => parseConfig(raw, {}),
+      'merchant.publicBaseUrl',
+      'payments.x402.publicResourceUrl needs merchant.publicBaseUrl to be an http:// or https:// URL',
+    );
+  });
+
+  it('still only warns about that base URL without the opt-in', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const raw = validRawConfig();
+    (raw['merchant'] as Record<string, unknown>)['publicBaseUrl'] = 'localhost:8080';
+    try {
+      expect(parseConfig(raw, {}).merchant.publicBaseUrl).toBe('localhost:8080');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('is not an http:// or https:// URL'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('payments.x402.bazaar', () => {
+  // `null` leaves publicResourceUrl out
+  function withBazaar(enabled: unknown, publicResourceUrl: boolean | null = true) {
+    const raw = validRawConfig();
+    const x402 = (raw['payments'] as { x402: Record<string, unknown> }).x402;
+    x402['bazaar'] = { enabled };
+    if (publicResourceUrl !== null) x402['publicResourceUrl'] = publicResourceUrl;
+    return raw;
+  }
+  function marketReport(raw: Record<string, unknown>): Record<string, unknown> {
+    return (raw['resources'] as { market_report: Record<string, unknown> }).market_report;
+  }
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['absent', validRawConfig()],
+    ['false', withBazaar(false)],
+  ])('gives the x402 rail no Bazaar metadata when %s', (_label, raw) => {
+    expect(parseConfig(raw, {}).payments.x402?.resourceBazaar).toBeUndefined();
+  });
+
+  it.each([true, 'true'])(
+    'builds the HTTP and MCP forms for each paid resource with %j',
+    (enabled) => {
+      const bazaar = parseConfig(withBazaar(enabled), {}).payments.x402?.resourceBazaar;
+      // weather_basic is free; market_report is paid and exposed on both
+      expect(Object.keys(bazaar ?? {})).toEqual(['market_report']);
+      expect(bazaar?.['market_report']?.http?.info).toEqual({
+        input: { type: 'http', method: 'POST', bodyType: 'json', body: {} },
+      });
+      expect(bazaar?.['market_report']?.mcp?.info['input']).toMatchObject({
+        type: 'mcp',
+        toolName: 'market_report',
+      });
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['publicResourceUrl is absent', null],
+    ['publicResourceUrl is false', false],
+  ])('refuses the key when %s', (_label, publicResourceUrl) => {
+    expectConfigInvalid(
+      () => parseConfig(withBazaar(true, publicResourceUrl), {}),
+      'payments.x402.bazaar.enabled',
+      'payments.x402.bazaar.enabled requires payments.x402.publicResourceUrl: true',
+    );
+  });
+
+  it('builds no form for a surface the resource is not exposed on', () => {
+    const raw = withBazaar(true);
+    marketReport(raw)['expose'] = ['http'];
+    const bazaar = parseConfig(raw, {}).payments.x402?.resourceBazaar;
+    expect(Object.keys(bazaar?.['market_report'] ?? {})).toEqual(['http']);
+  });
+
+  it('refuses a key it does not know', () => {
+    const raw = validRawConfig();
+    (raw['payments'] as { x402: Record<string, unknown> }).x402['bazaar'] = {
+      enabled: true,
+      routeTemplate: '/x',
+    };
+    expect(() => parseConfig(raw, {})).toThrow(/routeTemplate/);
+  });
+
+  it('leaves out a resource it cannot prove valid, names it in a warning, and keeps its payment', () => {
+    const raw = withBazaar(true);
+    marketReport(raw)['input'] = {
+      type: 'object',
+      properties: { ticker: { type: 'string', pattern: '^[A-Z]+$' } },
+      required: ['ticker'],
+      additionalProperties: false,
+    };
+    const config = parseConfig(raw, {});
+
+    expect(config.payments.x402?.resourceBazaar).toEqual({});
+    expect(config.resources.find((r) => r.id === 'market_report')?.paymentMethods).toEqual([
+      'x402',
+    ]);
+    expect(warn).toHaveBeenCalledWith(
+      '[agent-commerce] resource "market_report" gets no Bazaar metadata on http and mcp: its input schema cannot be published as is: input.properties.ticker uses "pattern", which the gateway does not enforce. Payment is unaffected.',
+    );
+  });
+
+  const OUTPUT = {
+    type: 'object',
+    properties: { ok: { type: 'boolean' } },
+    required: ['ok'],
+  };
+
+  it('declares the JSON output example of a resource that names no media type', () => {
+    const raw = withBazaar(true);
+    marketReport(raw)['output'] = OUTPUT;
+    const bazaar = parseConfig(raw, {}).payments.x402?.resourceBazaar;
+    expect(bazaar?.['market_report']?.http?.info['output']).toEqual({
+      type: 'json',
+      example: { ok: false },
+    });
+  });
+
+  it('declares no JSON output for a resource whose mimeType is text/html', () => {
+    const raw = withBazaar(true);
+    marketReport(raw)['output'] = OUTPUT;
+    marketReport(raw)['mimeType'] = 'text/html';
+    const config = parseConfig(raw, {});
+    expect(config.payments.x402?.resourceMimeTypes).toEqual({ market_report: 'text/html' });
+    expect(config.payments.x402?.resourceBazaar?.['market_report']?.http?.info).toEqual({
+      input: { type: 'http', method: 'POST', bodyType: 'json', body: {} },
+    });
+  });
+
+  // Enable both rails and list them on the resource in the requested order
+  function withBothRails(payments: string[]) {
+    const raw = withBazaar(true);
+    (raw['payments'] as Record<string, unknown>)['mpp'] = {
+      enabled: true,
+      rpcUrl: 'https://sepolia.example/v2/key',
+      asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+      assetName: 'USDC',
+      assetVersion: '2',
+      recipient: '0x1111111111111111111111111111111111111111',
+      realm: 'api.example.com',
+      challengeSecret: 'mpp-challenge-secret-'.padEnd(32, 'x'),
+      facilitator: { mode: 'remote', url: 'https://facilitator.example' },
+    };
+    marketReport(raw)['payments'] = payments;
+    return raw;
+  }
+
+  it('builds no URL or metadata for a resource served on MPP, and says which rail serves it', () => {
+    const config = parseConfig(withBothRails(['mpp', 'x402']), {});
+
+    expect(config.payments.x402?.resourceUrls).toEqual({});
+    expect(config.payments.x402?.resourceBazaar).toEqual({});
+    expect(warn.mock.calls).toEqual([
+      [
+        '[agent-commerce] resource "market_report" gets no Bazaar metadata: the gateway serves it on mpp, the first enabled rail in its payments, which issues no x402 challenge. Payment is unaffected.',
+      ],
+    ]);
+  });
+
+  it('builds both for a resource that lists x402 first, without a warning', () => {
+    const config = parseConfig(withBothRails(['x402', 'mpp']), {});
+
+    expect(Object.keys(config.payments.x402?.resourceUrls ?? {})).toEqual(['market_report']);
+    expect(Object.keys(config.payments.x402?.resourceBazaar?.['market_report'] ?? {})).toEqual([
+      'http',
+      'mcp',
+    ]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('serves on x402, and builds both, when the MPP rail listed first is disabled', () => {
+    const raw = withBothRails(['mpp', 'x402']);
+    ((raw['payments'] as Record<string, unknown>)['mpp'] as Record<string, unknown>)['enabled'] =
+      false;
+    const config = parseConfig(raw, {});
+
+    expect(Object.keys(config.payments.x402?.resourceBazaar ?? {})).toEqual(['market_report']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('protocols.mcp.registry', () => {
+  const REGISTRY = {
+    name: 'io.github.acme/weather',
+    version: '1.0.0',
+    description: 'Weather forecasts, paid per call',
+  };
+  // One code point, two UTF-16 units
+  const ASTRAL = '\u{1D538}';
+
+  function withRegistry(registry: unknown): Record<string, unknown> {
+    const raw = validRawConfig();
+    (raw['protocols'] as { mcp: Record<string, unknown> }).mcp['registry'] = registry;
+    return raw;
+  }
+
+  it('leaves protocols.mcp as before when the block is absent', () => {
+    expect(parseConfig(validRawConfig(), {}).protocols.mcp).toStrictEqual({
+      enabled: true,
+      mountPath: '/mcp',
+    });
+  });
+
+  it('keeps the block as written', () => {
+    expect(parseConfig(withRegistry(REGISTRY), {}).protocols.mcp.registry).toEqual(REGISTRY);
+  });
+
+  // The first rows are upstream's own cases in validators_test.go
+  it.each([
+    ['a dotted namespace', 'name', 'com.microsoft.azure.service/webapp-server'],
+    ['".", "_" and "-" in the name', 'name', 'io.github.acme/my_server.v-2'],
+    ['200 characters', 'name', `ab/${'c'.repeat(197)}`],
+    ['a semver version', 'version', '1.2.3'],
+    ['a prerelease', 'version', '1.2.3-alpha.1'],
+    ['a date', 'version', '2021.03.15'],
+    ['a word', 'version', 'snapshot'],
+    ['a hyphen that joins no versions', 'version', 'snapshot - 2025.09'],
+    ['a hyphen between no-break spaces, not a range in RE2', 'version', '1.0 - 2.0'],
+    ['255 characters', 'version', `1.0.0-${'a'.repeat(249)}`],
+    ['100 characters', 'description', 'd'.repeat(100)],
+    ['100 code points outside the BMP', 'description', ASTRAL.repeat(100)],
+  ])('accepts %s as %s', (_label, key, value) => {
+    const registry = parseConfig(withRegistry({ ...REGISTRY, [key]: value }), {}).protocols.mcp
+      .registry;
+    expect(registry).toEqual({ ...REGISTRY, [key]: value });
+  });
+
+  it.each([
+    ['no slash', 'name', 'io.github.acme'],
+    ['two slashes', 'name', 'com.example/server/path'],
+    ['a double slash', 'name', 'com.example//server'],
+    ['an empty namespace', 'name', '/server-name'],
+    ['an empty name', 'name', 'com.example/'],
+    ['"_" in the namespace', 'name', 'io_github.acme/weather'],
+    ['a one-character namespace', 'name', 'a/weather'],
+    ['a one-character name', 'name', 'io.github.acme/w'],
+    ['a name ending in "-"', 'name', 'io.github.acme/weather-'],
+    ['201 characters', 'name', `ab/${'c'.repeat(198)}`],
+    ['a number', 'name', 42],
+    ['an empty version', 'version', ''],
+    ['"latest"', 'version', 'latest'],
+    ['a caret range', 'version', '^1.2.3'],
+    ['a comparator and a space', 'version', '>= 1.2.3'],
+    ['an x-range', 'version', '1.x'],
+    ['a wildcard', 'version', '1.*'],
+    ['a hyphen range', 'version', '1.2.3 - 2.0.0'],
+    ['an OR range', 'version', '1.2 || 1.3'],
+    ['a prerelease holding "x"', 'version', '1.0.0-next.1'],
+    ['a range ending in U+0085, which Go trims', 'version', '1.x\u0085'],
+    ['256 characters', 'version', `1.0.0-${'a'.repeat(250)}`],
+    ['an empty description', 'description', ''],
+    ['101 characters', 'description', 'd'.repeat(101)],
+    ['101 code points outside the BMP', 'description', ASTRAL.repeat(101)],
+  ])('refuses %s, naming protocols.mcp.registry.%s', (_label, key, value) => {
+    expectConfigInvalid(
+      () => parseConfig(withRegistry({ ...REGISTRY, [key]: value }), {}),
+      `protocols.mcp.registry.${key}`,
+    );
+  });
+
+  it.each(['name', 'version', 'description'])('requires %s', (key) => {
+    const partial = Object.fromEntries(Object.entries(REGISTRY).filter(([k]) => k !== key));
+    expectConfigInvalid(
+      () => parseConfig(withRegistry(partial), {}),
+      `protocols.mcp.registry.${key}`,
+    );
+  });
+
+  it('refuses a key the block does not define', () => {
+    expectConfigInvalid(
+      () => parseConfig(withRegistry({ ...REGISTRY, title: 'Weather' }), {}),
+      'protocols.mcp.registry',
+    );
+  });
+});
+
+describe('resource idempotency', () => {
+  function withIdempotency(id: string, idempotency: unknown): Record<string, unknown> {
+    const raw = validRawConfig();
+    const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+    resources[id] = { ...resources[id], idempotency };
+    return raw;
+  }
+
+  function resource(raw: Record<string, unknown>, id: string): CommerceResource | undefined {
+    return parseConfig(raw, {}).resources.find((candidate) => candidate.id === id);
+  }
+
+  it.each([
+    [true, true],
+    [false, false],
+    ['true', true],
+    ['FALSE', false],
+  ])('reads merchantKey %s on a fixed-price resource', (merchantKey, expected) => {
+    const raw = withIdempotency('market_report', { merchantKey });
+
+    expect(resource(raw, 'market_report')?.idempotency).toEqual({ merchantKey: expected });
+  });
+
+  it('leaves a resource without the block unchanged', () => {
+    expect(resource(validRawConfig(), 'market_report')).not.toHaveProperty('idempotency');
+  });
+
+  it('refuses it on a free resource', () => {
+    expectConfigInvalid(
+      () => parseConfig(withIdempotency('weather_basic', { merchantKey: true }), {}),
+      'resources.weather_basic.idempotency',
+      'requires fixed pricing',
+    );
+  });
+
+  it('refuses a merchantKey that is not a boolean', () => {
+    expectConfigInvalid(
+      () => parseConfig(withIdempotency('market_report', { merchantKey: 'maybe' }), {}),
+      'resources.market_report.idempotency.merchantKey',
+    );
+  });
+
+  it('refuses an empty block, which does nothing', () => {
+    expectConfigInvalid(
+      () => parseConfig(withIdempotency('market_report', {}), {}),
+      'resources.market_report.idempotency',
+      'merchantKey or redelivery',
+    );
+  });
+
+  it('refuses a key it does not know', () => {
+    expectConfigInvalid(
+      () => parseConfig(withIdempotency('market_report', { merchantKeys: true }), {}),
+      'resources.market_report.idempotency',
+    );
+  });
+
+  describe('redelivery', () => {
+    const REDELIVERY_PATH = 'resources.market_report.idempotency.redelivery';
+
+    it('defaults to 24 hours and not required', () => {
+      const raw = withIdempotency('market_report', { redelivery: {} });
+
+      expect(resource(raw, 'market_report')?.idempotency).toEqual({
+        redelivery: { retentionHours: 24, required: false },
+      });
+    });
+
+    it('reads its settings, from strings too', () => {
+      const raw = withIdempotency('market_report', {
+        merchantKey: true,
+        redelivery: { retentionHours: '48', required: 'true' },
+      });
+
+      expect(resource(raw, 'market_report')?.idempotency).toEqual({
+        merchantKey: true,
+        redelivery: { retentionHours: 48, required: true },
+      });
+    });
+
+    it('accepts one hour', () => {
+      const raw = withIdempotency('market_report', { redelivery: { retentionHours: 1 } });
+
+      expect(resource(raw, 'market_report')?.idempotency?.redelivery?.retentionHours).toBe(1);
+    });
+
+    it('accepts the longest retention, one year', () => {
+      const raw = withIdempotency('market_report', { redelivery: { retentionHours: 8760 } });
+
+      expect(resource(raw, 'market_report')?.idempotency?.redelivery?.retentionHours).toBe(8760);
+    });
+
+    it.each([[8761], ['8761'], [3_000_000_000]])(
+      'refuses a retention of %s hours as too long',
+      (retentionHours) => {
+        expectConfigInvalid(
+          () =>
+            parseConfig(withIdempotency('market_report', { redelivery: { retentionHours } }), {}),
+          `${REDELIVERY_PATH}.retentionHours`,
+        );
+      },
+    );
+
+    it.each([[0], [-1], [1.5], ['soon']])('refuses a retention of %s', (retentionHours) => {
+      expectConfigInvalid(
+        () => parseConfig(withIdempotency('market_report', { redelivery: { retentionHours } }), {}),
+        `${REDELIVERY_PATH}.retentionHours`,
+      );
+    });
+
+    it('refuses a required that is not a boolean', () => {
+      expectConfigInvalid(
+        () =>
+          parseConfig(withIdempotency('market_report', { redelivery: { required: 'often' } }), {}),
+        `${REDELIVERY_PATH}.required`,
+      );
+    });
+
+    it('refuses a key it does not know', () => {
+      expectConfigInvalid(
+        () => parseConfig(withIdempotency('market_report', { redelivery: { hours: 1 } }), {}),
+        REDELIVERY_PATH,
+      );
+    });
+
+    it('refuses required on a resource without x402', () => {
+      const raw = mppResource({ required: true });
+
+      expectConfigInvalid(
+        () => parseConfig(raw, {}),
+        `${REDELIVERY_PATH}.required`,
+        'requires "x402" in payments',
+      );
+    });
+
+    it('accepts redelivery on an MPP resource', () => {
+      const idempotency = resource(mppResource({}), 'market_report')?.idempotency;
+
+      expect(idempotency?.redelivery).toEqual({ retentionHours: 24, required: false });
+    });
+
+    // The flag applies to x402 only, and the gateway serves a resource on the
+    // first enabled rail it lists: an enabled MPP listed first leaves it unused
+    it.each([
+      [['mpp', 'x402'], true, 1],
+      [['x402', 'mpp'], true, 0],
+      [['mpp', 'x402'], false, 0],
+    ])(
+      'with payments %j and MPP enabled %s, warns %i time(s) that required has no effect',
+      (payments, mppEnabled, warnings) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const raw = mppResource({ required: true }, { keepX402: true });
+          ((raw['payments'] as Record<string, unknown>)['mpp'] as Record<string, unknown>)[
+            'enabled'
+          ] = mppEnabled;
+          const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+          (resources['market_report'] as Record<string, unknown>)['payments'] = payments;
+
+          expect(resource(raw, 'market_report')?.idempotency?.redelivery?.required).toBe(true);
+          const calls = warn.mock.calls.filter(([message]) =>
+            String(message).includes('redelivery.required'),
+          );
+          expect(calls.map(([message]) => String(message).includes('serves it on mpp'))).toEqual(
+            Array(warnings).fill(true),
+          );
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
+    function mppResource(
+      redelivery: unknown,
+      { keepX402 = false }: { keepX402?: boolean } = {},
+    ): Record<string, unknown> {
+      const raw = validRawConfig();
+      raw['payments'] = {
+        ...(keepX402 ? (raw['payments'] as Record<string, unknown>) : {}),
+        mpp: {
+          enabled: true,
+          rpcUrl: 'https://sepolia.example/v2/key',
+          asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+          assetName: 'USDC',
+          assetVersion: '2',
+          recipient: '0x1111111111111111111111111111111111111111',
+          realm: 'api.example.com',
+          challengeSecret: 'c'.repeat(32),
+          facilitator: { mode: 'remote', url: 'https://facilitator.example' },
+        },
+      };
+      const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+      resources['market_report'] = {
+        ...resources['market_report'],
+        payments: ['mpp'],
+        idempotency: { redelivery },
+      };
+      return raw;
+    }
   });
 });

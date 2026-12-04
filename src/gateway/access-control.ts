@@ -1,19 +1,24 @@
 /**
  * Two `onRequest` hooks with separate jobs:
  * - `buildAccessControlHook`, registered once on the server: the DNS-rebinding
- * Host check and allowlisted CORS. Neither depends on the path.
- * - `buildOperatorTokenHook`, registered on each operator route (`/api/receipts`,
- * `/api/events`): the `server.adminToken` gate.
+ * Host check, skipped by GET and HEAD requests to `/health`, and allowlisted CORS.
+ * - `buildOperatorTokenHook` enforces `server.adminToken` on operator routes:
+ * `/api/receipts`, `/api/events`, `/api/payment-attempts`, `/api/transactions`
+ * and the resolve route.
  *
- * The token gate is per route because a global hook could only compare
- * `request.url`, which is still percent-encoded, while Fastify's router
- * decodes before matching: `/api/%72eceipts` would pass such a gate and still
- * route to `/api/receipts`. A per-route hook runs only after the router has
- * matched its route, so no path string is compared at all.
+ * Fastify routes `/api/%72eceipts` to `/api/receipts`, while `request.url`
+ * remains percent-encoded. A token gate that compares only raw paths could
+ * miss that request. Neither hook compares `request.url`: operator routes
+ * register their own token hook, and the `/health` exemption checks the
+ * matched route's pattern and method in `request.routeOptions`.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AUTHORIZATION_HEADER, PAYMENT_HEADER } from '../core';
+import { AUTHORIZATION_RECEIPT_HEADER } from '../core/domain/wire';
 import { createBearerCheck } from '../protocols/http';
+
+/** Health route path; GET and HEAD requests skip the Host check */
+export const HEALTH_PATH = '/health';
 
 const CORS_METHODS = 'GET,POST,OPTIONS';
 // Allow payment and protocol headers in browser preflights. The gateway does
@@ -30,6 +35,7 @@ const CORS_HEADERS = [
   'mcp-name',
   'a2a-version',
   'a2a-extensions',
+  'x-a2a-extensions',
   'api-version',
   'idempotency-key',
   'request-id',
@@ -37,9 +43,8 @@ const CORS_HEADERS = [
   'timestamp',
   'access-control-expose-headers',
 ].join(',');
-// Cross-origin JS sees only CORS-safelisted response headers unless they are
-// named here, so a browser client could read neither the challenge, the
-// settlement result, nor ACP's echoed correlation and replay headers
+// Let cross-origin browser code read payment challenges and settlement results,
+// A2A extension echoes, and ACP correlation and replay headers
 const CORS_EXPOSED_HEADERS = [
   'payment-required',
   'payment-response',
@@ -49,6 +54,9 @@ const CORS_EXPOSED_HEADERS = [
   'request-id',
   'idempotent-replayed',
   'retry-after',
+  'a2a-extensions',
+  'x-a2a-extensions',
+  AUTHORIZATION_RECEIPT_HEADER,
 ].join(',');
 
 export interface AccessControlOptions {
@@ -66,9 +74,13 @@ export function buildAccessControlHook(
   const publicHostname = hostnameOf(options.publicBaseUrl);
 
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    // 1. Host check (DNS-rebinding defense), for every request
-    const host = request.headers.host;
-    if (!isAllowedHost(host, publicHostname)) {
+    // 1. Let GET and HEAD /health probes use a container address; the handler
+    // returns a constant response. Fastify rejects duplicate GET /health routes,
+    // while adapter POST /health routes still require an allowed Host.
+    const route = request.routeOptions;
+    const isHealthProbe =
+      route.url === HEALTH_PATH && (route.method === 'GET' || route.method === 'HEAD');
+    if (!isHealthProbe && !isAllowedHost(request.headers.host, publicHostname)) {
       reply.status(403).send({ status: 'error', code: 'FORBIDDEN', message: 'Host not allowed' });
       return;
     }

@@ -120,6 +120,15 @@ persistence must not fail the commerce flow.
 - `GATEWAY_BUSY` is a retryable 503 used for transient load shedding.
 - `ReceiptStore` gained `countReceipts` and `countUndeliveredReceipts`; list
   results are capped and cannot provide reliable totals.
+- `ReceiptStore.listReceipts` accepts `ReceiptListOptions`; `undelivered: true`
+  filters for receipts counted by `countUndeliveredReceipts`. Custom stores that
+  ignore the flag also return delivered receipts.
+- `ReceiptStore.countUncertainPaymentAttempts` is required and counts
+  `settlement-uncertain` and legacy `failed` attempts. Uncertain settlements
+  leave no receipt, so `countUndeliveredReceipts` cannot find them.
+  `listPaymentAttempts` accepts `PaymentAttemptListOptions`; `uncertain: true`
+  filters for the same statuses. Custom stores that ignore the flag do not
+  filter by settlement status.
 - `DeliverySummary`, `toDeliverySummary`, and `DELIVERY_SUMMARY_META_KEY` expose
   a buyer's settlement result. The key is `agent-commerce/delivery`.
 - x402 v2 changed the HTTP headers to `payment-signature`, `payment-required`,
@@ -166,6 +175,182 @@ persistence must not fail the commerce flow.
   envelope fields are deprecated: read individual offers in `accepts`. With
   `strictNullChecks`, callers passing either `destination` as a required
   `string` must now handle `undefined`.
+- Optional `PaymentContext.input` carries validated resource input to
+  `createRequirement`, allowing a rail to bind its challenge to the request.
+  x402's ERC-8409 quotes hash this input with the resource ID. A rail must not
+  send the input to a third party. Providers that ignore the field are unaffected.
+- The 2.5.0 transaction contracts are optional. Existing 2.4 stores and payment
+  providers do not need to implement the journal or reconciliation hooks.
+  - `transactionId` is optional on `CommerceEvent`, `CommerceReceipt`,
+    `PaymentAttempt`, `DeliveredOutcome` and `PaymentRequiredOutcome`.
+  - `DeliveredOutcome.persistenceFailures` lists failed store writes that did
+    not prevent delivery. A `receipt` entry makes `toDeliverySummary` add
+    `receiptCommitted: false`; other entries leave the summary unchanged.
+  - For an attempt resolved after its request ends, `PaymentAttempt.resolution`
+    records the actor, reason, any evidence and the method (reconciliation or
+    manual action). A store must leave an attempt with a recorded resolution
+    unchanged when `updatePaymentAttempt` is called. SQLite logs the rejected
+    write at `warn` and throws `STORAGE_ERROR`.
+  - `TransactionState` and `PersistenceFailure` accept unlisted string values,
+    so consumers must handle new values introduced by later releases.
+  - `PaymentProvider.reconcile`, its context and result, and
+    `RECONCILIATION_METADATA_KEY` are experimental and may change in a minor
+    release. The supported APIs in 2.6.0 are `Transaction`, its states and
+    `transactionState()`; the optional `ReceiptStore` journal methods and
+    their argument types; `PaymentAttemptReservation.transaction`; and the
+    `/api/transactions` response shape.
+  - The 3.0.0 migration plan makes `transactionId` and the journal methods
+    required; see [Upgrading from 2.x to 3.0](migration-3.0.md).
+- 2.6.0 adds three groups of optional `ReceiptStore` methods. Existing 2.5
+  stores need no changes. A store must implement each group in full or omit it.
+  - Idempotency claims: `claimIdempotencyKey`, `updateIdempotencyKey` and
+    `recoverIdempotencyKeys`, with `IdempotencyScope`, `IdempotencyClaim` and
+    `IdempotencyUpdate`.
+  - Authorization holds: `reserveAuthorizationHold`,
+    `transitionAuthorizationHold`, `getAuthorizationHoldState` and
+    `listOrphanAuthorizationHolds`, with `AuthorizationHoldReservation`,
+    `AuthorizationHoldResult` and `AuthorizationHold`.
+  - Pending tasks: `putPendingTask`, `getPendingTask` and `takePendingTask`,
+    with `PendingTask`.
+  - The types are protocol-neutral. Adapter-specific fields belong in
+    `PendingTask.adapterData`; non-secret hold identifiers belong in
+    `AuthorizationHoldReservation.metadata`.
+  - These methods and types are experimental and may change in a minor
+    release. The 3.0.0 migration plan makes them required.
+- 2.6.0 adds the optional `ReceiptStore.findPaymentAttemptByReplayKey`. It
+  returns the current attempt holding a replay key, excluding attempts
+  replaced by a reclaim.
+  - A `rejected` `PaymentResult` may carry `replayKey`. The x402 provider
+    includes it in every rejection returned after deriving the key. MPP also
+    includes it when the decoded credential's `from` and `nonce` can form a
+    key, using the configured chain and asset. This lets the lookup detect an
+    unfinished attempt even when MPP rejects an expired challenge.
+  - If the key belongs to an attempt whose status is neither `settled` nor
+    `rejected`, the pipeline returns 409 `PAYMENT_REPLAYED` without a
+    challenge. Otherwise it returns 402 `PAYMENT_INVALID` with a fresh
+    challenge. A lookup failure returns `STORAGE_ERROR` without a challenge;
+    a store without the method keeps the 402 response.
+  - The method is experimental. The 3.0.0 migration plan makes it required.
+- 2.7.0 adds optional contracts for paid retries. Existing 2.6 resources,
+  stores and providers need no changes. The pipeline supports merchant keys
+  and client retry keys; SQLite implements claim lookup, claim owners and
+  recovery filtering. The x402 provider extracts `payment-identifier` IDs;
+  the HTTP invoke route reads MPP's `Idempotency-Key` into `retryKey`. Direct
+  pipeline requests and custom provider hooks can also supply keys.
+  - `CommerceResource.idempotency` configures paid retries. With `merchantKey`
+    enabled, the pipeline uses a derived backend `Idempotency-Key` for the paid
+    operation; an adapter's key takes precedence.
+  - `redelivery` sets a retention deadline `retentionHours` hours after the
+    initial retry check, before proof verification. `retentionHours` is an
+    integer from 1 to 8760 (one year), default 24. Config load rejects other
+    values; a directly built pipeline throws `CONFIG_INVALID` before payment
+    work. `redelivery` requires a store with the `idempotency_claims`
+    and `response_redelivery` groups. Both `merchantKey: true` and `redelivery`
+    require the `deployment` option. `createGateway` throws
+    `CONFIG_INVALID` for missing dependencies at startup; a directly built
+    pipeline throws at payment admission, before any provider call.
+    With `required` true, x402 retry-key extraction rejects a missing `id`
+    with `INPUT_INVALID` (HTTP 400). Missing required IDs, malformed IDs and
+    non-I-JSON input used with a key produce errors carrying `requestId` and
+    emit `payment.rejected`. The event's `data.reason` is the error's reason
+    token, or its code if no reason is set.
+  - `CanonicalRequest.retryKey` holds the client's key for retrying a paid
+    request. `PaymentProvider.retryKey` extracts it from a proof without I/O.
+    Treat the key as a credential: never log it or send it to a merchant or
+    facilitator.
+  - `ReceiptStore.getIdempotencyKey` reads a claim without writing. It returns
+    `undefined` for an absent or expired claim, using `claimIdempotencyKey`'s
+    expiry rule. Otherwise, it returns the same result as `claimIdempotencyKey`.
+  - `claimIdempotencyKey` takes an optional fourth argument, `owner`, an opaque,
+    non-secret tag stored with a new claim. Both `claimIdempotencyKey` and
+    `getIdempotencyKey` return it on `in-flight` and `unresolved` results.
+    Completed claims return their response instead. The tag is unavailable
+    after release or expiry. The retry gate uses the claiming proof's digest
+    as the tag and answers only that proof before verification. A store that
+    omits `owner` still works, but every proof must be verified before an
+    unfinished claim is refused.
+  - A claim sweep deletes expired `completed` claims and expired `unresolved`
+    claims on `payment:` endpoints, which hold client retry keys. `unresolved`
+    claims on other endpoints, including ACP's, and `in-flight` claims never
+    expire. `getIdempotencyKey` must apply the same expiry rule.
+  - `recoverIdempotencyKeys` takes an optional `endpointPrefix`. Recovery
+    matches the prefix literally, including case; omit it to include all
+    endpoints. The ACP adapter passes `/` when recovering receipt-store claims.
+    At startup, `createGateway` recovers `payment:` claims with `release: false`
+    only from stores that also implement `getIdempotencyKey`. These stores must
+    honor `endpointPrefix`.
+  - `redelivered` on `DeliveredOutcome` and `DeliverySummary` indicates that
+    the request reused a stored response without another charge.
+    `toDeliverySummary` includes the field only when true; original delivery
+    summaries omit it. The outcome and its events use the redelivery request's
+    `transactionId`. The original purchase's ID remains `receipt.transactionId`
+    and is copied to `resource.delivered` as `data.originalTransactionId` when
+    available.
+  - `persistenceFailures` gains `response` when a delivered response cannot be
+    stored for its client key. The pipeline attempts to mark the claim
+    `unresolved`; in-flight and unresolved claims refuse retries with 409.
+    Resolving or reconciling the payment attempt does not change the claim.
+  - `CommerceErrorOptions.retryable` overrides the code's default from
+    `RETRYABLE_ERROR_CODES` for one error instance, in either direction. An
+    in-flight client-key 409 sets it to true so callers can wait and resend
+    without a new payment. Other refusals from the retry gate are not retryable.
+    The A2A x402 extension reports the in-flight refusal with `retryable: false`
+    and no `retryAfterSeconds`, because the proof's task has been consumed.
+    Omitting the override keeps the code's default.
+  - These fields and methods are experimental and may change in a minor
+    release. The 3.0.0 migration plan makes `getIdempotencyKey` required.
+- 2.8.0 adds two optional, experimental fields that may change in a minor
+  release. Existing 2.7 providers and adapters need no changes.
+  - `PaymentContext.protocol` identifies the request's protocol. On each
+    `createRequirement` call, the pipeline copies it from
+    `CanonicalRequest.protocol`. Providers can ignore it.
+  - `AdapterHealthComponent.undetermined` uses `'unreachable'` for a probe
+    that received no response. When set, `status` does not describe the
+    target's health. Without the field, `status` retains its 2.7 meaning.
+- 2.9.0 adds the optional `ReceiptStore` method group `task_records` to
+  `STORE_METHOD_GROUPS`. Existing 2.8 stores need no changes. A store must
+  implement the whole group or omit it. The SQLite store implements it in
+  schema v6.
+  - `putTaskRecord`, `getTaskRecord` and `listTaskRecords` store and read
+    `TaskRecord` values. A record holds the task response last returned by its
+    adapter for later reads. It does not make the task payable; payment
+    continuation uses separate pending-task state.
+  - `putTaskRecord` deletes expired records before storing a record. It
+    replaces an existing ID even at capacity. For a new ID, it evicts eligible
+    records by `updatedAt` and then `id`, both ascending, until the count is
+    below `maxRecords`. If too few can be evicted, it returns `false` without
+    storing the new record.
+  - `evictable: true` allows capacity eviction of an uncharged response.
+    Records with the flag omitted or set to `false` are protected from capacity
+    eviction. A replacement uses the new record's flag.
+  - `listTaskRecords` returns all unexpired records matching `protocol` and
+    `groupId`, without pagination. Records are ordered by `updatedAt` and then
+    `id`, both descending.
+  - `groupId` is a protocol-neutral grouping key. `document` holds the task as
+    the adapter returns it and must not contain payment proofs or
+    authorization presentations.
+  - These methods and the type are experimental and may change in a minor
+    release.
+
+- Since 2.10.0, the pipeline adds `data.score` to `payment.verified` when
+  experimental Sharp Labs scoring produces an entry. The entry includes
+  `scorer` and `durationMs` alongside the fields listed in
+  [Sharp Labs](integrations/sharp-labs.md#x402-payments).
+- 2.11.0 adds the experimental `authorization_receipts` group to
+  `STORE_METHOD_GROUPS`. Stores that opt in must implement both methods.
+  Existing 2.10 stores need no changes. SQLite supports both methods in
+  schema v7.
+  - `putAuthorizationReceipt` must atomically insert the record when its
+    `reference` is new and return the stored record. If the reference
+    already exists, return the first record without changing it.
+  - `getAuthorizationReceipt` returns the record for a reference, or
+    `undefined` if the store has no match.
+  - `AuthorizationReceiptRecord` holds the signed `receipt`, its `method`,
+    `reference`, `status` (`success` or `error`) and `createdAt`.
+    For an error receipt, `error` holds the receipt's code. The optional
+    `reason` carries the provider's refusal reason, and `transactionId`
+    links the receipt to a transaction.
+  - The methods and record type may change in a minor release.
 
 ### Protocols and gateway
 
@@ -260,6 +445,16 @@ persistence must not fail the commerce flow.
   `<network> <asset> <payTo>` with lowercase EVM addresses. Any failing offer
   fails the provider. `/.well-known` copies statuses into `options` and
   `resourceOptions`; `/ready` is unchanged.
+- Experimental ERC-8409 quotes on x402 EVM offers. Without `quote`, challenges
+  are unchanged.
+  - `X402ProviderOptions.quote` enables signing.
+    `GatewayConfig.payments.x402.quote` is present only when
+    `payments.x402.quote.enabled` is true.
+  - `createX402PaymentProvider` returns `X402PaymentProvider`, a
+    `PaymentProvider` whose optional `quote` describes the issuer, request scheme
+    and extension key. The descriptor gains the capability `erc-8409-quotes`.
+  - `/.well-known` publishes `payments.x402.quote` (`WellKnownX402Quote`), read
+    from the signing provider.
 
 - `ProtocolName` gained `a2a` and `acp`; `PROTOCOL_NAMES` is the runtime list
   used by validation. It is derived from a record keyed by the union, so a
@@ -298,6 +493,97 @@ persistence must not fail the commerce flow.
   `charset=utf-8`, when it is a text type that fits the relayed body; text no
   longer always goes out as `text/plain`. Every text delivery also carries
   `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`.
+- 2.6.0: `AcpAdapterOptions` and `A2aAdapterOptions` take `store?:
+  ReceiptStore`. Neither adapter closes it, and `runGateway` passes its
+  SQLite store to both.
+  - ACP uses the supplied store when it implements the full idempotency
+    group, calling `recoverIdempotencyKeys` during `start()`. Otherwise it
+    opens `idempotency.path`; without that path, `start()` throws
+    `CONFIG_INVALID`.
+  - `idempotency.path` is optional and deprecated in `AcpAdapterOptions` and
+    `AcpProtocolConfig`. Enabled ACP config warns when it is set. TypeScript
+    consumers must handle its absence; ACP remains experimental.
+  - A2A keeps x402 tasks awaiting payment in a supplied store that implements
+    the pending-task group, or in memory otherwise. Saved tasks can survive a
+    restart until expiry. The adapter keeps the parsed AP2 mandate in memory
+    and omits it from the stored task.
+- In 2.6.0, `GatewayInstance.close()` stops accepting connections and drains
+  in-flight requests before stopping adapters. It closes keep-alive sockets
+  as they become idle and resolves after requests and adapters have finished.
+  In 2.5, adapters stopped first and could close a store still in use by a
+  request.
+- 2.8.0: x402 health marks an offer's component with `undetermined: 'unreachable'`
+  for recognized transport failures, including refused, reset or timed-out
+  connections, temporary DNS failures and request timeouts. Unresolvable
+  hostnames, TLS or certificate errors, JSON-RPC errors, non-2xx responses and
+  reverts leave the component unmarked. MPP uses the same provider to report its
+  offer's health.
+  - `/.well-known` adds `status` and `undetermined` to a single-offer
+    `payments.x402` block and to `payments.mpp`, and `undetermined` to each
+    offer in `options` and `resourceOptions`.
+  - `doctor` reads them for `Payments (offers)` and the new
+    `Payments (MPP offers)` check.
+- 2.8.0: experimental `X402ProviderOptions.resourceUrls` maps resource ids and
+  request surfaces (`http`, `mcp` or `a2a`) to each challenge's `resource.url`.
+  - `createRequirement` reads the surface from `PaymentContext.protocol`. A
+    context without one, an ACP request, or a surface without an entry keeps
+    the `resource://` form.
+  - With `payments.x402.publicResourceUrl: true`, config normalization fills
+    `GatewayConfig.payments.x402.resourceUrls` for resources whose first
+    enabled rail is x402, with each URL in the URL parser's form. MPP's
+    internal x402 provider does not receive this map.
+  - A provider given the map lists `public-resource-url` in its descriptor's
+    `capabilities`.
+  - Without the option, challenges are unchanged.
+- 2.8.0: experimental `X402ProviderOptions.resourceBazaar` maps resource ids
+  and request surfaces (`http` or `mcp`) to each challenge's `extensions.bazaar`
+  value.
+  - With `payments.x402.bazaar.enabled: true`, config normalization fills
+    `GatewayConfig.payments.x402.resourceBazaar` with metadata that passes
+    the omission rules. MPP's internal x402 provider does not receive it.
+  - When a challenge carries Bazaar metadata, verify and settle send its
+    `resource` and `extensions.bazaar` to a remote facilitator that lists
+    `bazaar` in `/supported`, replacing those fields from the proof. Any other
+    facilitator receives neither.
+  - An HTTP challenge omits the metadata unless its encoded
+    `PAYMENT-REQUIRED` value plus the largest proof reserve among its offer
+    families fits within 8192 bytes.
+  - A provider given the map lists `bazaar` in its descriptor's `capabilities`.
+  - Without the option, challenges and facilitator bodies are unchanged.
+- 2.8.0: experimental `GatewayConfig.protocols.mcp.registry` holds the
+  `name`, `version` and `description` from `protocols.mcp.registry` and is
+  absent when that block is omitted. Config loading validates these fields
+  against the MCP Registry's name, length and version rules.
+  `agent-commerce export mcp-registry` and `doctor --registry` use the metadata.
+  `runGateway` passes `name` and `version` to the MCP adapter as `serverName`
+  and `serverVersion`; an adapter built without them keeps its defaults.
+- 2.9.0: `GatewayConfig.protocols.a2a.tasks` contains only limits set in
+  `protocols.a2a.tasks`. The block and individual keys stay absent when
+  omitted. Config loading requires integers from 1 to 8760 for `retentionHours`
+  and from 1 to 1,000,000 for `maxRetained`.
+  - `A2aAdapterOptions.tasks` accepts the same limits; `runGateway` passes the
+    config block. Omitted `retentionHours` defaults to 24; omitted `maxRetained`
+    defaults to 1000. The adapter constructor throws `CONFIG_INVALID` for
+    non-integer or out-of-range values, naming `tasks.retentionHours` or
+    `tasks.maxRetained`.
+  - The adapter retains task responses in a supplied store with the complete
+    `task_records` group, or in process memory otherwise.
+- Since 2.10.0, experimental `X402ProviderOptions.sharpLabs` accepts an
+  `apiKey` and optional `timeoutMs` and `url` for EIP-3009 scoring.
+  Construction throws `CONFIG_INVALID` with a path under
+  `x402 provider: sharpLabs` if the settings are invalid.
+  - The configured provider exposes `X402PaymentProvider.scorer` and lists
+    `sharp-labs` in its descriptor's `capabilities`.
+  - `createGateway` registers the scorer with the pipeline, forwards each
+    event after the store sink attempts to write it, and closes the scorer
+    after the HTTP server drains and the adapters stop.
+  - Config normalization fills in defaults for an enabled
+    `GatewayConfig.integrations.sharpLabs`. `runGateway` passes those settings
+    only to the x402 payment provider.
+  - Without the option, challenges, facilitator bodies, events and store
+    writes are unchanged.
+- Since 2.10.0, the main entry also exports the types `CustomNetworks`,
+  `MppNetwork` and `SharpLabsOptions`, which `GatewayConfig` references.
 
 ### Authorization and AP2
 
@@ -317,7 +603,8 @@ persistence must not fail the commerce flow.
 - `GatewayOptions.authorizationProviders` and readiness reporting are additive.
   A failing authorization provider blocks readiness. `/ready` replaces its raw
   detail with `authorization-provider-unreachable`; thrown health errors are
-  logged at `error`, while returned details are logged at `debug`.
+  logged at `error`. Returned failures log at `warn` when the check first
+  fails or fails again after recovery; other returned details use `debug`.
 - The `./ap2` entry exports the AP2 provider and `createCheckoutJwt`. The signing
   helper runs in the merchant process; the gateway only verifies its result. It
   uses the same RFC 8785 input hash and rejects invalid keys or amounts before
@@ -325,6 +612,127 @@ persistence must not fail the commerce flow.
 - `AP2_REJECTION_REASONS` dropped `unsupported_algorithm`. A digest algorithm
   other than sha-256 is `malformed_presentation`, and a signing algorithm other
   than the pinned one is `invalid_signature`.
+- 2.6.0: `Ap2AuthorizationProviderOptions.store` holds mandates when it
+  implements the authorization-hold group.
+  - Precedence: `replayStore`, now deprecated, then `store`, then the file at
+    `config.replay.path`. With none of them `createAp2AuthorizationProvider`
+    throws `CONFIG_INVALID`.
+  - `close()` closes a legacy replay store it opened or was given; it leaves
+    the shared receipt `store` open.
+  - The provider writes only mandate and checkout issuer IDs to hold
+    `metadata`.
+  - `EnabledAp2Config.replay` is optional and deprecated. Enabled AP2 config
+    warns when it is set. TypeScript consumers must handle its absence; AP2
+    remains experimental.
+  - `runReconcile` attempts to release orphan holds older than the minimum
+    age through the enabled AP2 provider. `ReconcileReport.orphanHolds` lists
+    the scanned holds and release results; a dry run releases nothing. An
+    omitted or empty `authorizationProviders` list skips both hold scans.
+  - If a store read error stops a hold scan, the report keeps any results
+    collected so far and identifies the scan in `ReconcileReport.failedScans`.
+    Saved resolutions remain committed and appear in `entries`.
+    `agent-commerce reconcile` then exits 1.
+- 2.11.0 adds experimental Checkout Receipt settings to
+  `EnabledAp2Config.receipts`. The config loader sets this field when AP2
+  and `authorization.ap2.receipts.enabled` are both on. The `./ap2`
+  entry point exports `Ap2ReceiptsConfig`, which holds the `signingKey`
+  and `issuer`.
+  - Use a dedicated private P-256 key as a JSON JWK or an unencrypted
+    PKCS#8 PEM. Config loading rejects keys whose public half appears in
+    either AP2 trust list. Key validation errors identify the setting and
+    omit the key.
+  - `issuer` defaults to `merchant.publicBaseUrl`. Use a URI for values
+    containing `:`.
+  - Config loading rejects enabled receipts while the deprecated
+    `replay.path` is set.
+  - The gateway logger redacts `signingKey` at the top level or one field
+    down. It also redacts `signingKey` under `authorization.ap2.receipts`,
+    `ap2.receipts` and `receipts`, with or without one enclosing field.
+- In 2.11.0, `createAp2AuthorizationProvider` enables experimental Checkout
+  Receipt signing when `config.receipts` is set.
+  - Supply one store with both the `authorization_holds` and
+    `authorization_receipts` groups. The constructor revalidates the
+    signing key and issuer. It throws `CONFIG_INVALID` if either method
+    group is missing or if `replayStore` or `config.replay` is set.
+  - Call `Ap2AuthorizationProvider.receipts.issue(reservationId,
+    { requestId, transactionId, delivered })` to sign and attempt to store
+    the `Success` receipt for a reserved mandate whose payment settled.
+    With `delivered: false`, the receipt adds
+    `agent_commerce: { delivered: false }`. It stays a `Success` because the
+    payment spent the mandate, and AP2 lets an agent present an overlapping
+    mandate after an `Error` receipt. Signing and write errors are logged
+    and reported through `Ap2IssuedReceipt`. A signing failure omits
+    `receipt`. A write failure returns the signed receipt with
+    `storeFailed: true`. If a write finds an existing receipt for the
+    mandate, `issue` returns the stored receipt. A refusal uses that
+    record's outcome if its write finds an existing receipt.
+    `./ap2` exports `Ap2ReceiptIssuer`,
+    `Ap2ReceiptPublicKey` and `Ap2IssuedReceipt`.
+  - `receipts.issuer` supplies the receipt's `iss` claim.
+    `receipts.publicKey` is a public JWK with its RFC 7638 thumbprint as
+    `kid`, plus `alg: 'ES256'` and `use: 'sig'`. The gateway publishes
+    the issuer and public key at `authorization.ap2.receipts` in
+    `/.well-known/agent-commerce` (`WellKnownAp2Receipts`). Pass the
+    public `keys` array as `{ keys }` to jose's `createLocalJWKSet`.
+  - A refusal eligible for a receipt adds `details.ap2Error` with the AP2
+    receipt code. If signing succeeds, `details.authorizationReceipt`
+    contains the compact JWS. The original `reason` is retained unless
+    the response uses a previously stored outcome. Refusals specific to the
+    presentation or purchase, or ones that may pass later, keep the original
+    details. If no stored receipt was found, a refusal also keeps its
+    details when the hold is reserved, consumed or uncertain, or its state
+    cannot be read. Only failures in signed content qualify an eligible
+    refusal receipt for storage. Refusals that depend on configured trust
+    lists, keys or audience can be signed and returned.
+  - Before verification, the provider looks up the receipt by a digest of
+    the issuer-signed JWT. When it finds a receipt, it repeats the stored
+    refusal or returns `AUTHORIZATION_REPLAYED` with `state: 'consumed'`
+    for a stored `Success`. Both include the stored receipt.
+  - A `Success` receipt carries the transaction ID as `order_id`. A
+    refusal receipt names no transaction: the refusal comes before the
+    payment attempt that creates the transaction record.
+  - `buildAp2Descriptor(version, { receipts: true })` adds the
+    `checkout-receipts` capability.
+  - With receipts disabled, mandate verification refusals use the original
+    `{ method, reason }` details.
+- In 2.11.0, the pipeline can issue experimental authorization receipts
+  through a provider's optional `receipts.issue` method. AP2 exposes it when
+  receipts are enabled. The base `AuthorizationProvider` interface stays the
+  same.
+  - After settlement and a successful backend call, the pipeline issues
+    a delivered `Success` and attaches the signed receipt at
+    `receipt.authorization.metadata.receipt` on the delivered outcome.
+    Redelivery reuses the original receipt.
+  - If the backend fails after upfront settlement, the pipeline issues an
+    undelivered `Success`. The undelivered commerce receipt carries the
+    signed receipt in its authorization metadata, and the `BACKEND_ERROR`
+    carries it in `details.authorizationReceipt`.
+  - The pipeline skips final receipt issuance if settlement was refused,
+    never submitted or uncertain, or if the backend failed before settlement.
+  - When `reconcile` or `resolve` consumes a hold, it requests a `Success`
+    marked delivered only when the journal reports `delivered` and has a
+    saved receipt ID: a withheld response can read as `delivered` after a
+    2xx backend result. The store keeps any receipt saved earlier.
+    If the provider exposes `receipts.issue`, `reconcile` skips hold
+    alignment while the transaction remains in `delivery-started`.
+  - An issuer exception or signing failure leaves the purchase outcome
+    intact and omits the signed receipt. If the write fails during the
+    purchase flow, the pipeline keeps the signed receipt and records
+    `authorization-receipt` in `persistenceFailures`.
+  - With a receipt issuer, successful hold consumption defers the journal
+    update until the issuer returns without reporting `storeFailed`.
+    A failed receipt write or a stop before issuance leaves the journal
+    hold pending for `reconcile`. Reconciliation reports
+    `provider_error` if the receipt write fails again. A signing failure
+    or issuer exception omits the receipt but permits the hold update.
+  - `authorizationReceiptOf` reads the signed receipt from a delivered
+    outcome or error, and returns nothing for a 402. `toErrorEnvelope`
+    omits `details.authorizationReceipt`.
+  - When an HTTP invocation returns a signed receipt, it uses the
+    `Agent-Authorization-Receipt` header. CORS exposes the header to allowed
+    origins. MCP puts the receipt in `_meta` and A2A puts it in artifact
+    metadata, both under `agent-commerce/authorization-receipt`. The header
+    and metadata key are internal constants in `src/core/domain/wire.ts`.
 
 ### MPP
 
@@ -347,13 +755,14 @@ persistence must not fail the commerce flow.
 
 ## Published entry points
 
-| Entry                               | Surface                                                             | Imported optional peers                                                                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@devlab.group/agent-commerce`      | Core contract, config, gateway, receipt store, A2A and ACP adapters | None                                                                                                                                                                     |
-| `@devlab.group/agent-commerce/ap2`  | AP2 verification and checkout signing                               | `jose`, `@sd-jwt/core`, `canonicalize`                                                                                                                                   |
-| `@devlab.group/agent-commerce/mcp`  | MCP adapter                                                         | `@modelcontextprotocol/server`                                                                                                                                           |
-| `@devlab.group/agent-commerce/mpp`  | MPP provider and profile metadata                                   | `@coinbase/x402` (only for `auth.type: cdp`), `@x402/core`, `@x402/evm`, `mppx`, `viem`                                                                                  |
-| `@devlab.group/agent-commerce/x402` | x402 provider and client proof helper                               | `@x402/core`, `@x402/evm`, `viem`; `@coinbase/x402` only for `auth.type: cdp`; `@x402/svm` and `@solana/kit` only for a Solana offer; `@x402/near` only for a NEAR offer |
+| Entry                                  | Surface                                                             | Imported optional peers                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `@devlab.group/agent-commerce`         | Core contract, config, gateway, receipt store, A2A and ACP adapters | None                                                                                                                         |
+| `@devlab.group/agent-commerce/ap2`     | AP2 verification and checkout signing                               | `jose`, `@sd-jwt/core`, `canonicalize`                                                                                       |
+| `@devlab.group/agent-commerce/mcp`     | MCP adapter                                                         | `@modelcontextprotocol/server`                                                                                               |
+| `@devlab.group/agent-commerce/mpp`     | MPP provider and profile metadata                                   | `@x402/core`, `@x402/evm`, `mppx`, `viem`                                                                                    |
+| `@devlab.group/agent-commerce/x402`    | x402 provider and client proof helper                               | `@x402/core`, `@x402/evm`, `viem`; `@x402/svm` and `@solana/kit` only for a Solana offer; `@x402/near` only for a NEAR offer |
+| `@devlab.group/agent-commerce/testing` | Experimental `ReceiptStore` conformance cases                       | None; imports neither a test runner nor a SQLite driver                                                                      |
 
 The main entry and CLI must not import optional peers. `package.json` is the
 authoritative export and dependency map.
@@ -372,12 +781,68 @@ export interface SqliteReceiptStoreOptions {
   readonly logger?: Logger;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
+  /** Experimental: deprecated files that init() imports once and locks until close() */
+  readonly legacyStores?: LegacyStoreOptions;
+}
+
+export interface LegacyStoreOptions {
+  readonly ap2Replay?: string; // deprecated authorization.ap2.replay.path
+  readonly acpIdempotency?: string; // deprecated protocols.acp.idempotency.path
+  readonly enabled?: { readonly ap2?: boolean; readonly acp?: boolean };
+}
+
+// Every optional ReceiptStore method is implemented
+export interface SqliteReceiptStore extends Required<ReceiptStore> {
+  /** Experimental: counts for `doctor`, not part of `ReceiptStore` */
+  summary(options: { readonly orphanHoldMinAgeMs: number }): Promise<SqliteReceiptStoreSummary>;
 }
 
 export function createSqliteReceiptStore(
   options: SqliteReceiptStoreOptions,
-): ReceiptStore;
+): SqliteReceiptStore;
 ```
+
+`createSqliteReceiptStore` migrates older databases to schema v7. `init()`
+checks that the database is at v7. Version 2.10.x requires schema v6. To
+downgrade below 2.11.0, restore a backup made before migration.
+
+The store removes the top-level `_payment` and `_authorization` fields from
+pending task input before writing it. Hold `metadata` values under
+secret-shaped keys are redacted, as with other metadata. Idempotency bodies,
+the remaining task input and `adapterData` are stored as JSON without
+redaction so they can be replayed or resumed. Callers must keep secrets out
+of those fields. For completed `redelivery` claims, the idempotency body holds
+the unencrypted paid merchant response. Expiry ends reuse; a later claim sweep
+deletes the row.
+Backups persist separately; see [security](security.md#buyer-protection).
+
+With `legacyStores`, `init()` imports each source once. Each file's rows
+and its `legacy_imports` marker commit in one transaction. Later starts skip
+recorded imports but still try to lock their files. Locks are acquired before
+reading and held until `close()`. They block competing writers, including a
+2.5.x gateway; readers can continue in WAL mode.
+
+Failures to open, lock, read or store a file's rows produce `STORAGE_ERROR`.
+A failed import leaves that source's rows and marker unchanged; earlier
+source imports remain committed. Changing a recorded source path or using
+the receipt database's path also fails startup. Once a source has been
+imported, an open failure with `SQLITE_CANTOPEN` only logs a warning; other
+lock failures still abort startup.
+
+For a feature set to true in `enabled`, `init()` checks for past use when no
+marker is recorded. For AP2, the evidence is a receipt or transaction with an
+`authorization`; for ACP, it is an ACP event. If that evidence exists, an
+unset key or missing file is rejected because the legacy file may have been
+forgotten. An empty file or `:memory:` explicitly accepts the loss of legacy
+rows. Missing files without that past-use evidence are skipped.
+
+An empty file records an import with zero rows. If no file is available and
+the check passes, `init()` records a marker with a `NULL` path. Later starts
+skip the check for missing files; importing a file later replaces that marker.
+`SqliteReceiptStoreSummary.legacyImports` lists file imports, including those
+with zero rows. `missingLegacyImports` lists sources with past use and no
+marker, which fail the check when enabled and their key is unset or names a
+missing file.
 
 `reservePaymentAttempt` atomically claims a `replayKey`. On a duplicate, it
 throws `CommerceError('PAYMENT_REPLAYED', …)` with the existing attempt's
@@ -436,6 +901,14 @@ export interface X402ProviderOptions extends X402OfferOptions {
   readonly customNetworks?: Readonly<
     Record<string, { readonly kind: 'testnet' | 'mainnet'; readonly displayName: string }>
   >;
+  /** Experimental: signs ERC-8409 quotes for EVM offers with a dedicated key when request data can be canonicalized */
+  readonly quote?: { readonly signerPrivateKey: string };
+  /** Experimental: advisory Sharp Labs scoring of EIP-3009 payments */
+  readonly sharpLabs?: {
+    readonly apiKey: string;
+    readonly timeoutMs?: number; // default 500, below maxTimeoutSeconds
+    readonly url?: string; // default 'https://api.trust.sharp-labs.com'
+  };
   readonly logger?: Logger;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
@@ -456,9 +929,25 @@ export interface X402MultiOfferProviderOptions
   readonly offers: readonly X402OfferOptions[];
 }
 
+/** Experimental `quote` and `scorer`: present when the provider signs ERC-8409 quotes or scores with Sharp Labs */
+export interface X402PaymentProvider extends PaymentProvider {
+  readonly quote?: {
+    readonly issuer: `0x${string}`;
+    readonly requestScheme: string; // 'agent-commerce/request/v1'
+    readonly extension: string; // 'erc-8409', the PaymentRequired.extensions key
+  };
+  readonly scorer?: {
+    readonly name: string; // 'sharp-labs', recorded as `scorer`
+    // PaymentScoreInput: { payment, requirement, verification, transactionId, requestId }
+    score(input: PaymentScoreInput): Promise<Readonly<Record<string, unknown>> | undefined>;
+    observe(event: CommerceEvent): void;
+    close(): Promise<void>;
+  };
+}
+
 export function createX402PaymentProvider(
   options: X402ProviderOptions | X402MultiOfferProviderOptions,
-): PaymentProvider;
+): X402PaymentProvider;
 
 export type DeploymentMode = 'local' | 'testnet' | 'mainnet';
 export const SUPPORTED_NETWORK_IDS: readonly string[];
@@ -470,7 +959,7 @@ export interface NetworkProfile {
   readonly kind: 'testnet' | 'mainnet';
   /** The local Anvil dev chain, where the in-process facilitator runs */
   readonly local?: boolean;
-  /** The network's USDC and its EIP-712 domain; a public network settles only in it */
+  /** Default USDC deployment and EIP-712 domain */
   readonly canonicalAsset?: {
     readonly symbol: string;
     readonly address: string;
@@ -559,11 +1048,44 @@ export interface Ap2AuthorizationProviderOptions {
   readonly config: EnabledAp2Config;
   readonly clock?: Clock;
   readonly logger?: Logger;
+  readonly store?: ReceiptStore;
+  /** @deprecated pass `store` */
   readonly replayStore?: Ap2ReplayStore;
 }
 
 export interface Ap2AuthorizationProvider extends AuthorizationProvider {
   close(): void;
+  /** Experimental: present when `config.receipts` is set */
+  readonly receipts?: Ap2ReceiptIssuer;
+}
+
+/** Experimental */
+export interface Ap2ReceiptIssuer {
+  readonly issuer: string; // the `iss` claim of every receipt
+  readonly publicKey: Ap2ReceiptPublicKey; // published in /.well-known/agent-commerce
+  issue(
+    reservationId: string,
+    purchase: {
+      readonly requestId: string;
+      readonly transactionId: string;
+      readonly delivered: boolean;
+    },
+  ): Promise<Ap2IssuedReceipt>;
+}
+
+export interface Ap2ReceiptPublicKey {
+  readonly kty: 'EC';
+  readonly crv: 'P-256';
+  readonly x: string;
+  readonly y: string;
+  readonly kid: string; // RFC 7638 thumbprint, the `kid` in every receipt header
+  readonly alg: 'ES256';
+  readonly use: 'sig';
+}
+
+export interface Ap2IssuedReceipt {
+  readonly receipt?: string; // the compact JWS, absent when signing failed
+  readonly storeFailed: boolean;
 }
 
 export function createAp2AuthorizationProvider(
@@ -583,8 +1105,16 @@ export type Ap2AuthorizationConfig =
       readonly clockSkewSeconds: number;
       readonly requireMandateAudience?: boolean;
       readonly requireMandateExpiry?: boolean;
-      readonly replay: { readonly path: string };
+      /** @deprecated CLI start imports the 2.5 file into the receipt store */
+      readonly replay?: { readonly path: string };
+      /** Experimental */
+      readonly receipts?: Ap2ReceiptsConfig;
     };
+
+export interface Ap2ReceiptsConfig {
+  readonly signingKey: string; // private P-256 JWK as JSON, or unencrypted PKCS#8 PEM
+  readonly issuer: string; // defaults to merchant.publicBaseUrl in config
+}
 
 export type EnabledAp2Config = Extract<Ap2AuthorizationConfig, { enabled: true }>;
 
@@ -716,7 +1246,12 @@ export type AcpProtocolConfig =
       readonly enabled: true;
       readonly mountPath: string;
       readonly auth: { readonly type: 'bearer'; readonly token: string };
-      readonly idempotency: { readonly path: string; readonly retentionHours: number };
+      readonly idempotency: {
+        /** @deprecated CLI start imports the 2.5 file into the receipt store */
+        readonly path?: string;
+        readonly retentionHours: number;
+        readonly merchantIdempotent: boolean;
+      };
       readonly checkout: {
         readonly operations: Readonly<Record<AcpCheckoutOperation, string>>;
       };
@@ -753,8 +1288,21 @@ export interface GatewayConfig {
   };
   readonly protocols: {
     readonly http: { readonly enabled: boolean };
-    readonly mcp: { readonly enabled: boolean; readonly mountPath: string };
-    readonly a2a: { readonly enabled: boolean; readonly mountPath: string };
+    readonly mcp: {
+      readonly enabled: boolean;
+      readonly mountPath: string;
+      // Experimental; present only when `protocols.mcp.registry` is set
+      readonly registry?: {
+        readonly name: string;
+        readonly version: string;
+        readonly description: string;
+      };
+    };
+    readonly a2a: {
+      readonly enabled: boolean;
+      readonly mountPath: string;
+      readonly tasks?: { readonly retentionHours?: number; readonly maxRetained?: number };
+    };
     readonly acp: AcpProtocolConfig;
   };
   readonly resources: readonly CommerceResource[];
@@ -773,6 +1321,9 @@ export interface GatewayConfig {
       readonly paymentFlow?: X402PaymentFlow; // default 'authorization'
       readonly resourcePaymentFlows?: Readonly<Record<string, X402PaymentFlow>>;
       readonly resourceMimeTypes?: Readonly<Record<string, string>>; // resources that set `mimeType`
+      // Experimental; filled by `publicResourceUrl` and `bazaar.enabled`
+      readonly resourceUrls?: X402ProviderOptions['resourceUrls'];
+      readonly resourceBazaar?: X402ProviderOptions['resourceBazaar'];
       readonly facilitator: X402FacilitatorConfig;
       readonly allowMainnet?: boolean;
       readonly allowUnauthenticatedFacilitator?: boolean;
@@ -780,6 +1331,8 @@ export interface GatewayConfig {
       readonly options?: readonly X402OptionConfig[]; // the fields above mirror the first
       // Each resource's own offers, replacing `options` for it
       readonly resourceOptions?: Readonly<Record<string, readonly X402OptionConfig[]>>;
+      // Experimental; present only when `payments.x402.quote.enabled` is true
+      readonly quote?: { readonly signerPrivateKey: string };
     };
     readonly mpp?: {
       readonly enabled: boolean;
@@ -802,6 +1355,10 @@ export interface GatewayConfig {
   readonly authorization?: {
     readonly ap2: Ap2AuthorizationConfig;
   };
+  // Experimental; present only when `integrations.sharpLabs.enabled` is true
+  readonly integrations?: {
+    readonly sharpLabs?: { readonly apiKey: string; readonly timeoutMs: number; readonly url: string };
+  };
 }
 ```
 
@@ -811,18 +1368,22 @@ unset `adminToken` makes operator routes return 404; an empty
 
 ## Gateway HTTP surface
 
-| Route                             | Behavior                                                                                                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /health`                     | Returns 200 after the Host check and, when present, the Origin check pass; a rejected Host or Origin returns 403.                                                                                                                          |
-| `GET /ready`                      | Returns 503 if the store, an adapter, or either provider kind reports `fail`; `warn` remains ready. Results are briefly cached and concurrent probes share one check.                                                                      |
-| `GET /.well-known/agent-commerce` | Publishes merchant and sanitized adapter, provider, store, and protocol metadata.                                                                                                                                                          |
-| `GET /api/resources`              | Lists canonical resources without secrets.                                                                                                                                                                                                 |
-| `POST /api/resources/:id/invoke`  | Invokes the HTTP surface. Payment and authorization use their defined headers; an unpaid request returns 402. A delivery relays the backend's status, body and text `Content-Type`; see [security.md](security.md#backend-response-relay). |
-| `GET /api/receipts?limit=`        | Lists recent receipts through the operator-token gate.                                                                                                                                                                                     |
-| `GET /api/events?limit=`          | Lists recent events through the operator-token gate.                                                                                                                                                                                       |
-| Adapter mounts and fixed routes   | Delegated to enabled protocol adapters, with collision checks and per-mount limits.                                                                                                                                                        |
+| Route                                    | Behavior                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                            | Skips Host validation for platform health checks and returns a constant body with status 200. Requests with an `Origin` header must still match `server.allowedOrigins`; disallowed origins receive 403.                                                                                                                                                                                            |
+| `GET /ready`                             | Returns 503 if the store, an adapter, or either provider kind reports `fail`; `warn` remains ready. Results are briefly cached and concurrent probes share one check.                                                                                                                                                                                                                               |
+| `GET /.well-known/agent-commerce`        | Publishes merchant and sanitized adapter, provider, store, and protocol metadata.                                                                                                                                                                                                                                                                                                                   |
+| `GET /api/resources`                     | Lists canonical resources without secrets.                                                                                                                                                                                                                                                                                                                                                          |
+| `POST /api/resources/:id/invoke`         | Invokes the HTTP surface. Payment and authorization use their defined headers; an unpaid request returns 402. A delivery relays the backend's status, body and text `Content-Type`; see [security.md](security.md#backend-response-relay).                                                                                                                                                          |
+| `GET /api/receipts?limit=`               | Lists recent receipts behind the operator-token gate; `undelivered=true` filters for failed deliveries.                                                                                                                                                                                                                                                                                             |
+| `GET /api/events?limit=`                 | Lists recent events through the operator-token gate.                                                                                                                                                                                                                                                                                                                                                |
+| `GET /api/payment-attempts`              | Lists recent payment attempts behind the operator-token gate. `limit=` bounds the result size; `uncertain=true` selects `settlement-uncertain` and legacy `failed` attempts for reconciliation.                                                                                                                                                                                                     |
+| `POST /api/payment-attempts/:id/resolve` | Records an operator verdict behind the operator-token gate. The JSON body is `{ status, actor, reason, externalReference?, confirmExpired? }`, capped at 4 KiB; unknown fields are rejected. The rules match `agent-commerce resolve`. A refusal returns 409 with code `INPUT_INVALID` and `details.reason`: `already_resolved`, `not_resolvable`, `too_recent`, `not_expired` or `expiry_unknown`. |
+| `GET /api/transactions`                  | Lists journal entries newest first behind the operator-token gate, with state and `ageSeconds` computed at read time. Filter with `unresolved=true`, `state=` or `requestId=`; `limit=` bounds the page. Pass `nextCursor` as `cursor=` to continue. A malformed cursor or unknown state returns `INPUT_INVALID`.                                                                                   |
+| `GET /api/transactions/:id`              | Returns one journal entry behind the operator-token gate, its payment attempt and receipt when available, and up to 50 events for its request, newest first.                                                                                                                                                                                                                                        |
+| Adapter mounts and fixed routes          | Delegated to enabled protocol adapters, with collision checks and per-mount limits.                                                                                                                                                                                                                                                                                                                 |
 
-Without `server.adminToken`, both operator routes return 404. With a token,
+Without `server.adminToken`, the operator routes return 404. With a token,
 they require `Authorization: Bearer <token>`; query-string tokens are not
 accepted.
 
@@ -883,6 +1444,11 @@ export interface CreatePaymentProofOptions {
   readonly buyerPrivateKey: `0x${string}`;
   /** One entry from PaymentRequiredEnvelope.payment.accepts, verbatim */
   readonly accepts: Readonly<Record<string, unknown>>;
+  /**
+   * `PaymentPayload.extensions`, sent outside the signature. Echo the challenge's
+   * declarations; for `payment-identifier`, add the buyer's `id` to `info`.
+   */
+  readonly extensions?: Readonly<Record<string, unknown>>;
   /** For negative tests only: a wrong amount, recipient, nonce or validity window */
   readonly overrides?: {
     readonly value?: string;

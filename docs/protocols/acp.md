@@ -92,9 +92,18 @@ payment challenge, the adapter logs the broken deployment and returns a safe
 The ACP adapter contains no payment logic and never calls a merchant backend
 directly; it sends one canonical request through the pipeline. Its bearer token
 is used only for constant-time request authentication and is not written to the
-idempotency database, logs or responses.
+receipt database, logs or responses.
+
+## Scoring with Sharp Labs
+
+The merchant backend owns scoring and the payment decision for ACP checkout;
+[Sharp Labs](../integrations/sharp-labs.md#acp-checkouts) shows the call.
 
 ## Idempotency
+
+The configured gateway stores claims in the receipt database. To import a
+2.5 file, keep `idempotency.path` set when running 2.6.0 `start`; see
+[Deprecated store files](../storage.md#deprecated-store-files).
 
 The adapter validates `Idempotency-Key` before reading a POST body. After body
 parsing, it claims the key before calling the merchant. The scope is
@@ -139,7 +148,7 @@ An in-flight row becomes completed, released or unresolved when the request
 finishes. A crash or a SQLite error while finalizing can leave it in-flight;
 the next gateway start marks it unresolved by default or frees it when
 `merchantIdempotent` is enabled. Startup logs the count. This assumes one
-gateway process per idempotency database file.
+gateway process per receipt database.
 
 Only completed records expire, after at least 24 hours. Unresolved records
 remain for operator reconciliation. This avoids rerunning an unknown remote
@@ -147,9 +156,9 @@ side effect but is not an exactly-once transaction across HTTP and SQLite.
 Expired completed rows are purged lazily when a later request claims a key;
 there is no background sweep.
 
-The schema-v1-to-v2 migration rebuilds the idempotency table empty because its
-bearer-token-scoped keys cannot be translated. If it drops non-completed rows,
-startup logs a warning that tells the operator to reconcile them with the
+Schema-v1 idempotency files used bearer-token scopes that cannot be
+translated to deployment scopes. Their rows are skipped. If any claims were
+not completed, startup logs a warning to reconcile those operations with the
 merchant before trusting a retry.
 
 For side-effecting ACP operations, the gateway sends the merchant a derived
@@ -218,12 +227,57 @@ Discovery is public while ACP is enabled and uses
 locale and intervention metadata appears only when configured. Tokens, backend
 URLs, resource ids and database paths are excluded.
 
+## Pins
+
+<!-- support-record:begin pins -->
+
+| Pin                                                              | Value                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pinned revision                                                  | stable snapshot `2026-04-17`; REST binding                                                                                                                                             |
+| Upstream source                                                  | [`agentic-commerce-protocol/agentic-commerce-protocol@6b828681`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/tree/6b828681206f1f98a3faba978610ced66770d2ae) |
+| Declared stable upstream                                         | no                                                                                                                                                                                     |
+| Upstream wording                                                 | "currently in `beta`" (read 2026-11-17)                                                                                                                                                |
+| `src/protocols/acp/spec/2026-04-17/schema.agentic_checkout.json` | vendored from `6b828681`                                                                                                                                                               |
+| `tests/fixtures/acp/2026-04-17`                                  | vendored from `6b828681`                                                                                                                                                               |
+
+<!-- support-record:end -->
+
+## Deviations
+
+Each entry names the section of the pinned revision the gateway departs from
+and the tests that hold the behavior.
+
+<!-- support-record:begin deviations -->
+
+- **ACP RFC §6.5**: After a merchant 5xx, retrying the same `Idempotency-Key` returns 409 `idempotency_unresolved` unless `protocols.acp.idempotency.merchantIdempotent` is true. The merchant may have acted, and another execution could duplicate the order. Tests: `tests/conformance/acp/idempotency.test.ts`, `tests/conformance/acp/errors.test.ts`.
+
+<!-- support-record:end -->
+
 ## ACP exclusions
 
-The adapter excludes carts, feed and standalone orders; delegated payment and
-authentication; the ACP MCP binding; webhooks and outbound delivery; the client
-role; `Signature` and `Timestamp` verification; discounts and the general
-extension framework; seller-backed payment handlers; and other ACP versions.
+The ACP descriptor in `GET /.well-known/agent-commerce` lists these names in
+`unsupported`, and `agent-commerce doctor` prints them when ACP is enabled:
+
+<!-- support-record:begin exclusions -->
+
+- `carts service`: The discovery document advertises only the checkout service.
+- `feed service`
+- `standalone orders service`
+- `delegate_payment`
+- `delegate_authentication`
+- `ACP MCP transport binding`
+- `webhooks`: The merchant backend sends ACP order webhooks itself.
+- `outbound merchant-to-agent delivery`
+- `ACP client role`
+- `Signature header verification`: The adapter forwards the header to the merchant unverified.
+- `Timestamp replay-window verification`: The adapter forwards the header to the merchant unverified.
+- `discount extension`
+- `general ACP extension framework`
+- `multiple ACP API versions`
+- `seller-backed payment handler integration`
+
+<!-- support-record:end -->
+
 A `Signature` header does not replace bearer authentication.
 
 No ACP SDK ships. Conformance tests use the vendored official schema and examples.

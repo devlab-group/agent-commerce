@@ -1,0 +1,83 @@
+{
+  "label": "LOCAL DEVELOPMENT ONLY - DO NOT FUND",
+  "signingKey": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "jRJht9PFDt2echJ-tUe5dL96IwMdYRB0Gl5Nw7Fyt8g",
+    "y": "ISB7RpvkKiLrjWDB8ZzNQt5pXnIy-ShRQ_pSbYU78mA",
+    "d": "3_oaEV1se_YnNfVBsc7MOiiX2sON94I1pVWm_WxOaGQ"
+  },
+  "issuer": "https://merchant.example",
+  "iat": 1789387200,
+  "receipts": [
+    {
+      "name": "success",
+      "mandate": "closedMandate",
+      "orderId": "txn_6f1c2a9e-4b7d-4c3a-9e21-5d8b0f3a7c64",
+      "delivered": true,
+      "receipt": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImpsRWFfQjVDM0V1ekdxUmF1UzNZSFpZQlJ5OGU2QlZpUldObTcxZk42Q2cifQ.eyJzdGF0dXMiOiJTdWNjZXNzIiwiaXNzIjoiaHR0cHM6Ly9tZXJjaGFudC5leGFtcGxlIiwiaWF0IjoxNzg5Mzg3MjAwLCJyZWZlcmVuY2UiOiI1X19oM3V0czhFM1RDWTR5c2F4X2xIazBVRHdiNXNBRUpkQVRCUjVxVVZrIiwib3JkZXJfaWQiOiJ0eG5fNmYxYzJhOWUtNGI3ZC00YzNhLTllMjEtNWQ4YjBmM2E3YzY0In0.hhVcWF1Yt84NDijL0FodSlCoDZa7I3RboDJl9ya8QyJNubpcLLhpXLS2siauG2Q0uFfcoxQp3uEvB1TL15kVoQ",
+      "sdkVerdict": {
+        "verified": true
+      }
+    },
+    {
+      "name": "successUndelivered",
+      "mandate": "closedMandateWithIssuer",
+      "orderId": "txn_6f1c2a9e-4b7d-4c3a-9e21-5d8b0f3a7c64",
+      "delivered": false,
+      "receipt": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImpsRWFfQjVDM0V1ekdxUmF1UzNZSFpZQlJ5OGU2QlZpUldObTcxZk42Q2cifQ.eyJzdGF0dXMiOiJTdWNjZXNzIiwiaXNzIjoiaHR0cHM6Ly9tZXJjaGFudC5leGFtcGxlIiwiaWF0IjoxNzg5Mzg3MjAwLCJyZWZlcmVuY2UiOiJIcnFCNWRQUkk4ZDF0cHJzczZvUjIxMkVhczBFTUhuNEdyWEZjTVktR1hnIiwib3JkZXJfaWQiOiJ0eG5fNmYxYzJhOWUtNGI3ZC00YzNhLTllMjEtNWQ4YjBmM2E3YzY0IiwiYWdlbnRfY29tbWVyY2UiOnsiZGVsaXZlcmVkIjpmYWxzZX19.IsPSiINe_ZGklaaEvp7CUhE6nHplDjzWxOGmRzEedFfFbcEeRxP7_XGS8DI8ydEznGWATmvDfMZI5R7qgsJGgQ",
+      "sdkVerdict": {
+        "verified": true
+      }
+    },
+    {
+      "name": "invalidCredential",
+      "mandate": "closedMandate",
+      "reason": "expired",
+      "error": "invalid_credential",
+      "receipt": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImpsRWFfQjVDM0V1ekdxUmF1UzNZSFpZQlJ5OGU2QlZpUldObTcxZk42Q2cifQ.eyJzdGF0dXMiOiJFcnJvciIsImlzcyI6Imh0dHBzOi8vbWVyY2hhbnQuZXhhbXBsZSIsImlhdCI6MTc4OTM4NzIwMCwicmVmZXJlbmNlIjoiNV9faDN1dHM4RTNUQ1k0eXNheF9sSGswVUR3YjVzQUVKZEFUQlI1cVVWayIsImVycm9yIjoiaW52YWxpZF9jcmVkZW50aWFsIiwiZXJyb3JfZGVzY3JpcHRpb24iOiJUaGUgbWFuZGF0ZSBpcyBleHBpcmVkIG9yIG5vdCB5ZXQgdmFsaWQuIn0.x2vBBT50222b1XCZKAk1RJeeY_4s2pPl0yYsmzoNXDwd2Ez_Ettq8s4UxqhdIj6-Qex62EYdJxkXPmnp6xMYyg",
+      "sdkVerdict": {
+        "verified": true
+      }
+    },
+    {
+      "name": "invalidMandate",
+      "mandate": "closedMandateWithIssuer",
+      "reason": "checkout_binding_failed",
+      "error": "invalid_mandate",
+      "receipt": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImpsRWFfQjVDM0V1ekdxUmF1UzNZSFpZQlJ5OGU2QlZpUldObTcxZk42Q2cifQ.eyJzdGF0dXMiOiJFcnJvciIsImlzcyI6Imh0dHBzOi8vbWVyY2hhbnQuZXhhbXBsZSIsImlhdCI6MTc4OTM4NzIwMCwicmVmZXJlbmNlIjoiSHJxQjVkUFJJOGQxdHByc3M2b1IyMTJFYXMwRU1IbjRHclhGY01ZLUdYZyIsImVycm9yIjoiaW52YWxpZF9tYW5kYXRlIiwiZXJyb3JfZGVzY3JpcHRpb24iOiJUaGUgbWVyY2hhbnQgY2hlY2tvdXQgZG9jdW1lbnQgYm91bmQgdG8gdGhlIG1hbmRhdGUgZGlkIG5vdCB2ZXJpZnkuIn0.2cn3Z5FGK_Q3Po9AQiVcZKE-r6gi9IHobQ3_md4itU87p5bIHABQZ4iI2HyFJOVdJEJYHtvMePsJmZtyd-irBA",
+      "sdkVerdict": {
+        "verified": true
+      }
+    },
+    {
+      "name": "unresolvedConstraint",
+      "mandate": "delegatedChain",
+      "reason": "unsupported_mandate_type",
+      "error": "unresolved_constraint",
+      "receipt": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImpsRWFfQjVDM0V1ekdxUmF1UzNZSFpZQlJ5OGU2QlZpUldObTcxZk42Q2cifQ.eyJzdGF0dXMiOiJFcnJvciIsImlzcyI6Imh0dHBzOi8vbWVyY2hhbnQuZXhhbXBsZSIsImlhdCI6MTc4OTM4NzIwMCwicmVmZXJlbmNlIjoiUXdfWFhPLUQtVm03WS1JbWwtTFBpN001ajBHWXYtYl9FSmxmaFJ6QzU4OCIsImVycm9yIjoidW5yZXNvbHZlZF9jb25zdHJhaW50IiwiZXJyb3JfZGVzY3JpcHRpb24iOiJUaGUgbWFuZGF0ZSBpcyBub3QgYSBjbG9zZWQgRGlyZWN0IENoZWNrb3V0IE1hbmRhdGUuIn0.mhUZbuA4WbBr8BBuch-TVO_YYj0XRzQkkHk8AHXW8KYVJ9rDv1iTiWUaGGwvx6xf3GxJUPo0-rtydsj4Rn4cFQ",
+      "sdkVerdict": {
+        "verified": true
+      }
+    }
+  ],
+  "sdk": {
+    "commit": "b4587ac1d055888a73b4b21750973cffba961793",
+    "call": "ReceiptClient.verify_receipt(is_payment_receipt=False)",
+    "thumbprint": "jlEa_B5C3EuzGqRauS3YHZYBRy8e6BViRWNm71fN6Cg",
+    "controls": {
+      "alteredSignature": {
+        "error": "verification_failed",
+        "message": "JWT verification failed: Verification failed for all signatures[\"Failed: [InvalidJWSSignature('Verification failed')]\"]"
+      },
+      "otherKey": {
+        "error": "verification_failed",
+        "message": "JWT verification failed: Verification failed for all signatures[\"Failed: [InvalidJWSSignature('Verification failed')]\"]"
+      },
+      "unknownReference": {
+        "error": "receipt_reference_not_found_in_store",
+        "message": "Receipt reference does not match any known closed mandate for checkout"
+      }
+    }
+  }
+}

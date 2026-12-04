@@ -1,10 +1,13 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { calculateJwkThumbprint } from 'jose';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AP2_UNSUPPORTED } from '../../../src/authorization/ap2/descriptor';
 import { printDoctorReport, runDoctor } from '../../../src/cli/commands/doctor';
+import type { DoctorStore } from '../../../src/cli/commands/doctor/types';
 import type { GatewayConfig } from '../../../src/config';
 import { CommerceError, type CommerceResource } from '../../../src/core';
 import { A2A_UNSUPPORTED } from '../../../src/protocols/a2a/descriptor';
@@ -119,6 +122,24 @@ describe('runDoctor: degraded scenarios report the failure', () => {
     expect(gateway?.status).toBe('WARN');
     // Config, Backend, Protocols, Storage and Protocol versions pass; INFO checks are not scored
     expect(report.score).toEqual({ passed: 5, total: 6 });
+  });
+
+  it('FAILs Gateway when /ready rejects the Host that /health accepts', async () => {
+    const report = await runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        fetchImpl: healthyFetch({
+          [`${GATEWAY}/ready`]: () =>
+            jsonResponse({ status: 'error', code: 'FORBIDDEN', message: 'Host not allowed' }, 403),
+        }),
+        loadConfig: async () => makeGatewayConfig(),
+        createStore: () => makeFakeReceiptStore(),
+      },
+    );
+    const gateway = report.checks.find((c) => c.name === 'Gateway');
+    expect(gateway?.status).toBe('FAIL');
+    expect(gateway?.detail).toContain('rejects the Host');
+    expect(report.exitCode).toBe(1);
   });
 
   it('FAILs Config and WARNs downstream config-dependent checks when the config is invalid', async () => {
@@ -556,6 +577,9 @@ describe('runDoctor: degraded scenarios report the failure', () => {
       expect(payments?.detail).toContain('paymentFlow=upfront (1 resource override)');
     });
 
+    const X402_MAINNET_ASSET_RULE =
+      "each network's USDC, or another EVM token with its own metadata";
+
     it('reports x402 on mainnet, and WARNs for an unauthenticated facilitator', async () => {
       const [withCredential] = await checksFor({
         x402: mainnetX402({ type: 'bearer', token: 'T' }),
@@ -565,6 +589,11 @@ describe('runDoctor: degraded scenarios report the failure', () => {
       const [anonymous] = await checksFor({ x402: mainnetX402({ type: 'none' }) });
       expect(anonymous).toMatchObject({ name: 'Mainnet safety', status: 'WARN' });
       expect(anonymous?.detail).toMatch(/anonymous-access limits apply/);
+      // Do not report USDC-only when x402 config accepts other EVM tokens
+      for (const check of [withCredential, anonymous]) {
+        expect(check?.detail).toContain(X402_MAINNET_ASSET_RULE);
+        expect(check?.detail).not.toMatch(/canonical asset/);
+      }
     });
 
     it('reports MPP on mainnet the same way, naming its recipient', async () => {
@@ -575,6 +604,10 @@ describe('runDoctor: degraded scenarios report the failure', () => {
       expect(withCredential?.detail).toMatch(/non-development recipient/);
       const [anonymous] = await checksFor({ mpp: mainnetMpp({ type: 'none' }) });
       expect(anonymous).toMatchObject({ name: 'Mainnet safety (MPP)', status: 'WARN' });
+      for (const check of [withCredential, anonymous]) {
+        expect(check?.detail).toContain('the canonical asset');
+        expect(check?.detail).not.toContain(X402_MAINNET_ASSET_RULE);
+      }
     });
 
     it('stays silent on the local chain and on a testnet', async () => {
@@ -945,6 +978,143 @@ describe('runDoctor: several x402 options', () => {
   });
 });
 
+describe('runDoctor: ERC-8409 quotes', () => {
+  // Test-only key, never funded; ISSUER was checked with Foundry's `cast wallet address`
+  const QUOTE_KEY = `0x${'33'.repeat(32)}`;
+  const ISSUER = '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB';
+  const QUOTE = {
+    issuer: ISSUER,
+    requestScheme: 'agent-commerce/request/v1',
+    extension: 'erc-8409',
+    status: 'experimental',
+  };
+  const withQuote = (quote: unknown) => {
+    const body = wellKnownBody();
+    return { ...body, payments: { x402: { ...body.payments.x402, quote } } };
+  };
+  const doctor = async (
+    key: string | undefined,
+    body?: unknown,
+    loadViemAccounts?: () => Promise<never>,
+  ) =>
+    runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        // No body: the gateway is unreachable
+        fetchImpl:
+          body === undefined
+            ? createFakeFetch({})
+            : healthyFetch({ [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(body) }),
+        loadConfig: async () =>
+          makeGatewayConfig({
+            payments: {
+              x402: {
+                ...X402_CONFIG,
+                ...(key !== undefined ? { quote: { signerPrivateKey: key } } : {}),
+              },
+            },
+          }),
+        createStore: () => makeFakeReceiptStore(),
+        ...(loadViemAccounts !== undefined ? { loadViemAccounts } : {}),
+      },
+    );
+  const quoteCheck = async (...args: Parameters<typeof doctor>) =>
+    (await doctor(...args)).checks.find((c) => c.name === 'Payments (quotes)');
+
+  it("passes when the gateway's issuer is the local key's address, naming it masked", async () => {
+    const report = await doctor(QUOTE_KEY, withQuote(QUOTE));
+
+    expect(report.checks.find((c) => c.name === 'Payments (quotes)')).toEqual({
+      name: 'Payments (quotes)',
+      status: 'PASS',
+      detail:
+        'ERC-8409 quotes (experimental) - issuer=0x5CbD…07FB, requestScheme=agent-commerce/request/v1, extension=erc-8409',
+    });
+    expect(JSON.stringify(report)).not.toContain(QUOTE_KEY.slice(2));
+  });
+
+  it('compares the issuers without regard to case', async () => {
+    const check = await quoteCheck(
+      QUOTE_KEY,
+      withQuote({ ...QUOTE, issuer: ISSUER.toLowerCase() }),
+    );
+    expect(check?.status).toBe('PASS');
+  });
+
+  it('fails when the gateway signs with another key, as after a rotation without a restart', async () => {
+    const other = '0x5555555555555555555555555555555555555555';
+    const check = await quoteCheck(QUOTE_KEY, withQuote({ ...QUOTE, issuer: other }));
+    expect(check?.status).toBe('FAIL');
+    expect(check?.detail).toContain(
+      'signs ERC-8409 quotes as 0x5555…5555, but quote.signerPrivateKey belongs to 0x5CbD…07FB',
+    );
+    expect(check?.detail).toContain('restart it');
+  });
+
+  it.each([
+    ['the gateway is unreachable', undefined],
+    ['the gateway publishes an issuer', withQuote(QUOTE)],
+  ])('fails on a key start would refuse, without echoing it, when %s', async (_label, body) => {
+    const key = '0xnot-a-private-key';
+    const report = await doctor(key, body);
+    expect(report.checks.find((c) => c.name === 'Payments (quotes)')).toEqual({
+      name: 'Payments (quotes)',
+      status: 'FAIL',
+      detail:
+        'quote.signerPrivateKey is not a valid private key (expected "0x" followed by 64 hex characters), so start refuses it',
+    });
+    expect(JSON.stringify(report)).not.toContain('not-a-private-key');
+  });
+
+  it("passes on the gateway's issuer alone, and says so, when viem cannot be loaded", async () => {
+    const missing = async () => {
+      throw new Error("Cannot find package 'viem'");
+    };
+    const check = await quoteCheck(QUOTE_KEY, withQuote(QUOTE), missing);
+    expect(check).toEqual({
+      name: 'Payments (quotes)',
+      status: 'PASS',
+      detail:
+        'ERC-8409 quotes (experimental) - issuer=0x5CbD…07FB as the gateway publishes it (viem could not be loaded to check it against the local key), requestScheme=agent-commerce/request/v1, extension=erc-8409',
+    });
+  });
+
+  it('fails when local config enables quotes and the gateway publishes no issuer', async () => {
+    const check = await quoteCheck(QUOTE_KEY, wellKnownBody());
+    expect(check?.status).toBe('FAIL');
+    expect(check?.detail).toContain(`the gateway at ${GATEWAY} publishes no quote issuer`);
+    expect(check?.detail).toContain('restart it');
+  });
+
+  it('fails when the gateway signs quotes that local config does not enable', async () => {
+    const check = await quoteCheck(undefined, withQuote(QUOTE));
+    expect(check?.status).toBe('FAIL');
+    expect(check?.detail).toContain('signs ERC-8409 quotes as 0x5CbD…07FB');
+  });
+
+  it('adds no check while quotes are off on both sides', async () => {
+    expect(await quoteCheck(undefined, wellKnownBody())).toBeUndefined();
+    expect(await quoteCheck(undefined)).toBeUndefined();
+  });
+
+  // Only a gateway that gave no answer marks the result; a document that
+  // answered without a readable issuer is a finding
+  it.each([
+    ['the gateway is unreachable', undefined, { undetermined: 'unreachable' }],
+    ['the gateway reports x402 disabled', wellKnownBody({ enabled: false }), {}],
+    ['the quote block is not an object', withQuote('erc-8409'), {}],
+    ['the issuer is missing', withQuote({ ...QUOTE, issuer: undefined }), {}],
+  ])("reports INFO with the local key's issuer when %s", async (_label, body, mark) => {
+    expect(await quoteCheck(QUOTE_KEY, body)).toEqual({
+      name: 'Payments (quotes)',
+      status: 'INFO',
+      detail:
+        "ERC-8409 quotes enabled (experimental), issuer=0x5CbD…07FB from the local key; the gateway's issuer could not be read",
+      ...mark,
+    });
+  });
+});
+
 describe('printDoctorReport', () => {
   it('emits machine-readable JSON with --json', async () => {
     const report = await runDoctor(
@@ -1208,6 +1378,54 @@ describe('runDoctor: additional derivation and error-recovery branches', () => {
     expect(storage?.detail).toContain('receipts=1200');
     expect(storage?.detail).not.toContain('undelivered');
   });
+
+  // Receipt counts cannot reveal uncertain settlements
+  it('reports payments with an unknown settlement outcome and where to list them', async () => {
+    const report = await runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        fetchImpl: healthyFetch(),
+        loadConfig: async () => makeGatewayConfig(),
+        createStore: () =>
+          makeFakeReceiptStore({
+            countReceipts: async () => 1200,
+            countUncertainPaymentAttempts: async () => 3,
+          }),
+      },
+    );
+    const storage = report.checks.find((c) => c.name === 'Storage');
+    expect(storage?.status).toBe('PASS');
+    expect(storage?.detail).toContain(
+      '3 payment(s) with unknown settlement outcome, see GET /api/transactions?unresolved=true or run agent-commerce reconcile',
+    );
+  });
+
+  it.each([
+    ['is 0', async () => 0],
+    [
+      'throws',
+      async () => {
+        throw new Error('countUncertainPaymentAttempts boom');
+      },
+    ],
+  ])('omits the uncertain payments note when the count %s', async (_label, count) => {
+    const report = await runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        fetchImpl: healthyFetch(),
+        loadConfig: async () => makeGatewayConfig(),
+        createStore: () =>
+          makeFakeReceiptStore({
+            countReceipts: async () => 1200,
+            countUncertainPaymentAttempts: count,
+          }),
+      },
+    );
+    const storage = report.checks.find((c) => c.name === 'Storage');
+    expect(storage?.status).toBe('PASS');
+    expect(storage?.detail).toContain('receipts=1200');
+    expect(storage?.detail).not.toContain('settlement outcome');
+  });
 });
 
 describe('runDoctor: local chain manifest fill (docker vs. host env parity)', () => {
@@ -1414,7 +1632,7 @@ describe('runDoctor: A2A', () => {
     expect(a2a?.detail).toContain('binding JSONRPC');
     expect(a2a?.detail).toContain('mount /agents/a2a');
     expect(a2a?.detail).toContain('card /.well-known/agent-card.json');
-    expect(a2a?.detail).toContain('experimental');
+    expect(a2a?.detail).toMatch(/^supported · /);
 
     const protocols = report.checks.find((c) => c.name === 'Protocols');
     expect(protocols?.detail).toContain('a2a=on (/agents/a2a)');
@@ -1437,9 +1655,66 @@ describe('runDoctor: A2A', () => {
     const unsupported = report.checks.find((c) => c.name === 'A2A unsupported');
     expect(unsupported?.status).toBe('INFO');
     expect(unsupported?.detail).toBe(A2A_UNSUPPORTED.join(', '));
-    for (const operation of ['SendStreamingMessage', 'GetTask', 'CancelTask', 'gRPC binding']) {
+    for (const operation of ['SendStreamingMessage', 'SubscribeToTask', 'gRPC binding']) {
       expect(unsupported?.detail).toContain(operation);
     }
+    // Served from stored tasks, which leaves them off the list
+    const names = unsupported?.detail?.split(', ') ?? [];
+    for (const served of ['GetTask', 'ListTasks', 'CancelTask']) {
+      expect(names).not.toContain(served);
+    }
+  });
+});
+
+describe('runDoctor: A2A transport', () => {
+  async function transport(publicBaseUrl: string, a2aEnabled = true) {
+    const base = makeGatewayConfig();
+    const report = await runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        fetchImpl: healthyFetch(),
+        loadConfig: async () => ({
+          ...base,
+          merchant: { ...base.merchant, publicBaseUrl },
+          protocols: { ...base.protocols, a2a: { enabled: a2aEnabled, mountPath: '/a2a' } },
+        }),
+        createStore: () => makeFakeReceiptStore(),
+      },
+    );
+    return { report, check: report.checks.find((c) => c.name === 'A2A transport') };
+  }
+
+  it.each([
+    ['a public hostname', 'http://api.example.com', 'api.example.com'],
+    ['a private address', 'http://10.0.0.5:8080', '10.0.0.5'],
+    ['a public IPv6 address', 'http://[2001:db8::1]:8080', '2001:db8::1'],
+  ])('warns when the base URL is http:// on %s', async (_label, url, host) => {
+    const { report, check } = await transport(url);
+
+    expect(check).toEqual({
+      name: 'A2A transport',
+      status: 'WARN',
+      detail: `merchant.publicBaseUrl uses http:// on ${host}, which is not a loopback host: the Agent Card publishes an unencrypted endpoint, and A2A requires encryption in production (spec section 7.1). Serve the gateway at an https:// URL.`,
+    });
+    // A transport warning alone does not fail the command
+    expect(report.exitCode).toBe(0);
+  });
+
+  it.each([
+    'http://localhost:8080',
+    'http://app.localhost:8080',
+    'http://127.0.0.1:8080',
+    'http://127.8.9.10',
+    'http://[::1]:8080',
+    'https://api.example.com',
+    // Config loading already warns about malformed URLs
+    'not a url',
+  ])('does not warn for %s', async (url) => {
+    expect((await transport(url)).check).toBeUndefined();
+  });
+
+  it('does not warn when A2A is disabled', async () => {
+    expect((await transport('http://api.example.com', false)).check).toBeUndefined();
   });
 });
 
@@ -1528,12 +1803,25 @@ describe('runDoctor: ACP', () => {
     expect(JSON.stringify(report)).not.toContain('super-secret-acp-token');
   });
 
-  it('warns that an in-memory idempotency store loses replay protection', async () => {
+  it('warns that an in-memory idempotency key has nothing to import', async () => {
     const report = await acpReport(enabledAcp());
 
-    const idempotency = report.checks.find((c) => c.name === 'ACP idempotency');
-    expect(idempotency?.status).toBe('WARN');
-    expect(idempotency?.detail).toContain('retention 24h');
+    expect(report.checks.find((c) => c.name === 'ACP idempotency')).toEqual({
+      name: 'ACP idempotency',
+      status: 'WARN',
+      detail:
+        'deprecated key: an in-memory store has nothing to import; remove the key (retention 24h)',
+    });
+  });
+
+  it('passes with no idempotency path, since claims live in the receipt database', async () => {
+    const report = await acpReport(enabledAcp({ idempotency: { retentionHours: 48 } }));
+
+    expect(report.checks.find((c) => c.name === 'ACP idempotency')).toEqual({
+      name: 'ACP idempotency',
+      status: 'PASS',
+      detail: 'claims in the receipt database (retention 48h)',
+    });
   });
 
   it('passes the mapping check when all five resources are free and acp-exposed', async () => {
@@ -1658,6 +1946,7 @@ describe('runDoctor: AP2', () => {
   async function ap2Report(
     ap2: unknown,
     resources: readonly CommerceResource[] = [gatedResource()],
+    store: DoctorStore = makeFakeReceiptStore(),
   ): Promise<Awaited<ReturnType<typeof runDoctor>>> {
     const base = makeGatewayConfig();
     return runDoctor(
@@ -1673,7 +1962,7 @@ describe('runDoctor: AP2', () => {
                 authorization: { ap2: ap2 as NonNullable<GatewayConfig['authorization']>['ap2'] },
               }),
         }),
-        createStore: () => makeFakeReceiptStore(),
+        createStore: () => store,
       },
     );
   }
@@ -1682,7 +1971,13 @@ describe('runDoctor: AP2', () => {
     const report = await ap2Report({ enabled: false }, []);
 
     expect(report.checks.find((c) => c.name === 'AP2')?.detail).toBe('disabled');
-    for (const name of ['AP2 trust', 'AP2 replay store', 'AP2 resources', 'AP2 unsupported']) {
+    for (const name of [
+      'AP2 trust',
+      'AP2 receipts',
+      'AP2 replay store',
+      'AP2 resources',
+      'AP2 unsupported',
+    ]) {
       expect(report.checks.find((c) => c.name === name)).toBeUndefined();
     }
   });
@@ -1729,20 +2024,68 @@ describe('runDoctor: AP2', () => {
     expect(JSON.stringify(report)).not.toContain(KEY.y);
   });
 
-  it('warns that an in-memory replay store forgets every spent mandate', async () => {
+  it('warns that an in-memory replay key has nothing to import', async () => {
     const report = await ap2Report(enabledAp2());
 
-    const replay = report.checks.find((c) => c.name === 'AP2 replay store');
-    expect(replay?.status).toBe('WARN');
-    expect(replay?.detail).toContain('in-memory');
+    expect(report.checks.find((c) => c.name === 'AP2 replay store')).toEqual({
+      name: 'AP2 replay store',
+      status: 'WARN',
+      detail: 'deprecated key: an in-memory store has nothing to import; remove the key',
+    });
   });
 
-  it('warns when a store file does not exist yet, without creating one', async () => {
+  it('passes with no replay key, since holds live in the receipt database', async () => {
+    const report = await ap2Report(enabledAp2({ replay: undefined }));
+
+    expect(report.checks.find((c) => c.name === 'AP2 replay store')).toEqual({
+      name: 'AP2 replay store',
+      status: 'PASS',
+      detail: 'mandate holds in the receipt database',
+    });
+  });
+
+  it('reports the replay file import the receipt database records', async () => {
+    const report = await ap2Report(
+      enabledAp2({ replay: { path: '/data/ap2.sqlite' } }),
+      undefined,
+      {
+        ...makeFakeReceiptStore(),
+        summary: async () => ({
+          unresolvedTransactions: {},
+          orphanHolds: 0,
+          unresolvedIdempotencyKeys: 0,
+          unresolvedPaymentKeys: 0,
+          unexpiredPendingTasks: 0,
+          missingLegacyImports: [],
+          legacyImports: [
+            {
+              source: 'ap2-replay',
+              path: '/data/ap2.sqlite',
+              rows: 4,
+              importedAt: '2026-11-01T10:00:00.000Z',
+            },
+          ],
+        }),
+      },
+    );
+
+    expect(report.checks.find((c) => c.name === 'AP2 replay store')).toEqual({
+      name: 'AP2 replay store',
+      status: 'WARN',
+      detail:
+        'deprecated key: 4 row(s) moved into the receipt database at 2026-11-01T10:00:00.000Z; remove the key',
+    });
+  });
+
+  it('warns that a missing store file has nothing to import, without creating one', async () => {
     const path = join(tmpdir(), `ap2-doctor-${Date.now()}.db`);
     const report = await ap2Report(enabledAp2({ replay: { path } }));
 
-    const replay = report.checks.find((c) => c.name === 'AP2 replay store');
-    expect(replay?.status).toBe('WARN');
+    expect(report.checks.find((c) => c.name === 'AP2 replay store')).toEqual({
+      name: 'AP2 replay store',
+      status: 'WARN',
+      detail: `deprecated key: no file at "${path}", so there is nothing to import; remove the key`,
+    });
     expect(existsSync(path)).toBe(false);
   });
 
@@ -1753,7 +2096,7 @@ describe('runDoctor: AP2', () => {
       const path = join(mkdtempSync(join(tmpdir(), 'ap2-doctor-')), 'replay.db');
       writeFileSync(path, '');
       const writable = await ap2Report(enabledAp2({ replay: { path } }));
-      expect(writable.checks.find((c) => c.name === 'AP2 replay store')?.status).toBe('PASS');
+      expect(writable.checks.find((c) => c.name === 'AP2 replay store')?.status).toBe('WARN');
 
       chmodSync(path, 0o444);
       const report = await ap2Report(enabledAp2({ replay: { path } }));
@@ -1794,5 +2137,251 @@ describe('runDoctor: AP2', () => {
     ]) {
       expect(unsupported?.detail).toContain(capability);
     }
+  });
+
+  describe('AP2 receipts', () => {
+    const ISSUER = 'https://merchant.example';
+    const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      format: 'jwk',
+    }) as { x: string; y: string; d: string };
+    const receipts = { signingKey: JSON.stringify(jwk), issuer: ISSUER };
+    let kid: string;
+
+    // Model the discovery entry with the RFC 7638 thumbprint from jose
+    const published = (issuer = ISSUER, keyId = kid) => ({
+      ...wellKnownBody(),
+      authorization: {
+        ap2: {
+          receipts: {
+            issuer,
+            keys: [{ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, kid: keyId, alg: 'ES256' }],
+            status: 'experimental',
+          },
+        },
+      },
+    });
+
+    // Omit the discovery body to simulate an unreachable gateway
+    async function receiptsCheck(settings: typeof receipts | undefined, body?: unknown) {
+      const report = await runDoctor(
+        { gatewayUrl: GATEWAY },
+        {
+          fetchImpl:
+            body === undefined
+              ? createFakeFetch({})
+              : healthyFetch({
+                  [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(body),
+                }),
+          loadConfig: async () => ({
+            ...makeGatewayConfig(),
+            resources: [gatedResource()],
+            authorization: {
+              ap2: enabledAp2({
+                replay: undefined,
+                ...(settings !== undefined ? { receipts: settings } : {}),
+              }) as NonNullable<GatewayConfig['authorization']>['ap2'],
+            },
+          }),
+          createStore: () => makeFakeReceiptStore(),
+        },
+      );
+      return report.checks.find((c) => c.name === 'AP2 receipts');
+    }
+
+    beforeEach(async () => {
+      kid = await calculateJwkThumbprint({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y });
+    });
+
+    it('passes when the gateway publishes the local issuer and key, naming both', async () => {
+      expect(await receiptsCheck(receipts, published())).toEqual({
+        name: 'AP2 receipts',
+        status: 'PASS',
+        detail: `Checkout Receipts (experimental) - iss=${ISSUER}, kid=${kid}`,
+      });
+    });
+
+    it.each([
+      ['another key, as after a rotation without a restart', () => published(ISSUER, 'old-kid')],
+      ['another issuer', () => published('https://old.example')],
+    ])('fails when the gateway signs with %s', async (_label, body) => {
+      const check = await receiptsCheck(receipts, body());
+      expect(check?.status).toBe('FAIL');
+      expect(check?.detail).toContain(`but local config gives iss=${ISSUER}, kid=${kid}`);
+      expect(check?.detail).toContain('restart it');
+    });
+
+    it.each([
+      ['no authorization block', wellKnownBody()],
+      ['an authorization block without ap2', { ...wellKnownBody(), authorization: {} }],
+    ])(
+      'fails when local config enables receipts and the gateway publishes %s',
+      async (_label, body) => {
+        const check = await receiptsCheck(receipts, body);
+        expect(check?.status).toBe('FAIL');
+        expect(check?.detail).toBe(
+          `Local config enables Checkout Receipts, but the gateway at ${GATEWAY} publishes no receipt key; the gateway may be running an older config - restart it`,
+        );
+      },
+    );
+
+    it('fails when the gateway publishes a key that local config does not enable', async () => {
+      const check = await receiptsCheck(undefined, published());
+      expect(check?.status).toBe('FAIL');
+      expect(check?.detail).toContain(
+        `signs Checkout Receipts as ${ISSUER}, but local config does not enable authorization.ap2.receipts`,
+      );
+    });
+
+    it.each([
+      ['publishes none', wellKnownBody()],
+      ['is unreachable', undefined],
+    ])(
+      'warns that AP2 requires receipts when none are configured and the gateway %s',
+      async (_label, body) => {
+        expect(await receiptsCheck(undefined, body)).toEqual({
+          name: 'AP2 receipts',
+          status: 'WARN',
+          detail:
+            'AP2 v0.2.0 requires a Checkout Receipt for every accepted or rejected Checkout Mandate; set authorization.ap2.receipts to issue them',
+        });
+      },
+    );
+
+    it('reports the local key as undetermined when the gateway is unreachable', async () => {
+      expect(await receiptsCheck(receipts)).toEqual({
+        name: 'AP2 receipts',
+        status: 'INFO',
+        detail: `Checkout Receipts enabled (experimental), iss=${ISSUER}, kid=${kid} from local config; the gateway's receipt key could not be read`,
+        undetermined: 'unreachable',
+      });
+    });
+
+    it.each([
+      ['a non-object block', { ...wellKnownBody(), authorization: 'ap2' }],
+      ['a non-object ap2 member', { ...wellKnownBody(), authorization: { ap2: 'on' } }],
+      [
+        'a non-object receipts member',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: 'on' } } },
+      ],
+      [
+        'keys that are not a list',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: 'k' } } } },
+      ],
+      [
+        'a key that is not an object',
+        {
+          ...wellKnownBody(),
+          authorization: { ap2: { receipts: { issuer: ISSUER, keys: ['k'] } } },
+        },
+      ],
+      [
+        'a key without a kid',
+        {
+          ...wellKnownBody(),
+          authorization: { ap2: { receipts: { issuer: ISSUER, keys: [{ kty: 'EC' }] } } },
+        },
+      ],
+      [
+        'no keys',
+        { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: [] } } } },
+      ],
+    ])('reports %s as unreadable, without blaming reachability', async (_label, body) => {
+      const check = await receiptsCheck(receipts, body);
+      expect(check?.status).toBe('INFO');
+      expect(check?.detail).toContain("the gateway's receipt key could not be read");
+      expect(check).not.toHaveProperty('undetermined');
+    });
+
+    it('never prints the private key', async () => {
+      const check = await receiptsCheck(receipts, published(ISSUER, 'old-kid'));
+      expect(JSON.stringify(check)).not.toContain(jwk.d);
+    });
+  });
+});
+
+describe('runDoctor: Sharp Labs', () => {
+  const NAME = 'Integrations (Sharp Labs)';
+  const KEY = 'sk_test_doctor_fixture_not_a_real_key';
+  const SHARP = { apiKey: KEY, timeoutMs: 500, url: 'https://proxy.example/tenant-secret' };
+  // Model discovery with an x402 descriptor or an empty provider list
+  const published = (capabilities: readonly string[] | undefined) => ({
+    ...wellKnownBody(),
+    paymentProviders: capabilities === undefined ? [] : [{ name: 'x402', capabilities }],
+  });
+  const doctor = (sharpLabs: typeof SHARP | undefined, body?: unknown) =>
+    runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        // Omit the body to simulate an unreachable gateway
+        fetchImpl:
+          body === undefined
+            ? createFakeFetch({})
+            : healthyFetch({ [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(body) }),
+        loadConfig: async () =>
+          makeGatewayConfig({
+            payments: { x402: X402_CONFIG },
+            ...(sharpLabs !== undefined ? { integrations: { sharpLabs } } : {}),
+          }),
+        createStore: () => makeFakeReceiptStore(),
+      },
+    );
+  const sharpCheck = async (...args: Parameters<typeof doctor>) =>
+    (await doctor(...args)).checks.find((check) => check.name === NAME);
+
+  it('passes when config and the gateway agree, naming the origin and timeout but not the key or path', async () => {
+    const report = await doctor(SHARP, published(['exact-evm', 'sharp-labs']));
+
+    expect(report.checks.find((check) => check.name === NAME)).toEqual({
+      name: NAME,
+      status: 'PASS',
+      detail:
+        'Sharp Labs payment scoring (experimental) - origin=https://proxy.example, timeoutMs=500',
+    });
+    expect(JSON.stringify(report)).not.toContain(KEY);
+    expect(JSON.stringify(report)).not.toContain('tenant-secret');
+  });
+
+  it.each([
+    ['without the capability', published(['exact-evm'])],
+    ['without an x402 provider', published(undefined)],
+  ])(
+    'fails with the restart hint when only local config enables it and the gateway runs %s',
+    async (_label, body) => {
+      const check = await sharpCheck(SHARP, body);
+      expect(check?.status).toBe('FAIL');
+      // Check the shared restart hint because `chain:deploy` is repo-specific
+      expect(check?.detail).toContain(
+        `Local config enables integrations.sharpLabs, but the gateway at ${GATEWAY} does not publish the sharp-labs capability; the gateway may be running against an older deployment - restart it`,
+      );
+    },
+  );
+
+  it('fails when only the gateway publishes the capability', async () => {
+    const check = await sharpCheck(undefined, published(['exact-evm', 'sharp-labs']));
+    expect(check?.status).toBe('FAIL');
+    expect(check?.detail).toContain(
+      `The gateway at ${GATEWAY} publishes the sharp-labs capability, but local config does not enable integrations.sharpLabs; the gateway may be running against an older deployment - restart it`,
+    );
+  });
+
+  it('reports INFO, marked undetermined, when the gateway is unreachable', async () => {
+    const report = await doctor(SHARP);
+
+    expect(report.checks.find((check) => check.name === NAME)).toEqual({
+      name: NAME,
+      status: 'INFO',
+      detail:
+        'Sharp Labs payment scoring enabled (experimental) - origin=https://proxy.example, timeoutMs=500; whether the gateway runs it could not be read',
+      undetermined: 'unreachable',
+    });
+    expect(JSON.stringify(report)).not.toContain(KEY);
+  });
+
+  it.each([
+    ['the gateway is unreachable', undefined],
+    ['the gateway publishes no sharp-labs capability', published(['exact-evm'])],
+    ['discovery lists no payment providers', wellKnownBody()],
+  ])('adds no check when local config leaves it off and %s', async (_label, body) => {
+    expect(await sharpCheck(undefined, body)).toBeUndefined();
   });
 });

@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceResource, PaymentContext, PaymentResult } from '../../../src/core';
-import { isCommerceError } from '../../../src/core';
+import { isCommerceError, RECONCILIATION_METADATA_KEY } from '../../../src/core';
+import { LOCATOR_VERSION } from '../../../src/payments/x402/locator';
 import { nanoAddressFromPublicKey } from '../../../src/payments/x402/nano-address';
 import {
   createX402PaymentProvider,
@@ -180,6 +181,23 @@ describe('a Nano offer', () => {
     });
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenCalledWith({ action: 'block_info', json_block: 'true', hash: HASH });
+  });
+
+  it('records the send block as the locator a later reconciliation reads', async () => {
+    const provider = makeProvider();
+    // A lower-case hash is stored in the node's canonical upper case
+    const verification = await provider.verify(
+      await paidRequest(provider, { blockHash: HASH.toLowerCase() }),
+    );
+    expect(verification.status).toBe('verified');
+    expect(verification.metadata?.[RECONCILIATION_METADATA_KEY]).toEqual({
+      v: LOCATOR_VERSION,
+      network: NETWORK,
+      blockHash: HASH,
+      receiver: PAY_TO,
+      amount: PRICE_RAW.toString(),
+      payer: BUYER,
+    });
   });
 
   it.each<[string, () => void, unknown, Record<string, unknown>, string]>([
