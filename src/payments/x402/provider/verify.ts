@@ -5,9 +5,10 @@ import type { PaymentResult, PaymentVerificationContext } from '../../../core';
 import { CommerceError, RECONCILIATION_METADATA_KEY } from '../../../core';
 import { redactedErrorText } from '../../../core/errors';
 import { normalizeAddress, sameAddress } from '../addresses';
+import { LOCATOR_VERSION } from '../locator';
 import { declaredX402Version, decodePaymentSubmission, forFacilitator } from '../payload';
 import type { BazaarForwarding } from './bazaar-forwarding';
-import { X402_VERSION } from './constants';
+import { HEALTH_TIMEOUT_MS, X402_VERSION } from './constants';
 import { offerCurrency } from './offers';
 import { paymentIdentifierEchoed } from './payment-id';
 import { isProviderUnavailableError, NO_VERDICT_REASONS, sanitizeReason } from './reasons';
@@ -25,7 +26,7 @@ export function createVerify(
   nearRelayers: (offer: NearOffer) => Promise<readonly string[]>,
   bazaar: BazaarForwarding,
 ): (context: PaymentVerificationContext) => Promise<PaymentResult> {
-  const { offersFor, clock, logger, svm, near } = ctx;
+  const { offersFor, clock, logger, svm, near, nano } = ctx;
 
   /**
    * Checks a submission against the requirement this provider built, never
@@ -96,11 +97,27 @@ export function createVerify(
     // EVM: the authorization names payer, payee and amount. Solana: the
     // facilitator reads the transaction, and the gateway takes its identity.
     // NEAR: the delegate names the transfer, checked here against the offer.
+    // Nano: the payload names a send block, read from the chain below.
     let transfer: Transfer | undefined;
     let replayKey: string;
     let locator: Readonly<Record<string, unknown>>;
     let derivedPayer: string | undefined;
-    if (offer.family === 'svm') {
+    let nanoBlockHash: string | undefined;
+    if (offer.family === 'nano') {
+      const inspected = (await nano()).inspectNanoPayload(payload.payload, offer.network);
+      if (typeof inspected === 'string') return rejected(inspected);
+      replayKey = inspected.replayKey;
+      nanoBlockHash = inspected.blockHash;
+      // The send block is the whole payment: its hash, payee and amount are
+      // enough to find and re-read it later
+      locator = {
+        v: LOCATOR_VERSION,
+        network: offer.network,
+        blockHash: inspected.blockHash,
+        receiver: offer.payTo,
+        amount: requirements.amount,
+      };
+    } else if (offer.family === 'svm') {
       const inspected = (await svm()).inspectSvmPayload(payload.payload, offer.network);
       if (typeof inspected === 'string') return rejected(inspected);
       replayKey = inspected.replayKey;
@@ -165,6 +182,29 @@ export function createVerify(
       if (authorizedValue !== required) {
         return refused(transfer.amountMismatch);
       }
+    }
+
+    // A Nano payment has already moved: the block on chain is the verdict, and
+    // no facilitator is involved. A node that does not answer throws.
+    if (offer.family === 'nano') {
+      const nanoModule = await nano();
+      const sent = await nanoModule.checkNanoSend(
+        nanoModule.createNanoRpc(offer.rpcUrl, HEALTH_TIMEOUT_MS),
+        { blockHash: nanoBlockHash as string, payTo: offer.payTo, amount: required },
+      );
+      if (typeof sent === 'string') return rejected(sent);
+      return {
+        status: 'verified',
+        provider: 'x402',
+        payer: sent.payer,
+        payee: offer.payTo,
+        amount: formatUnits(required, offer.assetDecimals),
+        currency: offerCurrency(offer, requirement.currency),
+        network: payload.accepted.network,
+        asset: offer.asset,
+        replayKey,
+        metadata: { [RECONCILIATION_METADATA_KEY]: { ...locator, payer: sent.payer } },
+      };
     }
 
     // Fetch NEAR relayers alongside verification; failed `/supported` reads yield none
