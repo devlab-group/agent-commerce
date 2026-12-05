@@ -72,10 +72,18 @@ function receiptsCheck(ap2: EnabledAp2Config, live: Ap2LiveDocument): DoctorChec
         detail: `${at} signs Checkout Receipts as ${published.issuer}, but local config does not enable authorization.ap2.receipts${STALE}`,
       };
     }
+    // The gateway may still sign receipts when doctor cannot read its receipt metadata
+    if (published === 'unreadable' && live.body !== undefined) {
+      return {
+        name,
+        status: 'WARN',
+        detail: `Doctor could not read the Checkout Receipt metadata from ${at}. Local config has authorization.ap2.receipts disabled. If the gateway is running an older config, restart it.`,
+      };
+    }
     return {
       name,
-      status: 'WARN',
-      detail: `AP2 v${AP2_SPEC_VERSION} requires a Checkout Receipt for every accepted or rejected Checkout Mandate; set authorization.ap2.receipts to issue them`,
+      status: 'INFO',
+      detail: `Checkout Receipts are disabled (${RECEIPTS_STATUS}). AP2 v${AP2_SPEC_VERSION} requires a receipt for each accepted or rejected Checkout Mandate. To sign receipts, configure authorization.ap2.receipts.`,
     };
   }
   // Derive the public kid from the validated local signing key

@@ -2233,19 +2233,25 @@ describe('runDoctor: AP2', () => {
     });
 
     it.each([
-      ['publishes none', wellKnownBody()],
+      ['publishes no receipt key', wellKnownBody()],
       ['is unreachable', undefined],
-    ])(
-      'warns that AP2 requires receipts when none are configured and the gateway %s',
-      async (_label, body) => {
-        expect(await receiptsCheck(undefined, body)).toEqual({
-          name: 'AP2 receipts',
-          status: 'WARN',
-          detail:
-            'AP2 v0.2.0 requires a Checkout Receipt for every accepted or rejected Checkout Mandate; set authorization.ap2.receipts to issue them',
-        });
-      },
-    );
+    ])('reports INFO for disabled receipts when the gateway %s', async (_label, body) => {
+      expect(await receiptsCheck(undefined, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'INFO',
+        detail:
+          'Checkout Receipts are disabled (experimental). AP2 v0.2.0 requires a receipt for each accepted or rejected Checkout Mandate. To sign receipts, configure authorization.ap2.receipts.',
+      });
+    });
+
+    it('warns about unreadable receipt metadata when local signing is disabled', async () => {
+      const body = { ...wellKnownBody(), authorization: { ap2: { receipts: 'on' } } };
+      expect(await receiptsCheck(undefined, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'WARN',
+        detail: `Doctor could not read the Checkout Receipt metadata from the gateway at ${GATEWAY}. Local config has authorization.ap2.receipts disabled. If the gateway is running an older config, restart it.`,
+      });
+    });
 
     it('reports the local key as undetermined when the gateway is unreachable', async () => {
       expect(await receiptsCheck(receipts)).toEqual({
