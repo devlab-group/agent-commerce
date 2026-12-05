@@ -114,6 +114,8 @@ export function withDetails(
 ): CommerceError {
   return new CommerceError(error.code, error.message, {
     details: { ...error.details, ...extra },
+    httpStatus: error.httpStatus,
+    retryable: error.retryable,
     ...(error.requestId !== undefined ? { requestId: error.requestId } : {}),
     ...(error.resourceId !== undefined ? { resourceId: error.resourceId } : {}),
     ...(error.cause !== undefined ? { cause: error.cause } : {}),
