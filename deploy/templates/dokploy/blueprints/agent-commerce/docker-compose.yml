@@ -1,6 +1,6 @@
 services:
   agent-commerce:
-    image: ghcr.io/devlab-group/agent-commerce:2.11.0
+    image: ghcr.io/devlab-group/agent-commerce:2.11.1
     restart: unless-stopped
     environment:
       - GATEWAY_PUBLIC_BASE_URL=${GATEWAY_PUBLIC_BASE_URL}
