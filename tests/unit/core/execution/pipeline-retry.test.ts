@@ -4,7 +4,7 @@
  * without a payer.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -68,10 +68,20 @@ const OPTED_IN: Partial<CommerceResource> = {
 };
 
 const stores: SqliteReceiptStore[] = [];
+const dirs: string[] = [];
 
+// Close the stores before removing the directories that hold their files
 afterEach(async () => {
   await Promise.all(stores.splice(0).map((store) => store.close()));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+// A database file in a directory the next `afterEach` removes
+function tempDatabase(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'retry-gate-'));
+  dirs.push(dir);
+  return join(dir, 'receipts.sqlite');
+}
 
 function movableClock(): Clock & { advance(ms: number): void } {
   let at = T0;
@@ -463,7 +473,7 @@ describe.each([
   ])(
     'serves %s nothing once the resource requires a mandate it did not when it paid',
     async (_name, payload, withMandate) => {
-      const path = join(mkdtempSync(join(tmpdir(), 'retry-gate-')), 'receipts.sqlite');
+      const path = tempDatabase();
       const before = setup({ settleAfterBackend, path });
       await delivered(before.pipeline.execute(paid()));
       const after = setup({
@@ -1433,7 +1443,7 @@ describe('retry gate: a stored row it cannot serve', () => {
   });
 
   it('answers STORAGE_ERROR for a corrupt row, calling no provider', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'retry-gate-')), 'receipts.sqlite');
+    const path = tempDatabase();
     const { pipeline, store, calls } = setup({ path });
     await plantRow(store, STORED);
     const db = new Database(path);
