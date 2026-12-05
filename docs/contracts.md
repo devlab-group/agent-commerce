@@ -722,6 +722,11 @@ persistence must not fail the commerce flow.
     origins. MCP puts the receipt in `_meta` and A2A puts it in artifact
     metadata, both under `agent-commerce/authorization-receipt`. The header
     and metadata key are internal constants in `src/core/domain/wire.ts`.
+- In 2.11.1, `/.well-known/agent-commerce` omits `authorization.ap2.receipts`
+  unless the provider named `ap2` supplies a string `receipts.issuer` and a
+  `receipts.publicKey` object with string `kty`, `crv`, `x`, `y` and `kid`
+  fields. In 2.11.0, the discovery handler threw if that provider supplied
+  `receipts` without a `publicKey`.
 
 ### MPP
 

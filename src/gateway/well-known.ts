@@ -11,7 +11,6 @@
  * never appears.
  */
 
-import type { Ap2AuthorizationProvider } from '../authorization/ap2/provider';
 import type { Ap2ReceiptPublicKey } from '../authorization/ap2/receipts';
 import type { GatewayConfig } from '../config';
 import type { X402OptionConfig } from '../config/schema';
@@ -22,6 +21,7 @@ import type {
   PaymentProvider,
   ReceiptStore,
 } from '../core';
+import { isRecord } from '../core/is-record';
 import { MPP_DEFAULT_PAYMENT_FLOW, MPP_PROFILE } from '../payments/mpp/constants';
 import {
   type DeploymentMode,
@@ -249,17 +249,20 @@ function publicQuote(providers: readonly PaymentProvider[]): WellKnownX402Quote 
   return { issuer, requestScheme, extension, status: QUOTE_STATUS };
 }
 
-// Copy only the public verification fields into the unauthenticated response
+// Discovery is unauthenticated, so copy the public JWK fields explicitly.
+// Omit incomplete receipt metadata so the rest of the document is still available.
 function publicReceipts(
   providers: readonly AuthorizationProvider[],
 ): WellKnownAp2Receipts | undefined {
-  const ap2 = providers.find((provider) => provider.name === 'ap2') as
-    | Ap2AuthorizationProvider
-    | undefined;
-  if (ap2?.receipts === undefined) return undefined;
-  const { issuer, publicKey } = ap2.receipts;
+  const ap2 = providers.find((provider) => provider.name === 'ap2');
+  const receipts: unknown = (ap2 as { readonly receipts?: unknown } | undefined)?.receipts;
+  const publicKey: unknown = isRecord(receipts) ? receipts['publicKey'] : undefined;
+  const issuer: unknown = isRecord(receipts) ? receipts['issuer'] : undefined;
+  if (typeof issuer !== 'string' || !isRecord(publicKey)) return undefined;
   const { kty, crv, x, y, kid, alg, use } = publicKey;
-  return { issuer, keys: [{ kty, crv, x, y, kid, alg, use }], status: RECEIPTS_STATUS };
+  if (![kty, crv, x, y, kid].every((member) => typeof member === 'string')) return undefined;
+  const key = { kty, crv, x, y, kid, alg, use } as Ap2ReceiptPublicKey;
+  return { issuer, keys: [key], status: RECEIPTS_STATUS };
 }
 
 export function buildWellKnownDocument(options: BuildWellKnownOptions): WellKnownDocument {

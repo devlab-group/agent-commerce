@@ -402,7 +402,7 @@ describe('createGateway HTTP surface', () => {
     expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
   });
 
-  it('publishes the AP2 receipt key member by member, and nothing without receipts', async () => {
+  it('publishes AP2 receipt metadata only when the issuer and required key fields are strings', async () => {
     const publicKey = {
       kty: 'EC',
       crv: 'P-256',
@@ -453,6 +453,21 @@ describe('createGateway HTTP surface', () => {
     });
     expect(JSON.stringify(signing)).not.toContain('PRIVATE-D');
     expect(await wellKnown(ap2())).not.toHaveProperty('authorization');
+    // Discovery still lists authorization providers when receipt metadata is invalid
+    for (const partial of [
+      { issuer: 'https://merchant.example' },
+      { issuer: 7, publicKey },
+      { issuer: 'https://merchant.example', publicKey: {} },
+      { issuer: 'https://merchant.example', publicKey: { ...publicKey, kid: undefined } },
+      ...(['kty', 'crv', 'x', 'y', 'kid'] as const).map((member) => ({
+        issuer: 'https://merchant.example',
+        publicKey: { ...publicKey, [member]: 7 },
+      })),
+    ]) {
+      const document = await wellKnown(ap2(partial));
+      expect(document).toHaveProperty('authorizationProviders');
+      expect(document).not.toHaveProperty('authorization');
+    }
   });
 
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {
