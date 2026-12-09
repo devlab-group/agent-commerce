@@ -6,7 +6,9 @@
  * real merchant server. The assertions are on the request that reached the
  * merchant (method, path and body), the part no unit test can see.
  */
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Logger } from '../../../src/core';
 import { validateAcpDocument } from '../../../src/protocols/acp/validation';
 import {
   ACP_EXAMPLES,
@@ -114,6 +116,69 @@ describe('completeCheckoutSession', () => {
     expect(call?.path).toBe('/checkout_sessions/cs_abc123/complete');
     const body = (call?.body ?? {}) as Record<string, unknown>;
     expect(body['payment_data']).toEqual(COMPLETE_REQUEST['payment_data']);
+  });
+
+  it('§7: keeps a card number in payment_data out of logs, events, receipts and stored responses', async () => {
+    const pan = '4111111111111111';
+    const lines: string[] = [];
+    const recording = (): Logger => {
+      const log = (obj: Record<string, unknown>, msg?: string): void => {
+        lines.push(inspect({ obj, msg }, { depth: null }));
+      };
+      return {
+        debug: log,
+        info: log,
+        warn: log,
+        error: log,
+        child: (bindings) => {
+          lines.push(inspect(bindings, { depth: null }));
+          return recording();
+        },
+      };
+    };
+    const paymentData = COMPLETE_REQUEST['payment_data'] as Record<string, unknown>;
+    const withCard = {
+      ...COMPLETE_REQUEST,
+      payment_data: {
+        ...paymentData,
+        instrument: { type: 'card', credential: { type: 'spt', token: `spt_${pan}` } },
+      },
+    };
+    const path = '/acp/checkout_sessions/cs_abc123/complete';
+    const acp = await startAcpStack({ logger: recording() });
+    try {
+      const send = (key: string, body: unknown) =>
+        acpFetch(acp, path, { headers: acpHeaders({ 'idempotency-key': key }), body });
+      const completed = await send('idem-card', withCard);
+      const replayed = await send('idem-card', withCard);
+      acp.nextReply({ status: 500, body: {} });
+      const failed = await send('idem-card-failed', withCard);
+      const refused = await send('idem-card-refused', {
+        ...withCard,
+        payment_data: { ...withCard.payment_data, unknown_field: pan },
+      });
+
+      expect([completed.status, replayed.status, failed.status, refused.status]).toEqual([
+        200, 200, 502, 400,
+      ]);
+      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+      // Confirm the merchant received the test token and the logger captured output
+      expect(acp.calls.map((call) => JSON.stringify(call.body).includes(pan))).toEqual([
+        true,
+        true,
+      ]);
+      expect(lines.length).toBeGreaterThan(0);
+      const kept = [
+        ...lines,
+        inspect([acp.store.events, acp.store.receipts, [...acp.store.attempts.values()]], {
+          depth: null,
+        }),
+        JSON.stringify([completed.body, replayed.body, failed.body, refused.body]),
+      ].join('\n');
+      expect(kept).not.toContain(pan);
+    } finally {
+      await acp.close();
+    }
   });
 });
 

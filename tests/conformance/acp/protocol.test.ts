@@ -16,6 +16,7 @@ import {
   COMPLETE_REQUEST,
   CREATE_REQUEST,
   startAcpStack,
+  UPDATE_REQUEST,
 } from './support/gateway';
 
 let stack: AcpStack;
@@ -135,6 +136,22 @@ describe('request guards', () => {
     expect(result.status).toBe(status);
     expect(result.body['code']).toBe(code);
     expect(validateAcpDocument('error', result.body)).toBeUndefined();
+    expect(stack.calls).toEqual([]);
+  });
+
+  it.each([
+    ['a create', '/acp/checkout_sessions', CREATE_REQUEST],
+    ['an update', '/acp/checkout_sessions/cs_abc123', UPDATE_REQUEST],
+    ['a complete', '/acp/checkout_sessions/cs_abc123/complete', COMPLETE_REQUEST],
+    ['a cancel', '/acp/checkout_sessions/cs_abc123/cancel', {}],
+  ])('§6.1: refuses %s without an Idempotency-Key before the merchant', async (_op, path, body) => {
+    const result = await acpFetch(stack, path, { headers: without('idempotency-key'), body });
+
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      type: 'invalid_request',
+      code: 'idempotency_key_required',
+    });
     expect(stack.calls).toEqual([]);
   });
 

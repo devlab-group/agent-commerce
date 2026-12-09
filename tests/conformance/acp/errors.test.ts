@@ -12,6 +12,7 @@ import { validateAcpDocument } from '../../../src/protocols/acp/validation';
 import {
   ACP_EXAMPLES,
   ACP_TOKEN,
+  type AcpHttpResult,
   type AcpStack,
   acpFetch,
   acpHeaders,
@@ -103,6 +104,25 @@ describe('merchant failures', () => {
     });
     expect(validateAcpDocument('error', result.body)).toBeUndefined();
     assertNothingLeaked(result.body);
+  });
+
+  it('§4.4, §9.7: relays the RFC example refusing a completion without authentication_result', async () => {
+    const refusal = ACP_EXAMPLES['error_400_requires_3ds'];
+    stack = await startAcpStack();
+    stack.nextReply({ status: 400, body: refusal });
+    const result = await acpFetch(stack, '/acp/checkout_sessions/cs_abc123/complete', {
+      body: COMPLETE_REQUEST,
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      type: 'invalid_request',
+      code: 'requires_3ds',
+      message: expect.any(String),
+      param: '$.authentication_result',
+    });
+    // The gateway supplies its own message for the relayed error
+    expect(result.body['message']).not.toBe(refusal?.['message']);
   });
 
   it.each([
@@ -281,4 +301,190 @@ describe('gateway refusals', () => {
     expect(acp.calls).toHaveLength(MOUNT_MAX_CONCURRENT_REQUESTS);
     for (const result of settled) expect(result.status).toBe(200);
   });
+
+  const KEY = 'idem-shape';
+  const REQUEST_ID = 'req-shape';
+  const COMPLETE_PATH = '/acp/checkout_sessions/cs_abc123/complete';
+
+  function sent(patch: Record<string, string | undefined> = {}): Record<string, string> {
+    const headers = acpHeaders({ 'idempotency-key': KEY, 'request-id': REQUEST_ID });
+    for (const [name, value] of Object.entries(patch)) {
+      if (value === undefined) delete headers[name];
+      else headers[name] = value;
+    }
+    return headers;
+  }
+
+  const create = (acp: AcpStack, headers = sent(), body: unknown = CREATE_REQUEST) =>
+    acpFetch(acp, '/acp/checkout_sessions', { headers, body });
+  const complete = (acp: AcpStack, body: unknown = COMPLETE_REQUEST) =>
+    acpFetch(acp, COMPLETE_PATH, { headers: sent(), body });
+  const answered =
+    (reply: { status: number; body: unknown; delayMs?: number }) => (acp: AcpStack) => {
+      acp.nextReply(reply);
+      return complete(acp);
+    };
+
+  async function malformedJson(acp: AcpStack): Promise<AcpHttpResult> {
+    const response = await fetch(`${acp.url}/acp/checkout_sessions`, {
+      method: 'POST',
+      headers: sent(),
+      body: '{"currency":',
+    });
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: (await response.json()) as Record<string, unknown>,
+    };
+  }
+
+  async function inFlight(acp: AcpStack): Promise<AcpHttpResult> {
+    let release = (): void => {};
+    acp.nextReply({
+      status: 200,
+      body: ACP_EXAMPLES['complete_checkout_session_response'],
+      until: new Promise<void>((resolve) => (release = resolve)),
+    });
+    const first = complete(acp);
+    await vi.waitFor(() => expect(acp.calls).toHaveLength(1));
+    const duplicate = await complete(acp);
+    release();
+    await first;
+    return duplicate;
+  }
+
+  // Cover request guards, idempotency errors and merchant failures. The pinned
+  // `Error` schema checks the flat body, rejects extra fields and limits
+  // `type` to the three RFC values.
+  it.each<[string, (acp: AcpStack) => Promise<AcpHttpResult>, number, string, boolean]>([
+    [
+      'a missing bearer token',
+      (acp) => create(acp, sent({ authorization: undefined })),
+      401,
+      'unauthorized',
+      true,
+    ],
+    [
+      'an unsupported API-Version',
+      (acp) => create(acp, sent({ 'api-version': '2026-01-30' })),
+      400,
+      'unsupported_api_version',
+      true,
+    ],
+    // Echo the key only if it passes the syntax check
+    [
+      'a missing Idempotency-Key',
+      (acp) => create(acp, sent({ 'idempotency-key': undefined })),
+      400,
+      'idempotency_key_required',
+      false,
+    ],
+    [
+      'an Idempotency-Key over 255 characters',
+      (acp) => create(acp, sent({ 'idempotency-key': 'k'.repeat(256) })),
+      400,
+      'idempotency_key_invalid',
+      false,
+    ],
+    [
+      'a non-JSON content type',
+      (acp) => create(acp, sent({ 'content-type': 'text/plain' })),
+      415,
+      'unsupported_media_type',
+      true,
+    ],
+    ['malformed JSON', malformedJson, 400, 'invalid_json', true],
+    [
+      'a document the schema rejects',
+      (acp) => create(acp, sent(), { currency: 'usd' }),
+      400,
+      'invalid_request_body',
+      true,
+    ],
+    [
+      'a path ACP does not define',
+      (acp) => acpFetch(acp, '/acp/orders', { headers: sent() }),
+      404,
+      'not_found',
+      true,
+    ],
+    // The DELETE response echoes `Request-Id` only
+    [
+      'the wrong method',
+      (acp) => acpFetch(acp, '/acp/checkout_sessions', { method: 'DELETE', headers: sent() }),
+      405,
+      'method_not_allowed',
+      false,
+    ],
+    [
+      'a reused key with another body',
+      async (acp) => {
+        await complete(acp);
+        return complete(acp, { ...COMPLETE_REQUEST, order_notes: 'another body' });
+      },
+      422,
+      'idempotency_conflict',
+      true,
+    ],
+    ['a key still in flight', inFlight, 409, 'idempotency_in_flight', true],
+    [
+      'a key a merchant 5xx left unresolved',
+      async (acp) => {
+        acp.nextReply({ status: 500, body: LEAKY_BODY });
+        await complete(acp);
+        return complete(acp);
+      },
+      409,
+      'idempotency_unresolved',
+      true,
+    ],
+    [
+      'a relayed merchant ACP error',
+      answered({ status: 400, body: ACP_EXAMPLES['error_400_requires_3ds'] }),
+      400,
+      'requires_3ds',
+      true,
+    ],
+    [
+      'a merchant 404 on a read',
+      (acp) => {
+        acp.nextReply({ status: 404, body: LEAKY_BODY });
+        return acpFetch(acp, '/acp/checkout_sessions/cs_missing', {
+          method: 'GET',
+          headers: sent(),
+        });
+      },
+      404,
+      'checkout_session_not_found',
+      false,
+    ],
+    ['a merchant 500', answered({ status: 500, body: LEAKY_BODY }), 502, 'processing_error', true],
+    [
+      'a merchant 429',
+      answered({ status: 429, body: LEAKY_BODY }),
+      503,
+      'service_unavailable',
+      true,
+    ],
+    [
+      'a merchant that does not answer in time',
+      answered({ status: 200, body: {}, delayMs: 1_000 }),
+      504,
+      'service_unavailable',
+      true,
+    ],
+  ])(
+    '§3.1: answers %s with a flat JSON error and the echo headers',
+    async (_label, provoke, status, code, keyEchoed) => {
+      const acp = await startAcpStack({ backendTimeoutMs: 150 });
+      stack = acp;
+      const result = await provoke(acp);
+
+      expect([result.status, result.body['code']]).toEqual([status, code]);
+      expect(result.headers.get('content-type')).toBe('application/json');
+      expect(validateAcpDocument('error', result.body)).toBeUndefined();
+      expect(result.headers.get('request-id')).toBe(REQUEST_ID);
+      expect(result.headers.get('idempotency-key')).toBe(keyEchoed ? KEY : null);
+    },
+  );
 });
