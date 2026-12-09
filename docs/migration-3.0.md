@@ -75,3 +75,17 @@ Read the corresponding fields from each offer in `accepts`:
 MPP's `chainId` is a number; the deprecated `network` uses the string
 `eip155:<chainId>`. Multi-offer x402 challenges already omit all three
 deprecated fields in 2.x.
+
+## AP2 Checkout Receipt issuers
+
+RFC 7519 requires a Checkout Receipt's `iss` to be an RFC 3986 URI if it
+contains `:`. Version 2.12.0 accepts and warns about issuers such as
+`https://bücher.example` or a URL with a raw `|` or `{` in its path. The
+3.0.0 plan is to reject those issuers during config loading and when
+constructing a provider with `createAp2AuthorizationProvider`.
+
+Update `authorization.ap2.receipts.issuer`, or `merchant.publicBaseUrl` if
+you rely on the default. Use punycode for international hostnames, such as
+`https://xn--bcher-kva.example`, and percent-encode characters where URI
+syntax requires it. Discovery publishes the updated issuer after you apply
+the config. Previously signed receipts keep their original `iss`.

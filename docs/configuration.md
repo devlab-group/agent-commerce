@@ -460,9 +460,17 @@ these cases.
 - The key uses a different key type or curve, such as secp256k1 for EVM
   wallets.
 - The key's public half appears in either AP2 trust list.
-- `issuer` is blank or contains `:` without being a URI.
+- The receipt issuer is blank or, if it contains `:`, has whitespace, lacks
+  a valid scheme or fails URL parsing. For example, `merchant: prod` fails
+  because it contains a space.
 - The deprecated `replay.path` is still set. Start once with receipts
   disabled to import the file, then remove `replay.path` and enable receipts.
+
+If you omit `issuer`, config loading checks `merchant.publicBaseUrl` as the
+receipt issuer. Version 2.12.0 still accepts values such as
+`https://bücher.example` or a URL with a raw `|` in its path and warns about
+their URI syntax. See the planned 3.0.0 changes in
+[Upgrading from 2.x to 3.0](migration-3.0.md#ap2-checkout-receipt-issuers).
 
 `reconcile` and `resolve` can sign a receipt when they consume a hold for a
 settled payment. Both commands load and validate the same config, so make

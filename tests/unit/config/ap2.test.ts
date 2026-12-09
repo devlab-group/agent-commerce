@@ -407,6 +407,23 @@ describe('authorization.ap2.receipts', () => {
     expect(expectRejected(raw)).toContain('is not a URI');
   });
 
+  // Preserve the configured Unicode hostname in the default issuer
+  it('loads a non-RFC 3986 publicBaseUrl as the default issuer, with a warning', () => {
+    const raw = withReceipts({ enabled: true, signingKey: JWK_KEY });
+    (raw['merchant'] as Record<string, unknown>)['publicBaseUrl'] = 'https://bücher.example';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(receiptsOf(raw)?.issuer).toBe('https://bücher.example');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'merchant.publicBaseUrl "https://bücher.example" is not an RFC 3986 URI',
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('refuses an unknown member of the block', () => {
     expectRejected(withReceipts({ enabled: true, signingKey: JWK_KEY, kid: 'chosen' }));
   });

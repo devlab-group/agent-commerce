@@ -742,6 +742,11 @@ persistence must not fail the commerce flow.
     `signedReceipt` and falls back to a string at `metadata.receipt` when
     `signedReceipt` is absent, as in records made by 2.11.0. Without an
     issuer, it strips `signedReceipt` from the response.
+- In 2.12.0, config loading and `createAp2AuthorizationProvider` still accept
+  issuers that pass the 2.11.0 checks and fail the RFC 3986 syntax check, such
+  as a URL with a Unicode hostname. They use `console.warn` once per issuer
+  value. See the planned 3.0.0 changes in
+  [Upgrading from 2.x to 3.0](migration-3.0.md#ap2-checkout-receipt-issuers).
 
 ### MPP
 

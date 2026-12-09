@@ -1,7 +1,7 @@
 // Check how config loading validates Checkout Receipt keys and issuers
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { calculateJwkThumbprint, compactVerify, SignJWT } from 'jose';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   checkReceiptIssuer,
   parseReceiptSigningKey,
@@ -131,12 +131,24 @@ describe('parseReceiptSigningKey', () => {
 });
 
 describe('checkReceiptIssuer', () => {
-  it.each(['https://merchant.example', 'urn:example:merchant', 'merchant-prod'])(
-    'accepts %s',
-    (issuer) => {
+  it.each([
+    'https://merchant.example',
+    'urn:example:merchant',
+    'merchant-prod',
+    // All RFC 3986 reserved delimiters
+    "https://user@[::1]:8443/a;b=c,d/~e?f=g&h=$i+j*(k)!'l#m",
+    'https://merchant.example/caf%C3%A9',
+    // `/` and `?` in a query and a fragment
+    'https://merchant.example/p?q=a/b?c#f/g?h',
+  ])('accepts %s without a warning', (issuer) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
       expect(checkReceiptIssuer(issuer, 'authorization.ap2.receipts.issuer')).toBe(issuer);
-    },
-  );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it.each([
     ['a value whose scheme starts with a digit', '1:merchant'],
@@ -150,5 +162,44 @@ describe('checkReceiptIssuer', () => {
         details: { path: 'authorization.ap2.receipts.issuer' },
       }),
     );
+  });
+
+  // Keep accepting these 2.11.0 issuer values with a warning
+  it.each([
+    ...['<', '>', '"', '{', '}', '|', '\\', '^', '`'].map((char) => [
+      `a URL with a raw ${char} in its path`,
+      `https://merchant.example/${char}`,
+    ]),
+    ['a stray %', 'https://merchant.example/100%'],
+    ['an international host', 'https://bücher.example'],
+    ['brackets in a path', 'https://merchant.example/a[b]'],
+    ['brackets after a path that ends in userinfo', 'https://merchant.example/b@[::1]'],
+    ['brackets in a query', 'https://merchant.example/?q=[1]'],
+    ['a second #', 'https://merchant.example/a#b#c'],
+  ])('accepts %s with a warning', (_label, issuer) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(checkReceiptIssuer(issuer, 'authorization.ap2.receipts.issuer')).toBe(issuer);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `authorization.ap2.receipts.issuer "${issuer}" is not an RFC 3986 URI`,
+        ),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once per value, as config load and provider construction both check it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      checkReceiptIssuer('https://merchant.example/once|', 'merchant.publicBaseUrl');
+      checkReceiptIssuer('https://merchant.example/once|', 'authorization.ap2.receipts.issuer');
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('merchant.publicBaseUrl'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

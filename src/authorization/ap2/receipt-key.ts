@@ -104,17 +104,36 @@ export function parseReceiptSigningKey(
   return { privateKey, publicJwk, kid };
 }
 
+// RFC 3986 unreserved characters, sub-delims and ":"
+const SAFE = String.raw`A-Za-z0-9\-._~!$&'()*+,;=:`;
+const CHAR = `(?:[${SAFE}@/?]|%[0-9A-Fa-f]{2})`;
+// Check the original characters because `URL.canParse` accepts a raw `<` in a
+// path and the parser percent-encodes it. Brackets are reserved for IP literal
+// hosts, and a single `#` introduces the fragment.
+const URI = new RegExp(
+  String.raw`^[A-Za-z][A-Za-z0-9+.-]*:(?://(?:(?:[${SAFE}]|%[0-9A-Fa-f]{2})*@)?\[[${SAFE}]+\])?${CHAR}*(?:#${CHAR}*)?$`,
+);
+// Use the 2.11.0 scheme and whitespace check for compatibility
+const LENIENT_URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S*$/;
+// Deduplicate warnings by issuer across config loading and provider construction
+const warnedIssuers = new Set<string>();
+
 /**
- * Require a nonblank receipt `iss`. RFC 7519's StringOrURI rule requires
- * a URI when the value contains `:`.
+ * Require a nonblank receipt `iss`. RFC 7519 requires a URI if it contains `:`.
+ * If the URI syntax check fails and the 2.11.0 checks still pass, warn and
+ * return the issuer as provided.
  */
 export function checkReceiptIssuer(issuer: string, at: string): string {
   if (issuer.trim() === '') throw invalid(at, 'is blank');
-  if (
-    issuer.includes(':') &&
-    !(/^[A-Za-z][A-Za-z0-9+.-]*:\S*$/.test(issuer) && URL.canParse(issuer))
-  ) {
+  if (!issuer.includes(':') || (URI.test(issuer) && URL.canParse(issuer))) return issuer;
+  if (!(LENIENT_URI.test(issuer) && URL.canParse(issuer))) {
     throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
+  }
+  if (!warnedIssuers.has(issuer)) {
+    warnedIssuers.add(issuer);
+    console.warn(
+      `[agent-commerce] ${at} "${issuer}" is not an RFC 3986 URI, which RFC 7519 requires of a receipt issuer that contains ":". Checkout Receipts carry it unchanged as iss, and 3.0.0 refuses it. Percent-encode the other characters and write an international host in punycode.`,
+    );
   }
   return issuer;
 }
