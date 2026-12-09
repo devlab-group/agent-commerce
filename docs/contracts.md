@@ -584,6 +584,20 @@ persistence must not fail the commerce flow.
   - ACP sends a flat 503 `service_unavailable` error with `Retry-After: 1`.
     It echoes a usable `Request-Id` and, on POST requests, a valid
     `Idempotency-Key` (checkout RFC §3.1).
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseTooLarge(req, res, maxBytes)` to return a 413 in its own error
+  format. The gateway counts bytes on the socket for the adapter's mount
+  and fixed routes. When the count exceeds 256 KiB and response headers are
+  still unsent, it calls the method with the limit in `maxBytes`.
+  - The gateway logs exceptions from `refuseTooLarge` at `error`. It sends a
+    413 JSON-RPC error if the method is absent or leaves response headers
+    unsent. MCP and A2A use this default.
+  - The gateway closes the connection without waiting for the rest of the
+    upload. If the refusal has ended, it lets buffered response data reach
+    the OS before closing. If a response is still open, it closes immediately.
+  - ACP uses the same flat 413 `request_body_too_large` for both size limits.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key`.
 
 ### Authorization and AP2
 

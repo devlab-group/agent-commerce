@@ -76,6 +76,17 @@ export interface HttpProtocolAdapter extends ProtocolAdapter {
    * including if it throws before sending them.
    */
   refuseBusy?(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void;
+  /**
+   * Send a 413 response in the protocol's error format. The gateway calls
+   * this method for the mount and fixed routes when its socket byte count
+   * exceeds `maxBytes` and response headers are still unsent.
+   *
+   * Write and end the response before returning. The gateway lets buffered
+   * response data reach the OS before closing the connection, without
+   * waiting for the rest of the upload. It sends a JSON-RPC 413 if this
+   * method is absent or leaves headers unsent, including after an exception.
+   */
+  refuseTooLarge?(req: IncomingMessage, res: ServerResponse, maxBytes: number): void;
 }
 
 /**

@@ -6,8 +6,12 @@
  * same two things: the client gets a valid ACP error, and nothing of the
  * merchant's answer travels with it.
  */
+import { request } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MOUNT_MAX_CONCURRENT_REQUESTS } from '../../../src/gateway/adapters';
+import {
+  MOUNT_BODY_LIMIT_BYTES,
+  MOUNT_MAX_CONCURRENT_REQUESTS,
+} from '../../../src/gateway/adapters';
 import { validateAcpDocument } from '../../../src/protocols/acp/validation';
 import {
   ACP_EXAMPLES,
@@ -485,6 +489,88 @@ describe('gateway refusals', () => {
       expect(validateAcpDocument('error', result.body)).toBeUndefined();
       expect(result.headers.get('request-id')).toBe(REQUEST_ID);
       expect(result.headers.get('idempotency-key')).toBe(keyEchoed ? KEY : null);
+    },
+  );
+
+  interface Upload {
+    status: number | undefined;
+    headers: Record<string, string | string[] | undefined>;
+    body: string;
+    complete: boolean;
+  }
+
+  // Send the oversized payload in one call or flush the headers first and
+  // write the body in 16 KiB chunks. Either ACP's body reader or the mount's
+  // socket check can hit its limit first, depending on how the bytes arrive.
+  function upload(url: string, headersFirst: boolean): Promise<Upload> {
+    const target = new URL(url);
+    const payload = Buffer.from(JSON.stringify({ pad: 'x'.repeat(MOUNT_BODY_LIMIT_BYTES) }));
+    return new Promise((resolve) => {
+      const req = request({
+        host: target.hostname,
+        port: target.port,
+        method: 'POST',
+        path: '/acp/checkout_sessions',
+        headers: sent(),
+      });
+      const answer: Upload = { status: undefined, headers: {}, body: '', complete: false };
+      req.on('error', () => resolve(answer));
+      req.on('response', (res) => {
+        answer.status = res.statusCode;
+        answer.headers = res.headers;
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          answer.body += chunk;
+        });
+        res.on('end', () => resolve({ ...answer, complete: true }));
+        res.on('error', () => resolve(answer));
+        res.on('close', () => resolve(answer));
+      });
+      if (!headersFirst) {
+        req.end(payload);
+        return;
+      }
+      req.flushHeaders();
+      let offset = 0;
+      const writeMore = (): void => {
+        if (answer.status !== undefined || req.destroyed) return;
+        if (offset >= payload.length) {
+          req.end();
+          return;
+        }
+        req.write(payload.subarray(offset, offset + 16 * 1024));
+        offset += 16 * 1024;
+        setTimeout(writeMore, 2);
+      };
+      setTimeout(writeMore, 20);
+    });
+  }
+
+  it.each([
+    ['with its headers', false],
+    ['after its headers', true],
+  ])(
+    '§3.1: answers a body over the limit %s with a flat 413 and the echo headers',
+    async (_label, headersFirst) => {
+      const acp = await startAcpStack();
+      stack = acp;
+      // Retry an incomplete reply because the socket can close before the
+      // client receives the full 413
+      let answer: Upload | undefined;
+      for (let i = 0; i < 5 && answer?.complete !== true; i += 1) {
+        answer = await upload(acp.url, headersFirst);
+      }
+
+      expect([answer?.status, answer?.complete]).toEqual([413, true]);
+      expect(answer?.headers['content-type']).toBe('application/json');
+      expect(JSON.parse(answer?.body ?? '{}')).toEqual({
+        type: 'invalid_request',
+        code: 'request_body_too_large',
+        message: 'The request body is too large.',
+      });
+      expect(answer?.headers['request-id']).toBe(REQUEST_ID);
+      expect(answer?.headers['idempotency-key']).toBe(KEY);
+      expect(acp.calls).toEqual([]);
     },
   );
 });

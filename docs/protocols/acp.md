@@ -188,6 +188,7 @@ the merchant does not deduplicate.
 | merchant 401, 403, another 5xx or another unmapped status | `502 processing_error`                                         |
 | backend timeout                                           | `504 service_unavailable`                                      |
 | ACP already has 20 requests in flight across its routes   | `503 service_unavailable` with `Retry-After: 1`                |
+| request exceeds the 256 KiB body limit                    | `413 request_body_too_large`                                   |
 | mapping, storage or unexpected payment challenge          | `500 processing_error`                                         |
 
 ACP errors contain `type`, `code`, `message`, a safe `param` when available,

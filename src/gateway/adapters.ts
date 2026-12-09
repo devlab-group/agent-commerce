@@ -217,6 +217,7 @@ function mountHttpAdapter(
             reply.raw,
             MOUNT_BODY_LIMIT_BYTES,
             logger,
+            adapter,
           );
           try {
             await handleHttp(request.raw, reply.raw);
@@ -255,6 +256,7 @@ function enforceMountBodyLimit(
   res: ServerResponse,
   maxBytes: number,
   logger: Logger,
+  adapter: HttpProtocolAdapter,
 ): () => void {
   const socket = req.socket;
   let total = 0;
@@ -264,10 +266,24 @@ function enforceMountBodyLimit(
     if (total > maxBytes) {
       stop();
       logger.warn({ maxBytes }, 'Request body exceeded the mount body limit; connection closed');
-      // A bare destroy gives a legitimate client an ECONNRESET that never
-      // names the cap, so try a 413 with a JSON-RPC error first. If the
-      // adapter already started its own response, just destroy. The rest of
-      // the oversized body is never read.
+      // Try to report the size limit before closing the socket so the client
+      // can tell why the upload stopped. Use the protocol's error format
+      // when the adapter can still send one.
+      if (!res.headersSent && adapter.refuseTooLarge !== undefined) {
+        try {
+          adapter.refuseTooLarge(req, res, maxBytes);
+        } catch (error) {
+          logger.error(
+            { err: errorMessage(error) },
+            'Protocol adapter oversized-body refusal threw',
+          );
+        }
+        // Wait for buffered response bytes only if the hook ended the reply
+        if (res.headersSent && res.writableEnded && !res.writableFinished) {
+          res.once('finish', () => socket.destroy());
+          return;
+        }
+      }
       if (!res.headersSent) {
         const body = JSON.stringify({
           jsonrpc: '2.0',

@@ -56,7 +56,12 @@ import {
   createAcpIdempotencyStore,
   warnOrphanedClaims,
 } from './idempotency/store';
-import { type AcpGuardedRequest, acpEchoHeaders, guardAcpRequest } from './request-guards';
+import {
+  ACP_BODY_TOO_LARGE,
+  type AcpGuardedRequest,
+  acpEchoHeaders,
+  guardAcpRequest,
+} from './request-guards';
 import {
   ACP_BUSY,
   type AcpResponse,
@@ -388,6 +393,11 @@ export class AcpProtocolAdapter implements HttpProtocolAdapter {
       ...acpEchoHeaders(req),
       'retry-after': String(retryAfterSeconds),
     });
+  }
+
+  /** Use the same ACP 413 and header echoes as the adapter's body reader */
+  refuseTooLarge(req: IncomingMessage, res: ServerResponse): void {
+    writeAcpFailure(res, ACP_BODY_TOO_LARGE, acpEchoHeaders(req));
   }
 
   /**

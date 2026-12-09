@@ -98,8 +98,9 @@ validation, authorization, payment, backend execution and receipts.
   `toErrorEnvelope(toCommerceError(error))` where the wire contract permits.
   Protocols such as ACP map canonical outcomes and errors into their own
   response bodies. If your `HttpProtocolAdapter` uses its own error format,
-  implement `refuseBusy` to use that format when the adapter reaches its
-  concurrency limit. The gateway defaults to the `GATEWAY_BUSY` envelope.
+  implement `refuseBusy` for requests over the concurrency limit and
+  `refuseTooLarge` for bodies over the mount's size limit. The gateway
+  defaults to a `GATEWAY_BUSY` envelope and a JSON-RPC 413, respectively.
   Never expose stack traces or internal errors.
 - For input-object protocols, call
   `extractReservedInputFields(rawInput, resource, requestId)`. It removes and

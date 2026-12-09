@@ -454,6 +454,176 @@ describe('startAndMountAdapters / adapter isolation', () => {
     });
   });
 
+  describe('an adapter that answers its own oversized-body refusal', () => {
+    const ROUTE = '/.well-known/fake-upload';
+    interface Answer {
+      status: number | undefined;
+      contentType: string | undefined;
+      body: string;
+      complete: boolean;
+    }
+
+    // Flush headers, then send 64 KiB chunks until the response starts. The
+    // socket can close before the client receives a full 413, so the caller
+    // retries incomplete attempts.
+    function upload(port: number, path: string): Promise<Answer> {
+      return new Promise((resolve) => {
+        const req = http.request({ host: '127.0.0.1', port, path, method: 'POST' });
+        const answer: Answer = {
+          status: undefined,
+          contentType: undefined,
+          body: '',
+          complete: false,
+        };
+        let answered = false;
+        req.on('error', () => resolve(answer));
+        req.on('response', (res) => {
+          answered = true;
+          answer.status = res.statusCode;
+          answer.contentType = res.headers['content-type'];
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => {
+            answer.body += c;
+          });
+          res.on('end', () => resolve({ ...answer, complete: true }));
+          res.on('error', () => resolve(answer));
+          res.on('close', () => resolve(answer));
+        });
+        req.flushHeaders();
+        const chunk = Buffer.alloc(64 * 1024, 'x');
+        let written = 0;
+        const writeMore = (): void => {
+          if (answered || req.destroyed) return;
+          if (written >= MOUNT_BODY_LIMIT_BYTES * 4) {
+            req.end();
+            return;
+          }
+          written += chunk.length;
+          if (req.write(chunk, () => {})) setImmediate(writeMore);
+          else req.once('drain', writeMore);
+        };
+        setImmediate(writeMore);
+      });
+    }
+
+    async function oversized(
+      path: string,
+      refuseTooLarge: NonNullable<HttpProtocolAdapter['refuseTooLarge']>,
+      options: { logger?: Logger; startResponse?: boolean } = {},
+    ): Promise<Answer | undefined> {
+      const server = Fastify({ logger: false });
+      const draining = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+        if (options.startResponse === true) {
+          res.writeHead(200);
+          res.write('started');
+        }
+        try {
+          for await (const _chunk of req) {
+            // Keep reading until the mount cuts the connection
+          }
+        } catch {
+          // The socket closes when the upload passes the limit
+        }
+        if (!res.headersSent) res.writeHead(200);
+        res.end();
+      };
+      const adapter = createFakeHttpAdapter({
+        mountPath: '/acp',
+        handleHttp: draining,
+        additionalHttpRoutes: [{ method: 'POST', path: ROUTE, handleHttp: draining }],
+        refuseTooLarge,
+      });
+      await startAndMountAdapters({
+        server,
+        adapters: [adapter],
+        context: fakeContext(),
+        logger: options.logger ?? NOOP_LOGGER,
+        clock,
+      });
+      await server.listen({ port: 0, host: '127.0.0.1' });
+      const address = server.server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      let answer: Answer | undefined;
+      for (let i = 0; i < 5 && answer?.complete !== true; i += 1) {
+        answer = await upload(port, path);
+      }
+      await server.close();
+      return answer;
+    }
+
+    // Return the request URL and byte limit to verify both hook arguments
+    const answering: NonNullable<HttpProtocolAdapter['refuseTooLarge']> = (req, res, maxBytes) => {
+      res.writeHead(413, { 'content-type': 'application/x-fake' });
+      res.end(`too large ${req.url} ${maxBytes}`);
+    };
+
+    it.each([
+      ['the mount', '/acp/x'],
+      ['a fixed route', ROUTE],
+    ])('sends its answer on %s', async (_label, path) => {
+      const answer = await oversized(path, answering);
+
+      expect(answer).toEqual({
+        status: 413,
+        contentType: 'application/x-fake',
+        body: `too large ${path} ${MOUNT_BODY_LIMIT_BYTES}`,
+        complete: true,
+      });
+    });
+
+    it.each([
+      [
+        'throws',
+        () => {
+          throw new Error('broken refusal');
+        },
+        ['Protocol adapter oversized-body refusal threw'],
+      ],
+      ['writes nothing', () => {}, []],
+    ])('falls back to the JSON-RPC 413 when it %s', async (_label, refuseTooLarge, logged) => {
+      const error = vi.fn();
+      const logger: Logger = { ...NOOP_LOGGER, error, child: () => logger };
+      const answer = await oversized('/acp/x', refuseTooLarge, { logger });
+
+      expect([answer?.status, answer?.complete]).toEqual([413, true]);
+      expect(JSON.parse(answer?.body ?? '{}')).toMatchObject({
+        jsonrpc: '2.0',
+        error: { code: -32600, message: expect.stringContaining(String(MOUNT_BODY_LIMIT_BYTES)) },
+      });
+      expect(error.mock.calls.map(([, message]) => message)).toEqual(logged);
+    });
+
+    // Use a large response to exercise the wait for buffered bytes to flush
+    it('closes the connection only once a long answer is written', async () => {
+      const long = 'x'.repeat(8 * 1024 * 1024);
+      const answer = await oversized('/acp/x', (_req, res) => {
+        res.writeHead(413, { 'content-type': 'application/x-fake' });
+        res.end(long);
+      });
+
+      expect([answer?.status, answer?.complete, answer?.body.length]).toEqual([
+        413,
+        true,
+        long.length,
+      ]);
+    });
+
+    it('is not asked once the adapter has started its own response', async () => {
+      const refuseTooLarge = vi.fn();
+      const warn = vi.fn();
+      const logger: Logger = { ...NOOP_LOGGER, warn, child: () => logger };
+      const answer = await oversized('/acp/x', refuseTooLarge, { logger, startResponse: true });
+
+      // This status comes from the response already in progress
+      expect(answer?.status).toBe(200);
+      // Retried uploads can hit the limit again. Check the warning by message.
+      expect(new Set(warn.mock.calls.map(([, message]) => message))).toEqual(
+        new Set(['Request body exceeded the mount body limit; connection closed']),
+      );
+      expect(refuseTooLarge).not.toHaveBeenCalled();
+    });
+  });
+
   it("does not leak a socket 'close' listener per request on a keep-alive connection", async () => {
     // Under keep-alive, the normal mode for an MCP client, every request adds
     // listeners to the same socket. N requests over one server-side socket must
