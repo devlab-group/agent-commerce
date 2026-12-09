@@ -9,6 +9,10 @@ import {
   type IdempotencyUpdate,
   PAYMENT_KEY_ENDPOINT_PREFIX,
 } from '../../domain/store-records';
+import {
+  AUTHORIZATION_RECEIPT_METADATA_KEY,
+  LEGACY_AUTHORIZATION_RECEIPT_METADATA_KEY,
+} from '../../domain/wire';
 import { CommerceError, isCommerceError } from '../../errors';
 import type { BackendResponse } from '../../interfaces/backend';
 import type { ReceiptStore } from '../../interfaces/store';
@@ -16,7 +20,7 @@ import { isRecord } from '../../is-record';
 import { hasMethodGroup, type StoreGroupMethods } from '../../store-method-groups';
 import { type Flow, inputDigest } from '../journal';
 import { sha256Hex } from '../merchant-key';
-import type { PipelineContext } from './context';
+import { type PipelineContext, receiptIssuerOf } from './context';
 
 type RetryStore = ReceiptStore &
   StoreGroupMethods<'idempotency_claims'> &
@@ -448,9 +452,36 @@ export function createRetryGate(ctx: PipelineContext): RetryGate {
       body: stored.body,
       headers: stored.contentType !== undefined ? { 'content-type': stored.contentType } : {},
       payment: receipt.payment,
-      receipt,
+      receipt: redeliveredReceipt(receipt),
       durationMs,
       redelivered: true,
+    };
+  }
+
+  // Expose a stored signed receipt only if the provider for that method still
+  // has an issuer. Providers can use the 2.11.0 `receipt` key for their own
+  // data, so consult it only when `signedReceipt` is absent.
+  function redeliveredReceipt(receipt: CommerceReceipt): CommerceReceipt {
+    const authorization = receipt.authorization;
+    const metadata = authorization?.metadata;
+    if (authorization === undefined || metadata === undefined) return receipt;
+    const provider = options.authorizationProviders?.find(
+      (candidate) => candidate.name === authorization.method,
+    );
+    const { [AUTHORIZATION_RECEIPT_METADATA_KEY]: signed, ...rest } = metadata;
+    const legacy = metadata[LEGACY_AUTHORIZATION_RECEIPT_METADATA_KEY];
+    if (provider === undefined || receiptIssuerOf(provider) === undefined) {
+      return signed === undefined
+        ? receipt
+        : { ...receipt, authorization: { ...authorization, metadata: rest } };
+    }
+    if (signed !== undefined || typeof legacy !== 'string') return receipt;
+    return {
+      ...receipt,
+      authorization: {
+        ...authorization,
+        metadata: { ...metadata, [AUTHORIZATION_RECEIPT_METADATA_KEY]: legacy },
+      },
     };
   }
 

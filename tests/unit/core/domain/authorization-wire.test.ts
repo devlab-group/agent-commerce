@@ -348,10 +348,12 @@ describe('authorization receipt carriers', () => {
     const refusal = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
       details: { reason: 'expired', [AUTHORIZATION_RECEIPT_DETAIL]: 'jws-refusal' },
     });
-    expect(authorizationReceiptOf(delivered({ receipt: 'jws-success' }))).toBe('jws-success');
+    expect(authorizationReceiptOf(delivered({ signedReceipt: 'jws-success' }))).toBe('jws-success');
     expect(authorizationReceiptOf(refusal)).toBe('jws-refusal');
     expect(authorizationReceiptOf(delivered())).toBeUndefined();
-    expect(authorizationReceiptOf(delivered({ receipt: 7 }))).toBeUndefined();
+    expect(authorizationReceiptOf(delivered({ signedReceipt: 7 }))).toBeUndefined();
+    // Providers can use `receipt` for their own metadata
+    expect(authorizationReceiptOf(delivered({ receipt: 'provider-field' }))).toBeUndefined();
     expect(authorizationReceiptOf(new CommerceError('BACKEND_ERROR', 'x'))).toBeUndefined();
   });
 

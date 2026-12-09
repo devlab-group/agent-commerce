@@ -110,6 +110,17 @@ export const AUTHORIZATION_RECEIPT_META_KEY = 'agent-commerce/authorization-rece
  */
 export const AUTHORIZATION_RECEIPT_DETAIL = 'authorizationReceipt';
 
+/**
+ * Pipeline-owned key in `CommerceReceipt.authorization.metadata`. With an
+ * issuer it holds the compact JWS or `null` when no receipt was signed. The
+ * name avoids the SQLite store's redaction of keys such as
+ * `authorizationReceipt`.
+ */
+export const AUTHORIZATION_RECEIPT_METADATA_KEY = 'signedReceipt';
+
+/** Fallback metadata key for receipts stored by 2.11.0 */
+export const LEGACY_AUTHORIZATION_RECEIPT_METADATA_KEY = 'receipt';
+
 export interface PaymentRequiredEnvelope {
   readonly status: 'payment-required';
   readonly code: 'PAYMENT_REQUIRED';
@@ -263,7 +274,7 @@ export function authorizationReceiptOf(
   if (isCommerceError(source) && source.httpStatus === 402) return undefined;
   const value = isCommerceError(source)
     ? source.details?.[AUTHORIZATION_RECEIPT_DETAIL]
-    : source.receipt.authorization?.metadata?.['receipt'];
+    : source.receipt.authorization?.metadata?.[AUTHORIZATION_RECEIPT_METADATA_KEY];
   return typeof value === 'string' ? value : undefined;
 }
 

@@ -727,6 +727,21 @@ persistence must not fail the commerce flow.
   `receipts.publicKey` object with string `kty`, `crv`, `x`, `y` and `kid`
   fields. In 2.11.0, the discovery handler threw if that provider supplied
   `receipts` without a `publicKey`.
+- In 2.12.0, read the signed receipt at
+  `receipt.authorization.metadata.signedReceipt` in library outcomes and
+  `authorization.metadata.signedReceipt` on receipt objects returned by
+  `/api/receipts` and `/api/transactions/:id`.
+  - The pipeline reserves `signedReceipt` for all authorization providers.
+    It discards provider-supplied values at that key and preserves the
+    provider's `metadata.receipt` field.
+  - When the provider has a receipt issuer, the pipeline sets `signedReceipt`
+    on delivered and undelivered commerce receipts. The value is the compact
+    JWS if the issuer returns one, or `null` otherwise.
+  - On redelivery, the pipeline checks for a receipt issuer on the provider
+    for the stored authorization method. With an issuer, it uses
+    `signedReceipt` and falls back to a string at `metadata.receipt` when
+    `signedReceipt` is absent, as in records made by 2.11.0. Without an
+    issuer, it strips `signedReceipt` from the response.
 
 ### MPP
 

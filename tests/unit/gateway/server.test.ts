@@ -2126,7 +2126,11 @@ describe('the authorization receipt on an HTTP response', () => {
         resourceId: 'market_report',
         deliveredAt: '2026-01-01T00:00:00.000Z',
         backendStatus: 200,
-        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+        authorization: {
+          method: 'ap2',
+          reference: 'sha256:R',
+          metadata: { signedReceipt: RECEIPT },
+        },
       },
     };
   }

@@ -415,6 +415,56 @@ describe.each([
     expect(issued).toBe(1);
   });
 
+  const issuer: AuthorizationReceiptIssuer = {
+    issue: async () => ({ receipt: 'jws-1', storeFailed: false }),
+  };
+  const signsNothing: AuthorizationReceiptIssuer = {
+    issue: async () => ({ storeFailed: false }),
+  };
+  // 2.11.0 stored signed receipts at `metadata.receipt`
+  const AS_2_11_0 = `json_remove(json_set(authorization_json, '$.metadata.receipt', 'jws-legacy'), '$.metadata.signedReceipt')`;
+  // Provider metadata beside the pipeline's `signedReceipt` value
+  const PROVIDER_FIELD = `json_set(authorization_json, '$.metadata.receipt', 'jws-legacy')`;
+  // A receipt signed while the provider still had an issuer
+  const SIGNED_BEFORE = `json_set(authorization_json, '$.metadata.receipt', 'jws-legacy', '$.metadata.signedReceipt', 'jws-stored')`;
+  it.each([
+    ['serves a 2.11.0 receipt while the provider has an issuer', issuer, AS_2_11_0, 'jws-legacy'],
+    ['serves no 2.11.0 receipt once the provider has no issuer', undefined, AS_2_11_0, undefined],
+    [
+      'serves no stored receipt once the provider has no issuer',
+      undefined,
+      SIGNED_BEFORE,
+      undefined,
+    ],
+    ["prefers signedReceipt to the provider's receipt field", issuer, PROVIDER_FIELD, 'jws-1'],
+    [
+      "never promotes the provider's receipt field when nothing was signed",
+      signsNothing,
+      PROVIDER_FIELD,
+      undefined,
+    ],
+  ] as const)('on redelivery, %s', async (_name, receipts, rewrite, expected) => {
+    const path = tempDatabase();
+    const { pipeline } = setup({
+      settleAfterBackend,
+      path,
+      authorization: true,
+      ...(receipts !== undefined ? { receipts } : {}),
+      resource: { authorization: { required: ['ap2'] } },
+    });
+    const authorization = { method: 'ap2', payload: 'mandate' } as const;
+    await delivered(pipeline.execute(paid('alice/1', { authorization })));
+    const db = new Database(path);
+    db.prepare(`UPDATE receipts SET authorization_json = ${rewrite}`).run();
+    db.close();
+
+    const again = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    expect(again.redelivered).toBe(true);
+    expect(again.receipt.authorization?.metadata).toMatchObject({ receipt: 'jws-legacy' });
+    expect(authorizationReceiptOf(again)).toBe(expected);
+  });
+
   it('serves a fresh proof from the same payer, verifying it with no AP2 or settle', async () => {
     const { pipeline, calls } = setup({
       settleAfterBackend,
