@@ -6,7 +6,8 @@
  * same two things: the client gets a valid ACP error, and nothing of the
  * merchant's answer travels with it.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MOUNT_MAX_CONCURRENT_REQUESTS } from '../../../src/gateway/adapters';
 import { validateAcpDocument } from '../../../src/protocols/acp/validation';
 import {
   ACP_EXAMPLES,
@@ -245,5 +246,39 @@ describe('merchant failures', () => {
     // No Retry-After: waiting does not resolve this, the merchant's records do
     expect(retry.headers.get('retry-after')).toBeNull();
     expect(stack.calls).toHaveLength(1);
+  });
+});
+
+describe('gateway refusals', () => {
+  it('§3.1: answers a busy mount with a flat error, Retry-After and both echoes', async () => {
+    const acp = await startAcpStack();
+    stack = acp;
+    let release = (): void => {};
+    acp.holdReplies(new Promise<void>((resolve) => (release = resolve)));
+    const held = Array.from({ length: MOUNT_MAX_CONCURRENT_REQUESTS }, (_, i) =>
+      acpFetch(acp, `/acp/checkout_sessions/cs_${i}`, { method: 'GET' }),
+    );
+    await vi.waitFor(() => expect(acp.calls).toHaveLength(MOUNT_MAX_CONCURRENT_REQUESTS));
+
+    const busy = await acpFetch(acp, '/acp/checkout_sessions', {
+      headers: acpHeaders({ 'idempotency-key': 'idem-busy', 'request-id': 'req-busy' }),
+      body: CREATE_REQUEST,
+    });
+    release();
+    const settled = await Promise.all(held);
+
+    expect(busy.status).toBe(503);
+    expect(busy.body).toEqual({
+      type: 'service_unavailable',
+      code: 'service_unavailable',
+      message: 'The gateway is busy; retry shortly.',
+    });
+    expect(busy.headers.get('content-type')).toBe('application/json');
+    expect(busy.headers.get('retry-after')).toBe('1');
+    expect(busy.headers.get('idempotency-key')).toBe('idem-busy');
+    expect(busy.headers.get('request-id')).toBe('req-busy');
+    // The merchant received only the requests that filled the adapter's cap
+    expect(acp.calls).toHaveLength(MOUNT_MAX_CONCURRENT_REQUESTS);
+    for (const result of settled) expect(result.status).toBe(200);
   });
 });

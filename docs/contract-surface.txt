@@ -272,6 +272,7 @@ interface HttpProtocolAdapter {
     readonly descriptor: AdapterDescriptor;
     readonly mountPath: string;
     readonly name: ProtocolName;
+    refuseBusy?: (req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number) => void;
     start: (context: ProtocolAdapterContext) => Promise<void>;
     stop: () => Promise<void>;
   }

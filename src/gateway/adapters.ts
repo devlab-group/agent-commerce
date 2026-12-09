@@ -187,7 +187,19 @@ function mountHttpAdapter(
       (handleHttp: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>
       async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
         if (inFlight >= MOUNT_MAX_CONCURRENT_REQUESTS) {
-          // Rejected before a byte of the body is read, so no parse starts
+          // The no-op parsers leave the body unread. Give the adapter a
+          // chance to send a refusal in its protocol's format.
+          if (adapter.refuseBusy !== undefined) {
+            try {
+              adapter.refuseBusy(request.raw, reply.raw, MOUNT_BUSY_RETRY_AFTER_SECONDS);
+            } catch (error) {
+              logger.error({ err: errorMessage(error) }, 'Protocol adapter busy refusal threw');
+            }
+            if (reply.raw.headersSent) {
+              reply.hijack();
+              return;
+            }
+          }
           const error = new CommerceError(
             'GATEWAY_BUSY',
             'Too many requests already parsing on this mount; retry shortly.',

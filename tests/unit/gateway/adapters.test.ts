@@ -367,6 +367,93 @@ describe('startAndMountAdapters / adapter isolation', () => {
     await server.close();
   });
 
+  describe('an adapter that answers its own busy refusal', () => {
+    const ROUTE = '/.well-known/fake.json';
+
+    // Fill the adapter's capacity at the mount, send the excess request to
+    // `url`, then release the requests already in flight
+    async function refused(
+      url: string,
+      refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>,
+      logger: Logger = NOOP_LOGGER,
+    ) {
+      const server = Fastify({ logger: false });
+      let entered = 0;
+      const releasers: Array<() => void> = [];
+      const blocking = async (_req: http.IncomingMessage, res: http.ServerResponse) => {
+        entered += 1;
+        await new Promise<void>((resolve) => releasers.push(resolve));
+        res.writeHead(200);
+        res.end('{}');
+      };
+      const adapter = createFakeHttpAdapter({
+        mountPath: '/acp',
+        handleHttp: blocking,
+        additionalHttpRoutes: [{ method: 'GET', path: ROUTE, handleHttp: blocking }],
+        refuseBusy,
+      });
+      await startAndMountAdapters({
+        server,
+        adapters: [adapter],
+        context: fakeContext(),
+        logger,
+        clock,
+      });
+      const inFlight = Array.from({ length: MOUNT_MAX_CONCURRENT_REQUESTS }, () =>
+        server.inject({ method: 'POST', url: '/acp/x', payload: '{}' }),
+      );
+      await vi.waitFor(() => expect(entered).toBe(MOUNT_MAX_CONCURRENT_REQUESTS));
+
+      const busy = await server.inject(
+        url === ROUTE ? { method: 'GET', url } : { method: 'POST', url, payload: '{}' },
+      );
+      const enteredWhenRefused = entered;
+      for (const release of releasers) release();
+      await Promise.all(inFlight);
+      await server.close();
+      return { busy, enteredWhenRefused };
+    }
+
+    // Echo the request URL and retry delay so the test can check both arguments
+    const answering: NonNullable<HttpProtocolAdapter['refuseBusy']> = (req, res, seconds) => {
+      res.writeHead(503, { 'content-type': 'application/x-fake', 'retry-after': String(seconds) });
+      res.end(`busy ${req.url}`);
+    };
+
+    it.each([
+      ['the mount', '/acp/x'],
+      ['a fixed route', ROUTE],
+    ])('sends its answer on %s, without entering the handler', async (_label, url) => {
+      const { busy, enteredWhenRefused } = await refused(url, answering);
+
+      expect(busy.statusCode).toBe(503);
+      expect(busy.headers['content-type']).toBe('application/x-fake');
+      expect(busy.headers['retry-after']).toBe('1');
+      expect(busy.body).toBe(`busy ${url}`);
+      expect(enteredWhenRefused).toBe(MOUNT_MAX_CONCURRENT_REQUESTS);
+    });
+
+    it.each([
+      [
+        'throws',
+        () => {
+          throw new Error('broken refusal');
+        },
+        ['Protocol adapter busy refusal threw'],
+      ],
+      ['writes nothing', () => {}, []],
+    ])('falls back to the GATEWAY_BUSY envelope when it %s', async (_label, refuseBusy, logged) => {
+      const error = vi.fn();
+      const logger: Logger = { ...NOOP_LOGGER, error, child: () => logger };
+      const { busy } = await refused('/acp/x', refuseBusy, logger);
+
+      expect(busy.statusCode).toBe(503);
+      expect(busy.headers['retry-after']).toBe('1');
+      expect(JSON.parse(busy.body)).toMatchObject({ code: 'GATEWAY_BUSY', retryable: true });
+      expect(error.mock.calls.map(([, message]) => message)).toEqual(logged);
+    });
+  });
+
   it("does not leak a socket 'close' listener per request on a keep-alive connection", async () => {
     // Under keep-alive, the normal mode for an MCP client, every request adds
     // listeners to the same socket. N requests over one server-side socket must

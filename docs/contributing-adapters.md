@@ -97,7 +97,10 @@ validation, authorization, payment, backend execution and receipts.
 - Use `toPaymentRequiredEnvelope()` and
   `toErrorEnvelope(toCommerceError(error))` where the wire contract permits.
   Protocols such as ACP map canonical outcomes and errors into their own
-  response bodies. Never expose stack traces or internal errors.
+  response bodies. If your `HttpProtocolAdapter` uses its own error format,
+  implement `refuseBusy` to use that format when the adapter reaches its
+  concurrency limit. The gateway defaults to the `GATEWAY_BUSY` envelope.
+  Never expose stack traces or internal errors.
 - For input-object protocols, call
   `extractReservedInputFields(rawInput, resource, requestId)`. It removes and
   parses `_payment` and `_authorization`, and labels a payment proof with the

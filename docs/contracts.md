@@ -573,6 +573,17 @@ persistence must not fail the commerce flow.
     writes are unchanged.
 - Since 2.10.0, the main entry also exports the types `CustomNetworks`,
   `MppNetwork` and `SharpLabsOptions`, which `GatewayConfig` references.
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseBusy(req, res, retryAfterSeconds)` to answer excess requests in
+  its own error format. The adapter's mount and fixed routes share a limit
+  of 20 in-flight requests. The gateway calls the method before reading the
+  request body and passes `1` as `retryAfterSeconds`.
+  - The gateway logs exceptions from `refuseBusy` at `error`. It sends the
+    standard 503 `GATEWAY_BUSY` envelope with `Retry-After: 1` if the method
+    is absent or leaves response headers unsent. MCP and A2A use this default.
+  - ACP sends a flat 503 `service_unavailable` error with `Retry-After: 1`.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key` (checkout RFC §3.1).
 
 ### Authorization and AP2
 

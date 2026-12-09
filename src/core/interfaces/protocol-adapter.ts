@@ -65,6 +65,17 @@ export interface HttpProtocolAdapter extends ProtocolAdapter {
    * body, concurrency cap and failure isolation.
    */
   readonly additionalHttpRoutes?: readonly AdapterHttpRoute[];
+  /**
+   * Send a busy response in the protocol's error format. The gateway calls
+   * this method before reading the body when a request to the mount or a
+   * fixed route exceeds the adapter's shared concurrency limit.
+   *
+   * Write the complete response before returning. The response should set
+   * `Retry-After` to `retryAfterSeconds`. The gateway sends a 503 `GATEWAY_BUSY`
+   * envelope if this method is absent or leaves the response headers unsent,
+   * including if it throws before sending them.
+   */
+  refuseBusy?(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void;
 }
 
 /**

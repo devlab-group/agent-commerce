@@ -64,12 +64,18 @@ export interface AcpStack {
   readonly calls: readonly MerchantCall[];
   /** Answer the next call (and only the next) with this */
   nextReply(reply: MerchantReply): void;
+  /**
+   * Hold replies until the supplied promise resolves to keep requests in
+   * flight. A reply's own `until` promise takes precedence.
+   */
+  holdReplies(until: Promise<unknown>): void;
   close(): Promise<void>;
 }
 
 interface MerchantState {
   readonly calls: MerchantCall[];
   queued: MerchantReply | undefined;
+  held: Promise<unknown> | undefined;
 }
 
 // The default merchant: conformant answers, taken from the snapshot's own examples
@@ -115,7 +121,8 @@ async function startMerchant(state: MerchantState): Promise<{ server: Server; or
         res.writeHead(reply.status, { 'content-type': 'application/json', ...reply.headers });
         res.end(JSON.stringify(reply.body));
       };
-      if (reply.until !== undefined) void reply.until.then(send);
+      const until = reply.until ?? state.held;
+      if (until !== undefined) void until.then(send);
       else if (reply.delayMs === undefined) send();
       else setTimeout(send, reply.delayMs);
     });
@@ -235,7 +242,7 @@ export interface StartAcpStackOptions {
 }
 
 export async function startAcpStack(options: StartAcpStackOptions = {}): Promise<AcpStack> {
-  const state: MerchantState = { calls: [], queued: undefined };
+  const state: MerchantState = { calls: [], queued: undefined, held: undefined };
   const { server, origin } = await startMerchant(state);
 
   const config: GatewayConfig = {
@@ -287,6 +294,9 @@ export async function startAcpStack(options: StartAcpStackOptions = {}): Promise
     calls: state.calls,
     nextReply(reply) {
       state.queued = reply;
+    },
+    holdReplies(until) {
+      state.held = until;
     },
     async close() {
       await gateway.close().catch(() => {});
