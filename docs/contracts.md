@@ -573,6 +573,38 @@ persistence must not fail the commerce flow.
     writes are unchanged.
 - Since 2.10.0, the main entry also exports the types `CustomNetworks`,
   `MppNetwork` and `SharpLabsOptions`, which `GatewayConfig` references.
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseBusy(req, res, retryAfterSeconds)` to answer excess requests in
+  its own error format. The adapter's mount and fixed routes share a limit
+  of 20 in-flight requests. The gateway calls the method before reading the
+  request body and passes `1` as `retryAfterSeconds`.
+  - The gateway logs exceptions from `refuseBusy` at `error`. It sends the
+    standard 503 `GATEWAY_BUSY` envelope with `Retry-After: 1` if the method
+    is absent or leaves response headers unsent. MCP and A2A use this default.
+  - ACP sends a flat 503 `service_unavailable` error with `Retry-After: 1`.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key` (checkout RFC §3.1).
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseTooLarge(req, res, maxBytes)` to return a 413 in its own error
+  format. The gateway counts socket bytes for the mount and fixed routes.
+  If the count exceeds 256 KiB while the HTTP parser is still receiving the
+  request and response headers are unsent, the gateway calls the method with
+  the limit in `maxBytes`. A request that is already complete at the check
+  goes through the adapter's body limit, since the socket count includes
+  chunk framing.
+  - The gateway logs exceptions from `refuseTooLarge` at `error`. It sends a
+    413 JSON-RPC error if the method is absent or leaves response headers
+    unsent. MCP and A2A use this default.
+  - The gateway detaches the HTTP parser and discards further upload bytes.
+    When the socket closes, it destroys the request so a pending body read
+    can exit.
+  - The refusal uses `Connection: close`. After flushing the response, the
+    gateway closes its write side and waits for the client's FIN or for a
+    two-second grace period to expire. It closes immediately if the
+    response is unfinished. See [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6).
+  - ACP uses the same flat 413 `request_body_too_large` for both size limits.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key`.
 
 ### Authorization and AP2
 
@@ -727,6 +759,26 @@ persistence must not fail the commerce flow.
   `receipts.publicKey` object with string `kty`, `crv`, `x`, `y` and `kid`
   fields. In 2.11.0, the discovery handler threw if that provider supplied
   `receipts` without a `publicKey`.
+- In 2.12.0, read the signed receipt at
+  `receipt.authorization.metadata.signedReceipt` in library outcomes and
+  `authorization.metadata.signedReceipt` on receipt objects returned by
+  `/api/receipts` and `/api/transactions/:id`.
+  - The pipeline reserves `signedReceipt` for all authorization providers.
+    It discards provider-supplied values at that key and preserves the
+    provider's `metadata.receipt` field.
+  - When the provider has a receipt issuer, the pipeline sets `signedReceipt`
+    on delivered and undelivered commerce receipts. The value is the compact
+    JWS if the issuer returns one, or `null` otherwise.
+  - On redelivery, the pipeline checks for a receipt issuer on the provider
+    for the stored authorization method. With an issuer, it uses
+    `signedReceipt` and falls back to a string at `metadata.receipt` when
+    `signedReceipt` is absent, as in records made by 2.11.0. Without an
+    issuer, it strips `signedReceipt` from the response.
+- In 2.12.0, config loading and `createAp2AuthorizationProvider` still accept
+  issuers that pass the 2.11.0 checks and fail the RFC 3986 syntax check, such
+  as a URL with a Unicode hostname. They use `console.warn` once per issuer
+  value. See the planned 3.0.0 changes in
+  [Upgrading from 2.x to 3.0](migration-3.0.md#ap2-checkout-receipt-issuers).
 
 ### MPP
 

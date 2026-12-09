@@ -1886,7 +1886,7 @@ describe('runDoctor: ACP', () => {
       'carts service',
       'feed service',
       'delegate_payment',
-      'webhooks',
+      'webhook delivery by the gateway (the merchant backend sends order webhooks)',
       'ACP MCP transport binding',
     ]) {
       expect(unsupported?.detail).toContain(capability);

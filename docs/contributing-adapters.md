@@ -39,6 +39,12 @@ A new name crosses the public contract and runtime wiring. After approval:
    `npm run support:write`. `tests/integration/support-record.test.ts` names
    any region that is missing or out of date.
 
+   If the record or one of its features lists files in `spec.source.paths`,
+   run `npm run support:upstream` before each release. The command compares
+   the pinned commit with the upstream default branch through the GitHub API.
+   It exits with status `1` if GitHub reports a change to a listed file or
+   the comparison fails.
+
 ## Protocol adapters
 
 Implement `ProtocolAdapter`, or `HttpProtocolAdapter` for an HTTP-mounted
@@ -91,7 +97,11 @@ validation, authorization, payment, backend execution and receipts.
 - Use `toPaymentRequiredEnvelope()` and
   `toErrorEnvelope(toCommerceError(error))` where the wire contract permits.
   Protocols such as ACP map canonical outcomes and errors into their own
-  response bodies. Never expose stack traces or internal errors.
+  response bodies. If your `HttpProtocolAdapter` uses its own error format,
+  implement `refuseBusy` for requests over the concurrency limit and
+  `refuseTooLarge` for bodies over the mount's size limit. The gateway
+  defaults to a `GATEWAY_BUSY` envelope and a JSON-RPC 413, respectively.
+  Never expose stack traces or internal errors.
 - For input-object protocols, call
   `extractReservedInputFields(rawInput, resource, requestId)`. It removes and
   parses `_payment` and `_authorization`, and labels a payment proof with the

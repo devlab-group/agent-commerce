@@ -7,16 +7,15 @@
  * the adapter the raw Node req/res, and calls `reply.hijack()` so Fastify
  * sends no second response.
  *
- * Fastify enforces `bodyLimit` inside the content-type parser, so a no-op
- * parser enforces none, and the MCP SDK's own 4 MB cap is far looser than
- * this one. The mount counts bytes on the socket's 'data' events instead and
- * destroys the connection past MOUNT_BODY_LIMIT_BYTES; `Content-Length` alone
- * would miss a chunked body. Node's HTTP parser already keeps the socket
- * flowing, so the extra listener only observes bytes and never takes one the
- * adapter needs.
+ * Fastify enforces `bodyLimit` through its content-type parsers. With no-op
+ * parsers, the mount counts bytes from socket `data` events and can limit
+ * chunked uploads without `Content-Length`. Node's HTTP parser reads the
+ * same bytes until the mount detaches it to refuse an incomplete request
+ * over `MOUNT_BODY_LIMIT_BYTES`.
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   type AdapterHealth,
@@ -187,7 +186,19 @@ function mountHttpAdapter(
       (handleHttp: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>
       async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
         if (inFlight >= MOUNT_MAX_CONCURRENT_REQUESTS) {
-          // Rejected before a byte of the body is read, so no parse starts
+          // The no-op parsers leave the body unread. Give the adapter a
+          // chance to send a refusal in its protocol's format.
+          if (adapter.refuseBusy !== undefined) {
+            try {
+              adapter.refuseBusy(request.raw, reply.raw, MOUNT_BUSY_RETRY_AFTER_SECONDS);
+            } catch (error) {
+              logger.error({ err: errorMessage(error) }, 'Protocol adapter busy refusal threw');
+            }
+            if (reply.raw.headersSent) {
+              reply.hijack();
+              return;
+            }
+          }
           const error = new CommerceError(
             'GATEWAY_BUSY',
             'Too many requests already parsing on this mount; retry shortly.',
@@ -205,6 +216,7 @@ function mountHttpAdapter(
             reply.raw,
             MOUNT_BODY_LIMIT_BYTES,
             logger,
+            adapter,
           );
           try {
             await handleHttp(request.raw, reply.raw);
@@ -243,41 +255,73 @@ function enforceMountBodyLimit(
   res: ServerResponse,
   maxBytes: number,
   logger: Logger,
+  adapter: HttpProtocolAdapter,
 ): () => void {
   const socket = req.socket;
   let total = 0;
   let stopped = false;
   const onData = (chunk: Buffer): void => {
     total += chunk.length;
-    if (total > maxBytes) {
-      stop();
-      logger.warn({ maxBytes }, 'Request body exceeded the mount body limit; connection closed');
-      // A bare destroy gives a legitimate client an ECONNRESET that never
-      // names the cap, so try a 413 with a JSON-RPC error first. If the
-      // adapter already started its own response, just destroy. The rest of
-      // the oversized body is never read.
-      if (!res.headersSent) {
-        const body = JSON.stringify({
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32600, message: `Request body exceeds the ${maxBytes}-byte mount limit` },
-        });
-        try {
-          res.writeHead(413, {
-            'content-type': 'application/json',
-            'content-length': Buffer.byteLength(body),
-          });
-          // The callback fires once the write reaches the OS, not the peer,
-          // so the destroy can still truncate the 413 into an ECONNRESET.
-          // Accepted: leaving the read side open would let the oversized
-          // body keep flowing to whatever reads `req`.
-          res.end(body, () => socket.destroy());
-          return;
-        } catch {
-          // The socket may already be gone; fall through to a bare destroy
-        }
+    if (total <= maxBytes) return;
+    stop();
+    // The socket count includes framing and can include pipelined data.
+    // Once the parser completes the request, let the adapter check the body
+    // size so the mount cannot send a 413 while the handler runs.
+    if (req.complete) return;
+    logger.warn({ maxBytes }, 'Request body exceeded the mount body limit; connection closed');
+    // Detach the HTTP parser so further bytes cannot complete the body and
+    // let the handler proceed with the refused request
+    socket.removeAllListeners('data');
+    socket.on('data', () => {});
+    socket.resume();
+    // Node removes the request from its incoming queue when the response
+    // finishes. Destroy it on socket close to wake the adapter's reader and
+    // let the handler release its in-flight slot.
+    socket.once('close', () => req.destroy());
+    // Disable keep-alive to signal `Connection: close`. Override Node's
+    // `destroySoon` to half-close the socket when the response finishes.
+    let closing = false;
+    const close = (): void => {
+      if (closing) return;
+      closing = true;
+      closeInStages(socket);
+    };
+    res.shouldKeepAlive = false;
+    socket.destroySoon = close;
+    // Report the size limit before closing, in the protocol's error format
+    // when the adapter can still send one
+    if (!res.headersSent && adapter.refuseTooLarge !== undefined) {
+      try {
+        adapter.refuseTooLarge(req, res, maxBytes);
+      } catch (error) {
+        logger.error({ err: errorMessage(error) }, 'Protocol adapter oversized-body refusal threw');
       }
+    }
+    if (!res.headersSent) {
+      const body = JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: `Request body exceeds the ${maxBytes}-byte mount limit` },
+      });
+      try {
+        res.writeHead(413, {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+        });
+        res.end(body);
+      } catch {
+        // The socket may already be gone
+      }
+    }
+    // Close immediately if the response is unfinished. Also start the close
+    // explicitly for a response that already used keep-alive, since Node may
+    // skip `destroySoon` for it.
+    if (!res.writableEnded) {
       socket.destroy();
+    } else if (res.writableFinished) {
+      close();
+    } else {
+      res.once('finish', close);
     }
   };
   const stop = (): void => {
@@ -291,6 +335,20 @@ function enforceMountBodyLimit(
   socket.on('data', onData);
   socket.once('close', stop);
   return stop;
+}
+
+// Time to wait for the client's FIN after a refusal
+const MOUNT_CLOSE_GRACE_MS = 2_000;
+
+// A full close during an upload can reset the connection before the client
+// reads the 413 (RFC 9112 §9.6). Close the write side first, then wait for the
+// client's FIN or the timeout. The caller must already discard incoming bytes.
+function closeInStages(socket: Socket): void {
+  socket.once('end', () => socket.destroy());
+  const timer = setTimeout(() => socket.destroy(), MOUNT_CLOSE_GRACE_MS);
+  timer.unref();
+  socket.once('close', () => clearTimeout(timer));
+  socket.end();
 }
 
 export async function getAdapterHealth(

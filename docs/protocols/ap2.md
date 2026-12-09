@@ -308,12 +308,15 @@ A receipt stores a digest and reconciliation identifiers:
 }
 ```
 
-When the purchase has a signed Checkout Receipt, the authorization record
-stores it at `metadata.receipt`. Redelivery reuses the stored receipt.
+While Checkout Receipts are enabled, the pipeline stores the signed receipt
+at `authorization.metadata.signedReceipt`, with `null` if no receipt was
+signed. Redelivery reuses the stored receipt and falls back to the 2.11.0
+`metadata.receipt` key when `signedReceipt` is absent.
 
-The built-in gateway does not persist the presentation, disclosures, checkout
-JWT or `Agent-Authorization` header. Its logger redacts the header, and receipt
-records contain only the summary above.
+The built-in gateway stores the summary above and the optional signed
+receipt. It leaves the presentation, disclosures, checkout JWT and
+`Agent-Authorization` header out of storage. The gateway logger redacts
+the header.
 
 The digest identifies an accepted mandate but cannot reconstruct the buyer's
 evidence. A merchant that needs dispute-grade evidence must retain it outside

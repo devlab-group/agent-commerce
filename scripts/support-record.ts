@@ -29,7 +29,12 @@ const SpecSchema = z.strictObject({
   revisions: z.array(text).min(1),
   // Display text for the pinned revision
   display: text,
-  source: z.strictObject({ repo: text, commit: COMMIT }),
+  source: z.strictObject({
+    repo: text,
+    commit: COMMIT,
+    // Files read at the pinned commit and checked for changes before release
+    paths: z.array(text).min(1).optional(),
+  }),
   // Whether upstream calls the pinned revision stable; null when unspecified
   stable: z.boolean().nullable(),
   // Upstream's status statement, or its version label if no status is stated
@@ -123,6 +128,12 @@ export const SupportRecordSchema = z
         tests: z.array(text).min(1),
       }),
     ),
+    // What merchants must do for the profile to conform, rendered only in the
+    // protocol page's `obligations` region
+    obligations: z
+      .array(z.strictObject({ requirement: text, spec: text, note: text.optional() }))
+      .min(1)
+      .optional(),
     // Payment records: the surface, rail and authorization covered by the evidence
     combinations: z
       .array(
@@ -403,6 +414,19 @@ function specRows(spec: Spec, prefix: string): string[][] {
       `${prefix}upstream source`,
       `[\`${spec.source.repo}@${commit.slice(0, 8)}\`](https://github.com/${spec.source.repo}/tree/${commit})`,
     ],
+    ...(spec.source.paths === undefined
+      ? []
+      : [
+          [
+            `${prefix}upstream files`,
+            spec.source.paths
+              .map(
+                (path) =>
+                  `[\`${path}\`](https://github.com/${spec.source.repo}/blob/${commit}/${path})`,
+              )
+              .join(', '),
+          ],
+        ]),
     [`${prefix}declared stable upstream`, stable],
     [`${prefix}upstream wording`, `"${spec.statement}" (read ${spec.checked})`],
   ];
@@ -453,6 +477,15 @@ function deviationList(record: SupportRecord): string {
         deviation.upstream === undefined ? '' : ` Reported upstream: ${deviation.upstream}.`;
       return `- **${deviation.spec}**: ${deviation.summary}${upstream} Tests: ${tests}.`;
     })
+    .join('\n');
+}
+
+function obligationList(obligations: NonNullable<SupportRecord['obligations']>): string {
+  return obligations
+    .map(
+      (obligation) =>
+        `- **${obligation.spec}**: ${obligation.requirement}${obligation.note === undefined ? '' : ` ${obligation.note}`}`,
+    )
     .join('\n');
 }
 
@@ -555,6 +588,9 @@ export function renderRegions(
     }
     if (record.deviations.length > 0) {
       page.set('deviations', { body: block(deviationList(record)), source });
+    }
+    if (record.obligations !== undefined) {
+      page.set('obligations', { body: block(obligationList(record.obligations)), source });
     }
     const protocolPage = regionsIn(regions, `docs/protocols/${record.name}.md`);
     for (const [id, region] of page) protocolPage.set(id, region);

@@ -48,7 +48,7 @@ describe('the authorization receipt on a tool result', () => {
       resourceId: 'report',
       deliveredAt: '2026-01-01T00:00:00.000Z',
       backendStatus: 200,
-      authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+      authorization: { method: 'ap2', reference: 'sha256:R', metadata: { signedReceipt: RECEIPT } },
     },
   };
 

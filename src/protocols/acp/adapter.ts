@@ -56,8 +56,14 @@ import {
   createAcpIdempotencyStore,
   warnOrphanedClaims,
 } from './idempotency/store';
-import { type AcpGuardedRequest, acpEchoHeaders, guardAcpRequest } from './request-guards';
 import {
+  ACP_BODY_TOO_LARGE,
+  type AcpGuardedRequest,
+  acpEchoHeaders,
+  guardAcpRequest,
+} from './request-guards';
+import {
+  ACP_BUSY,
   type AcpResponse,
   asResponse,
   isMerchantRateLimit,
@@ -379,6 +385,19 @@ export class AcpProtocolAdapter implements HttpProtocolAdapter {
     } catch (err) {
       this.fail(res, err, 'acp adapter: request handling failed', acpEchoHeaders(req));
     }
+  }
+
+  /** Send the ACP busy error with a retry delay and usable correlation headers */
+  refuseBusy(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void {
+    writeAcpFailure(res, ACP_BUSY, {
+      ...acpEchoHeaders(req),
+      'retry-after': String(retryAfterSeconds),
+    });
+  }
+
+  /** Use the same ACP 413 and header echoes as the adapter's body reader */
+  refuseTooLarge(req: IncomingMessage, res: ServerResponse): void {
+    writeAcpFailure(res, ACP_BODY_TOO_LARGE, acpEchoHeaders(req));
   }
 
   /**
