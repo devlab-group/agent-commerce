@@ -85,6 +85,12 @@ Each reads fields of the profile's record in `src/support/`:
 MCP and x402 were supported before 2.8.0 introduced these criteria, and keep
 that status. Upstream does not label x402 v2 stable, and its record states that.
 
+Each protocol page draws its **Merchant obligations** section from the
+support record's `obligations` field when present. It lists requirements
+merchants must meet, such as serving ACP routes over HTTPS or configuring
+x402 with a `payTo` account they control. The four criteria above govern
+promotion.
+
 For other supported profiles, `npm test` fails if `spec.stable` is not `true`,
 a gap is open, `conformance` is missing or `docs` is empty.
 
