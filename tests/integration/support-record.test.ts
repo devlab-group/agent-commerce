@@ -14,6 +14,7 @@ import {
   readSupportRecord,
   readSupportTree,
   regionUpdates,
+  renderRegions,
   SUPPORT_RECORD_NAMES,
   type SupportRecord,
   type SupportRecordName,
@@ -108,6 +109,27 @@ describe('support records', () => {
         Object.assign(extension?.conformance ?? {}, { upstream: a2a.conformance?.upstream });
       }),
     ).toEqual(['Unrecognized key: "upstream"']);
+  });
+
+  it('accepts merchant obligations and the upstream files read at the pin', () => {
+    expect(
+      schemaIssues((a2a) => {
+        if (a2a.spec === undefined) throw new Error('no a2a spec');
+        a2a.spec.source.paths = ['specification/a2a.proto'];
+        a2a.obligations = [{ requirement: 'Serve HTTPS.', spec: '§3.1', note: 'Behind TLS.' }];
+      }),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['an empty obligations list', [], 'Too small: expected array to have >=1 items'],
+    [
+      'an obligation without its spec section',
+      [{ requirement: 'Serve HTTPS.' }],
+      'Invalid input: expected string, received undefined',
+    ],
+  ])('refuses %s', (_label, obligations, message) => {
+    expect(schemaIssues((a2a) => void Object.assign(a2a, { obligations }))).toEqual([message]);
   });
 
   it('lists tested combinations on the payment records only', () => {
@@ -715,6 +737,43 @@ describe('drift between the records, package.json and the docs', () => {
 
   it.each(cases)('names the place of %s', (_, change, expected) => {
     expect(supportProblems(changed(change))).toEqual(expected);
+  });
+
+  const rendered = (change: Change, page: string, region: string) => {
+    const { records, manifest } = changed(change);
+    return renderRegions(records, manifest).get(page)?.get(region);
+  };
+
+  it('renders obligations on the protocol page, each under its spec section', () => {
+    const obligations: Change = {
+      records: (records) => {
+        record(records, 'acp').obligations = [
+          { requirement: 'Serve every endpoint over HTTPS.', spec: '§3.1' },
+          { requirement: 'Send order webhooks.', spec: '§2.3', note: 'The gateway sends none.' },
+        ];
+      },
+    };
+    expect(rendered(obligations, 'docs/protocols/acp.md', 'obligations')).toEqual({
+      body: '\n- **§3.1**: Serve every endpoint over HTTPS.\n- **§2.3**: Send order webhooks. The gateway sends none.\n\n',
+      source: 'src/support/acp.json',
+    });
+  });
+
+  it('links each upstream file in the pins region at the pinned commit', () => {
+    const paths: Change = {
+      records: (records) => {
+        const spec = record(records, 'acp').spec;
+        if (spec === undefined) throw new Error('no acp spec');
+        spec.source.paths = ['rfcs/a.md', 'spec/b.json'];
+      },
+    };
+    const body = rendered(paths, 'docs/protocols/acp.md', 'pins')?.body ?? '';
+    const row = body.split('\n').find((line) => line.startsWith('| Upstream files '));
+    const blob =
+      'https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/6b828681206f1f98a3faba978610ced66770d2ae';
+    expect(row?.slice(1, -1).split(' | ')[1]?.trim()).toBe(
+      `[\`rfcs/a.md\`](${blob}/rfcs/a.md), [\`spec/b.json\`](${blob}/spec/b.json)`,
+    );
   });
 
   it('escapes a pipe inside a generated table cell', () => {

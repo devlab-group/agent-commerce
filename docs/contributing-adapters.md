@@ -39,6 +39,12 @@ A new name crosses the public contract and runtime wiring. After approval:
    `npm run support:write`. `tests/integration/support-record.test.ts` names
    any region that is missing or out of date.
 
+   If the record or one of its features lists files in `spec.source.paths`,
+   run `npm run support:upstream` before each release. The command compares
+   the pinned commit with the upstream default branch through the GitHub API.
+   It exits with status `1` if GitHub reports a change to a listed file or
+   the comparison fails.
+
 ## Protocol adapters
 
 Implement `ProtocolAdapter`, or `HttpProtocolAdapter` for an HTTP-mounted
