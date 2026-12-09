@@ -1,4 +1,5 @@
 import * as http from 'node:http';
+import * as net from 'node:net';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import type {
@@ -20,6 +21,7 @@ import {
   startAndMountAdapters,
   stopAdapters,
 } from '../../../src/gateway/adapters';
+import { readCappedBody } from '../../../src/protocols/http';
 import { createFakeHttpAdapter, createFakeProtocolAdapter } from './helpers';
 
 const NOOP_LOGGER: Logger = {
@@ -233,6 +235,158 @@ describe('startAndMountAdapters / adapter isolation', () => {
     await server.close();
   });
 
+  describe('a chunked body whose socket bytes pass the limit', () => {
+    let started = 0;
+    let exited = 0;
+    let dispatched = 0;
+
+    // Apply the built-in adapters' byte limit to the body after HTTP framing
+    async function listen(): Promise<{ port: number; server: FastifyInstance }> {
+      started = 0;
+      exited = 0;
+      dispatched = 0;
+      const server = Fastify({ logger: false });
+      const adapter = createFakeHttpAdapter({
+        mountPath: '/mcp',
+        handleHttp: async (req, res) => {
+          started += 1;
+          const read = await readCappedBody(req, MOUNT_BODY_LIMIT_BYTES);
+          exited += 1;
+          if (read.kind === 'ok') dispatched += 1;
+          if (!res.headersSent) res.writeHead(read.kind === 'ok' ? 200 : 413);
+          res.end();
+        },
+      });
+      await startAndMountAdapters({
+        server,
+        adapters: [adapter],
+        context: fakeContext(),
+        logger: NOOP_LOGGER,
+        clock,
+      });
+      await server.listen({ port: 0, host: '127.0.0.1' });
+      return { port: (server.server.address() as net.AddressInfo).port, server };
+    }
+
+    // Send headers first so the mount starts counting before the raw body
+    // arrives. Return the status line and socket so the caller can end the upload.
+    async function chunked(
+      port: number,
+      body: string,
+    ): Promise<{ status: string; socket: net.Socket }> {
+      const socket = net.connect(port, '127.0.0.1');
+      socket.on('error', () => {});
+      await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+      const before = started;
+      socket.write('POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n');
+      await vi.waitFor(() => expect(started).toBe(before + 1));
+      let received = '';
+      const status = new Promise<string>((resolve) => {
+        socket.on('data', (data) => {
+          received += data.toString('latin1');
+          if (received.includes('\r\n')) resolve(received.split('\r\n')[0] as string);
+        });
+        socket.on('close', () => resolve(received.split('\r\n')[0] ?? ''));
+      });
+      socket.write(body);
+      return { status: await status, socket };
+    }
+
+    const frame = (size: number): string => `${size.toString(16)}\r\n${'x'.repeat(size)}\r\n`;
+
+    // Frame 255 KiB as 1 KiB chunks so the decoded body fits and the final
+    // chunk pushes the socket count past the limit
+    it('runs a complete request whose body fits the limit', async () => {
+      const { port, server } = await listen();
+      const { status, socket } = await chunked(port, `${frame(1024).repeat(255)}0\r\n\r\n`);
+      socket.destroy();
+
+      expect(status).toBe('HTTP/1.1 200 OK');
+      expect(dispatched).toBe(1);
+      await server.close();
+    });
+
+    // Omit the final zero-length chunk so the socket count crosses the limit
+    // while the adapter is still reading the body
+    it('releases the reader it refuses, which keeps the mount answering', async () => {
+      const { port, server } = await listen();
+      for (let i = 0; i <= MOUNT_MAX_CONCURRENT_REQUESTS; i += 1) {
+        const { status, socket } = await chunked(port, frame(100).repeat(2600));
+        socket.destroy();
+        expect(status).toBe('HTTP/1.1 413 Payload Too Large');
+      }
+
+      await vi.waitFor(() => expect(exited).toBe(MOUNT_MAX_CONCURRENT_REQUESTS + 1));
+      const { status, socket } = await chunked(port, `${frame(2)}0\r\n\r\n`);
+      socket.destroy();
+      expect(status).toBe('HTTP/1.1 200 OK');
+      expect(dispatched).toBe(1);
+      await server.close();
+    });
+
+    it('never runs a request it refused, even when the client then finishes the body', async () => {
+      const { port, server } = await listen();
+      const { status, socket } = await chunked(port, frame(100).repeat(2600));
+      socket.write('0\r\n\r\n');
+      socket.end();
+
+      await vi.waitFor(() => expect(exited).toBe(1));
+      expect(status).toBe('HTTP/1.1 413 Payload Too Large');
+      expect(dispatched).toBe(0);
+      await server.close();
+    });
+
+    // Keep the client's write side open after the server's FIN so the test
+    // can exercise the rest of the close sequence
+    async function overLimit(port: number) {
+      const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+      const events: string[] = [];
+      let received = '';
+      socket.on('data', (data) => {
+        received += data.toString('latin1');
+      });
+      socket.on('end', () => events.push('end'));
+      socket.on('error', (error: NodeJS.ErrnoException) => events.push(`error ${error.code}`));
+      const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
+      await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+      socket.write('POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n');
+      await vi.waitFor(() => expect(started).toBe(1));
+      socket.write(frame(100).repeat(2600));
+      return { socket, events, closed, received: () => received };
+    }
+
+    it('closes a refusal in stages: Connection: close, a FIN, and no reset while the client still sends', async () => {
+      const { port, server } = await listen();
+      const upload = await overLimit(port);
+      await vi.waitFor(() => expect(upload.events).toContain('end'));
+      // Keep writing after the server's FIN to detect a premature reset
+      for (let i = 0; i < 10; i += 1) {
+        upload.socket.write(Buffer.alloc(16 * 1024, 'x'));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      upload.socket.end();
+      await upload.closed;
+
+      expect(upload.received()).toMatch(/^HTTP\/1\.1 413 Payload Too Large\r\n/);
+      expect(upload.received().toLowerCase()).toContain('\r\nconnection: close\r\n');
+      expect(upload.events).toEqual(['end']);
+      expect(dispatched).toBe(0);
+      await server.close();
+    });
+
+    // Leave the client's write side open to test whether the grace period
+    // expires and releases the blocked reader
+    it('closes a refused connection the client keeps open, which frees its slot', async () => {
+      const { port, server } = await listen();
+      const upload = await overLimit(port);
+
+      await vi.waitFor(() => expect(exited).toBe(1), { timeout: 5_000 });
+      expect(upload.events).toEqual(['end']);
+      upload.socket.destroy();
+      await server.close();
+    });
+  });
+
   it('sends a 413 naming the limit before destroying the connection, instead of a bare reset', async () => {
     const server = Fastify({ logger: false });
     const adapter = createFakeHttpAdapter({
@@ -299,17 +453,13 @@ describe('startAndMountAdapters / adapter isolation', () => {
         writeMore();
       });
 
-    // The destroy after `res.end()` can race the response and truncate it into
-    // a client-side error (accepted in adapters.ts). Retrying checks that the 413
-    // is reachable, not that every request wins the race under load.
-    let result: { status: number | undefined; body: string } | undefined;
-    for (let i = 0; i < 5 && result?.status !== 413; i += 1) {
-      result = await attempt();
+    // Check the full 413 on every attempt, including the limit in the body
+    for (let i = 0; i < 20; i += 1) {
+      const result = await attempt();
+      expect(result.status).toBe(413);
+      const parsed = JSON.parse(result.body) as { error?: { message?: string } };
+      expect(parsed.error?.message).toContain(String(MOUNT_BODY_LIMIT_BYTES));
     }
-
-    expect(result?.status).toBe(413);
-    const parsed = JSON.parse(result?.body ?? '{}') as { error?: { message?: string } };
-    expect(parsed.error?.message).toContain(String(MOUNT_BODY_LIMIT_BYTES));
 
     await server.close();
   });
@@ -463,9 +613,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       complete: boolean;
     }
 
-    // Flush headers, then send 64 KiB chunks until the response starts. The
-    // socket can close before the client receives a full 413, so the caller
-    // retries incomplete attempts.
+    // Flush headers, then send 64 KiB chunks until the response starts
     function upload(port: number, path: string): Promise<Answer> {
       return new Promise((resolve) => {
         const req = http.request({ host: '127.0.0.1', port, path, method: 'POST' });
@@ -510,7 +658,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       path: string,
       refuseTooLarge: NonNullable<HttpProtocolAdapter['refuseTooLarge']>,
       options: { logger?: Logger; startResponse?: boolean } = {},
-    ): Promise<Answer | undefined> {
+    ): Promise<Answer> {
       const server = Fastify({ logger: false });
       const draining = async (req: http.IncomingMessage, res: http.ServerResponse) => {
         if (options.startResponse === true) {
@@ -543,10 +691,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       await server.listen({ port: 0, host: '127.0.0.1' });
       const address = server.server.address();
       const port = typeof address === 'object' && address !== null ? address.port : 0;
-      let answer: Answer | undefined;
-      for (let i = 0; i < 5 && answer?.complete !== true; i += 1) {
-        answer = await upload(port, path);
-      }
+      const answer = await upload(port, path);
       await server.close();
       return answer;
     }
@@ -616,10 +761,9 @@ describe('startAndMountAdapters / adapter isolation', () => {
 
       // This status comes from the response already in progress
       expect(answer?.status).toBe(200);
-      // Retried uploads can hit the limit again. Check the warning by message.
-      expect(new Set(warn.mock.calls.map(([, message]) => message))).toEqual(
-        new Set(['Request body exceeded the mount body limit; connection closed']),
-      );
+      expect(warn.mock.calls.map(([, message]) => message)).toEqual([
+        'Request body exceeded the mount body limit; connection closed',
+      ]);
       expect(refuseTooLarge).not.toHaveBeenCalled();
     });
   });

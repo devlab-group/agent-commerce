@@ -554,22 +554,17 @@ describe('gateway refusals', () => {
     async (_label, headersFirst) => {
       const acp = await startAcpStack();
       stack = acp;
-      // Retry an incomplete reply because the socket can close before the
-      // client receives the full 413
-      let answer: Upload | undefined;
-      for (let i = 0; i < 5 && answer?.complete !== true; i += 1) {
-        answer = await upload(acp.url, headersFirst);
-      }
+      const answer = await upload(acp.url, headersFirst);
 
-      expect([answer?.status, answer?.complete]).toEqual([413, true]);
-      expect(answer?.headers['content-type']).toBe('application/json');
-      expect(JSON.parse(answer?.body ?? '{}')).toEqual({
+      expect([answer.status, answer.complete]).toEqual([413, true]);
+      expect(answer.headers['content-type']).toBe('application/json');
+      expect(JSON.parse(answer.body)).toEqual({
         type: 'invalid_request',
         code: 'request_body_too_large',
         message: 'The request body is too large.',
       });
-      expect(answer?.headers['request-id']).toBe(REQUEST_ID);
-      expect(answer?.headers['idempotency-key']).toBe(KEY);
+      expect(answer.headers['request-id']).toBe(REQUEST_ID);
+      expect(answer.headers['idempotency-key']).toBe(KEY);
       expect(acp.calls).toEqual([]);
     },
   );

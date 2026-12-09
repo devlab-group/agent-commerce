@@ -586,15 +586,22 @@ persistence must not fail the commerce flow.
     `Idempotency-Key` (checkout RFC §3.1).
 - In 2.12.0, an `HttpProtocolAdapter` can implement
   `refuseTooLarge(req, res, maxBytes)` to return a 413 in its own error
-  format. The gateway counts bytes on the socket for the adapter's mount
-  and fixed routes. When the count exceeds 256 KiB and response headers are
-  still unsent, it calls the method with the limit in `maxBytes`.
+  format. The gateway counts socket bytes for the mount and fixed routes.
+  If the count exceeds 256 KiB while the HTTP parser is still receiving the
+  request and response headers are unsent, the gateway calls the method with
+  the limit in `maxBytes`. A request that is already complete at the check
+  goes through the adapter's body limit, since the socket count includes
+  chunk framing.
   - The gateway logs exceptions from `refuseTooLarge` at `error`. It sends a
     413 JSON-RPC error if the method is absent or leaves response headers
     unsent. MCP and A2A use this default.
-  - The gateway closes the connection without waiting for the rest of the
-    upload. If the refusal has ended, it lets buffered response data reach
-    the OS before closing. If a response is still open, it closes immediately.
+  - The gateway detaches the HTTP parser and discards further upload bytes.
+    When the socket closes, it destroys the request so a pending body read
+    can exit.
+  - The refusal uses `Connection: close`. After flushing the response, the
+    gateway closes its write side and waits for the client's FIN or for a
+    two-second grace period to expire. It closes immediately if the
+    response is unfinished. See [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6).
   - ACP uses the same flat 413 `request_body_too_large` for both size limits.
     It echoes a usable `Request-Id` and, on POST requests, a valid
     `Idempotency-Key`.
