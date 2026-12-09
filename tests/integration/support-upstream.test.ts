@@ -30,7 +30,7 @@ describe('pinnedSources', () => {
     if (a2a.spec === undefined || extension?.spec === undefined) throw new Error('no a2a specs');
     a2a.spec.source.paths = ['specification/a2a.proto'];
     extension.spec.source.paths = ['spec/v0.1/spec.md'];
-    const records: SupportRecord[] = [readSupportRecord('acp'), a2a];
+    const records: SupportRecord[] = [readSupportRecord('mpp'), a2a];
 
     expect(pinnedSources(records)).toEqual([
       { label: 'a2a', ...a2a.spec.source },

@@ -50,6 +50,13 @@
     { "name": "evm sessions", "note": "A separate EVM draft, not an option of charge." },
     { "name": "discovery extension" }
   ],
+  "obligations": [
+    {
+      "requirement": "Set `recipient` to an EVM address the merchant controls.",
+      "spec": "draft-payment-intent-charge-00, `recipient`",
+      "note": "Settlement pays that address directly. The merchant keeps custody of the recipient account."
+    }
+  ],
   "deviations": [
     {
       "summary": "The EIP-3009 nonce is keccak256 of `JSON.stringify([id, realm])`, as `mppx` 0.13 derives it, not of `abi.encodePacked(id, realm)`; a credential using the draft's nonce fails with `wrong_nonce`.",

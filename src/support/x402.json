@@ -123,6 +123,13 @@
       "feature": "sharp-labs"
     }
   ],
+  "obligations": [
+    {
+      "requirement": "Set `payTo` on each offer to an account the merchant controls on that network.",
+      "spec": "x402 v2, `PaymentRequirements.payTo`",
+      "note": "Settlement pays that account directly, and the merchant keeps custody of it. Before accepting payments, ensure the recipient's associated USDC token account exists on Solana. On NEAR, register the recipient for storage with the token contract."
+    }
+  ],
   "deviations": [],
   "combinations": [
     {

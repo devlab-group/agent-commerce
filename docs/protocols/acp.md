@@ -228,18 +228,77 @@ Discovery is public while ACP is enabled and uses
 locale and intervention metadata appears only when configured. Tokens, backend
 URLs, resource ids and database paths are excluded.
 
+## Order webhooks
+
+The merchant backend sends `order_create` and `order_update` events to the
+agent platform's webhook receiver (checkout RFC §2.3). It has the full order,
+including changes after checkout such as shipping, refunds and adjustments.
+Use one sender per order so the backend can send `order_create` before its
+updates. Events from independent senders can arrive out of sequence.
+
+- Send `POST {receiver}/agentic_checkout/webhooks/order_events` with
+  `Content-Type: application/json`. Set `type` to the event name and put the
+  full order in `data`. Receivers must accept unfamiliar event types.
+- Set `Merchant-Signature` to `t=<unix seconds>,v1=<64 hex digits>`. Compute
+  `v1` with HMAC-SHA256 and the shared secret over `<t>.<raw body>`, using
+  the exact bytes you send. The receiver returns 401 if the signature is
+  missing, malformed or invalid, or if the timestamp falls outside its
+  allowed window. The recommended tolerance is 300 seconds.
+
+See the pinned [webhook specification](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/6b828681206f1f98a3faba978610ced66770d2ae/spec/2026-04-17/openapi/openapi.agentic_checkout_webhook.yaml).
+
+```ts
+import { createHmac } from 'node:crypto';
+
+export function merchantSignature(secret: string, unixSeconds: number, rawBody: string): string {
+  const v1 = createHmac('sha256', secret).update(`${unixSeconds}.${rawBody}`).digest('hex');
+  return `t=${unixSeconds},v1=${v1}`;
+}
+```
+
+The snippet reads the secret as UTF-8. The specification leaves the encoding
+open, so agree on it with the agent platform. To reproduce the example, use
+the secret `not-a-real-webhook-secret`, the timestamp `1709123456` and the
+single-line body below with no trailing newline.
+
+```json
+{"type":"order_create","data":{"type":"order","id":"ord_123","checkout_session_id":"checkout_session_123","permalink_url":"https://example.com/orders/123","status":"created"}}
+```
+
+The signed request carries this header.
+
+```text
+Merchant-Signature: t=1709123456,v1=c3c34d6215e5481071cecaf469de061121477522de26cb110497cef315c9d9eb
+```
+
+## Merchant obligations
+
+<!-- support-record:begin obligations -->
+
+- **ACP RFC §3.1, §7**: Serve the ACP routes over HTTPS with TLS 1.3. Terminate TLS in front of the gateway, which listens on HTTP.
+- **ACP RFC §3.1, §4.2, §10**: Return the full, authoritative checkout session for each successful checkout request. Express monetary amounts as integers in minor units. The gateway checks successful merchant responses against the vendored schema, including integer amount fields.
+- **ACP RFC §2.2, §4.4**: When checkout completes, create an order and return `status: completed` with `order.id`, `order.checkout_session_id` and `order.permalink_url`. A completion response with `status: completed` and a missing order field produces `processing_error`.
+- **ACP RFC §4.3, §4.5**: Return 404 for an unknown session. Return 405 when asked to cancel a completed or canceled session. The gateway relays both statuses.
+- **ACP RFC §4.4, §8**: When checkout requires authentication such as 3D Secure, set `status: authentication_required` and include `authentication_metadata`. In that state, reject completion without `authentication_result` with a 4xx error of type `invalid_request`, code `requires_3ds` and `param` set to `$.authentication_result`. The gateway relays those fields from a valid merchant error. The merchant enforces when authentication metadata is required.
+- **ACP RFC §4.4**: Use your payment handler to process `payment_data`. The gateway forwards `payment_data` in the completion request body.
+- **ACP RFC §8**: Use an ISO 4217 code for `currency`. Each `selected_fulfillment_options[].option_id` you supply must match an entry in `fulfillment_options`. The merchant must enforce both checks.
+- **ACP RFC §2.3, §7; webhook OpenAPI**: Send `order_create` and `order_update` events to the agent platform's webhook receiver with a `Merchant-Signature` header. See [Order webhooks](#order-webhooks).
+
+<!-- support-record:end -->
+
 ## Pins
 
 <!-- support-record:begin pins -->
 
-| Pin                                                              | Value                                                                                                                                                                                  |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pinned revision                                                  | stable snapshot `2026-04-17`; REST binding                                                                                                                                             |
-| Upstream source                                                  | [`agentic-commerce-protocol/agentic-commerce-protocol@6b828681`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/tree/6b828681206f1f98a3faba978610ced66770d2ae) |
-| Declared stable upstream                                         | no                                                                                                                                                                                     |
-| Upstream wording                                                 | "currently in `beta`" (read 2026-11-17)                                                                                                                                                |
-| `src/protocols/acp/spec/2026-04-17/schema.agentic_checkout.json` | vendored from `6b828681`                                                                                                                                                               |
-| `tests/fixtures/acp/2026-04-17`                                  | vendored from `6b828681`                                                                                                                                                               |
+| Pin                                                              | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pinned revision                                                  | stable snapshot `2026-04-17`; REST binding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Upstream source                                                  | [`agentic-commerce-protocol/agentic-commerce-protocol@6b828681`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/tree/6b828681206f1f98a3faba978610ced66770d2ae)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Upstream files                                                   | [`spec/2026-04-17/json-schema/schema.agentic_checkout.json`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/6b828681206f1f98a3faba978610ced66770d2ae/spec/2026-04-17/json-schema/schema.agentic_checkout.json), [`spec/2026-04-17/openapi/openapi.agentic_checkout_webhook.yaml`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/6b828681206f1f98a3faba978610ced66770d2ae/spec/2026-04-17/openapi/openapi.agentic_checkout_webhook.yaml), [`rfcs/rfc.agentic_checkout.md`](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/6b828681206f1f98a3faba978610ced66770d2ae/rfcs/rfc.agentic_checkout.md) |
+| Declared stable upstream                                         | no                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Upstream wording                                                 | "currently in `beta`" (read 2026-12-09)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/protocols/acp/spec/2026-04-17/schema.agentic_checkout.json` | vendored from `6b828681`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `tests/fixtures/acp/2026-04-17`                                  | vendored from `6b828681`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 <!-- support-record:end -->
 
@@ -267,7 +326,7 @@ The ACP descriptor in `GET /.well-known/agent-commerce` lists these names in
 - `delegate_payment`
 - `delegate_authentication`
 - `ACP MCP transport binding`
-- `webhooks`: The merchant backend sends ACP order webhooks itself.
+- `webhook delivery by the gateway (the merchant backend sends order webhooks)`: See [Order webhooks](#order-webhooks) for the signing format.
 - `outbound merchant-to-agent delivery`
 - `ACP client role`
 - `Signature header verification`: The adapter forwards the header to the merchant unverified.

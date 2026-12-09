@@ -99,6 +99,14 @@ another payer returns 422 `Unprocessable Content`, following section 2.7 of
 
 [http.md](http.md) lists the redelivery headers.
 
+## Merchant obligations
+
+<!-- support-record:begin obligations -->
+
+- **draft-payment-intent-charge-00, `recipient`**: Set `recipient` to an EVM address the merchant controls. Settlement pays that address directly. The merchant keeps custody of the recipient account.
+
+<!-- support-record:end -->
+
 ## Pins
 
 <!-- support-record:begin pins -->

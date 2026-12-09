@@ -53,7 +53,7 @@
     {
       "name": "ACP unsupported",
       "status": "INFO",
-      "detail": "carts service, feed service, standalone orders service, delegate_payment, delegate_authentication, ACP MCP transport binding, webhooks, outbound merchant-to-agent delivery, ACP client role, Signature header verification, Timestamp replay-window verification, discount extension, general ACP extension framework, multiple ACP API versions, seller-backed payment handler integration"
+      "detail": "carts service, feed service, standalone orders service, delegate_payment, delegate_authentication, ACP MCP transport binding, webhook delivery by the gateway (the merchant backend sends order webhooks), outbound merchant-to-agent delivery, ACP client role, Signature header verification, Timestamp replay-window verification, discount extension, general ACP extension framework, multiple ACP API versions, seller-backed payment handler integration"
     },
     {
       "name": "AP2",
