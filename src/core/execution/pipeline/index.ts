@@ -420,8 +420,8 @@ export function createExecutionPipeline(
 // Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt
 const RECEIPT_STORE_FAILURE = 'authorization-receipt';
 
-// Reserve `signedReceipt` for the pipeline. With an issuer, write `null`
-// when no receipt was signed so redelivery skips the 2.11.0 fallback.
+// Reserve `signedReceipt` for the pipeline. With an issuer, use `null` when
+// no receipt was signed so redelivery skips the 2.11.0 `receipt` fallback.
 function withReceipt(
   record: AuthorizationRecord,
   hasIssuer: boolean,

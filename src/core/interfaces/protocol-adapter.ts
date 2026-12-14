@@ -72,8 +72,9 @@ export interface HttpProtocolAdapter extends ProtocolAdapter {
    *
    * Write the complete response before returning. The response should set
    * `Retry-After` to `retryAfterSeconds`. The gateway sends a 503 `GATEWAY_BUSY`
-   * envelope if this method is absent or leaves the response headers unsent,
-   * including if it throws before sending them.
+   * envelope if this method is absent or sends no headers, even if it throws.
+   * If the method sends headers and leaves the response open, the gateway
+   * ends the response on return or destroys it after an exception.
    */
   refuseBusy?(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void;
   /**

@@ -93,6 +93,14 @@ function receiptsCheck(ap2: EnabledAp2Config, live: Ap2LiveDocument): DoctorChec
     'authorization.ap2.receipts.signingKey',
   );
   const local = `iss=${settings.issuer}, kid=${kid}`;
+  // The gateway answered discovery, so warn about its unreadable receipt metadata
+  if (published === 'unreadable' && live.body !== undefined) {
+    return {
+      name,
+      status: 'WARN',
+      detail: `Doctor could not read the Checkout Receipt metadata from ${at}. Local config enables Checkout Receipts (${RECEIPTS_STATUS}), ${local}.`,
+    };
+  }
   if (published === 'unreadable') {
     return {
       name,

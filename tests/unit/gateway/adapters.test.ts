@@ -324,6 +324,41 @@ describe('startAndMountAdapters / adapter isolation', () => {
       await server.close();
     });
 
+    // Stopping mid-body can leave Node's keep-alive socket paused and stall later requests
+    it('answers every request on a keep-alive connection after uploads over the cap', async () => {
+      const { port, server } = await listen();
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const send = (size: number) =>
+        new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            {
+              port,
+              host: '127.0.0.1',
+              method: 'POST',
+              path: '/mcp',
+              agent,
+              headers: { 'content-length': size },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve(res.statusCode ?? 0));
+            },
+          );
+          req.setTimeout(3_000, () => req.destroy(new Error(`no answer to a ${size}-byte upload`)));
+          req.on('error', reject);
+          req.end(Buffer.alloc(size, 0x78));
+        });
+      const over = MOUNT_BODY_LIMIT_BYTES + 300_000;
+
+      const statuses: number[] = [];
+      for (const size of [over, over, over, 2]) statuses.push(await send(size));
+
+      expect(statuses).toEqual([413, 413, 413, 200]);
+      expect(dispatched).toBe(1);
+      agent.destroy();
+      await server.close();
+    });
+
     it('never runs a request it refused, even when the client then finishes the body', async () => {
       const { port, server } = await listen();
       const { status, socket } = await chunked(port, frame(100).repeat(2600));
@@ -520,12 +555,12 @@ describe('startAndMountAdapters / adapter isolation', () => {
   describe('an adapter that answers its own busy refusal', () => {
     const ROUTE = '/.well-known/fake.json';
 
-    // Fill the adapter's capacity at the mount, send the excess request to
-    // `url`, then release the requests already in flight
-    async function refused(
-      url: string,
+    // Hold every slot on the mount until `release` finishes the requests
+    // and closes the server
+    async function filled(
       refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>,
       logger: Logger = NOOP_LOGGER,
+      listen = false,
     ) {
       const server = Fastify({ logger: false });
       let entered = 0;
@@ -549,18 +584,34 @@ describe('startAndMountAdapters / adapter isolation', () => {
         logger,
         clock,
       });
+      if (listen) await server.listen({ port: 0, host: '127.0.0.1' });
       const inFlight = Array.from({ length: MOUNT_MAX_CONCURRENT_REQUESTS }, () =>
         server.inject({ method: 'POST', url: '/acp/x', payload: '{}' }),
       );
       await vi.waitFor(() => expect(entered).toBe(MOUNT_MAX_CONCURRENT_REQUESTS));
+      return {
+        server,
+        entered: () => entered,
+        release: async () => {
+          for (const release of releasers) release();
+          await Promise.all(inFlight);
+          await server.close();
+        },
+      };
+    }
 
+    // Exercise the busy response on the mount or the adapter's fixed route
+    async function refused(
+      url: string,
+      refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>,
+      logger: Logger = NOOP_LOGGER,
+    ) {
+      const { server, entered, release } = await filled(refuseBusy, logger);
       const busy = await server.inject(
         url === ROUTE ? { method: 'GET', url } : { method: 'POST', url, payload: '{}' },
       );
-      const enteredWhenRefused = entered;
-      for (const release of releasers) release();
-      await Promise.all(inFlight);
-      await server.close();
+      const enteredWhenRefused = entered();
+      await release();
       return { busy, enteredWhenRefused };
     }
 
@@ -601,6 +652,96 @@ describe('startAndMountAdapters / adapter isolation', () => {
       expect(busy.headers['retry-after']).toBe('1');
       expect(JSON.parse(busy.body)).toMatchObject({ code: 'GATEWAY_BUSY', retryable: true });
       expect(error.mock.calls.map(([, message]) => message)).toEqual(logged);
+    });
+
+    // Use a real socket to check whether the refusal sends the terminating
+    // chunk (`0\r\n\r\n`) or closes the connection mid-response
+    async function refusedOverSocket(refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>) {
+      const { server, release } = await filled(refuseBusy, NOOP_LOGGER, true);
+      const port = (server.server.address() as net.AddressInfo).port;
+      const socket = net.connect(port, '127.0.0.1');
+      const seen = { received: '', closed: false };
+      socket.on('data', (data) => {
+        seen.received += data.toString('latin1');
+      });
+      socket.on('close', () => {
+        seen.closed = true;
+      });
+      socket.on('error', () => {});
+      socket.write('POST /acp/x HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}');
+      return { seen, socket, release };
+    }
+
+    it('ends a refusal that returns without ending its response', async () => {
+      const { seen, socket, release } = await refusedOverSocket((_req, res) => {
+        res.writeHead(503, { 'content-type': 'text/plain' });
+        res.write('busy');
+      });
+
+      await vi.waitFor(() => expect(seen.received.endsWith('0\r\n\r\n')).toBe(true));
+      expect(seen.received).toMatch(/^HTTP\/1\.1 503 [\s\S]*\r\n\r\n4\r\nbusy\r\n0\r\n\r\n$/);
+      socket.destroy();
+      await release();
+    });
+
+    // The mount checks capacity before applying the body limit. Even a
+    // refusal that requests keep-alive must stop parsing the unread body.
+    const keepingAlive: NonNullable<HttpProtocolAdapter['refuseBusy']> = (_req, res, seconds) => {
+      res.writeHead(503, { connection: 'keep-alive', 'retry-after': String(seconds) });
+      res.end('busy');
+    };
+
+    it.each([
+      ['its own answer', answering, 'close'],
+      ['the GATEWAY_BUSY envelope', () => {}, 'close'],
+      ['an answer that asks for keep-alive', keepingAlive, 'keep-alive'],
+    ])(
+      'closes the connection after %s instead of reading the upload',
+      async (_label, refuseBusy, connection) => {
+        const { server, release } = await filled(refuseBusy, NOOP_LOGGER, true);
+        const port = (server.server.address() as net.AddressInfo).port;
+        // Let the client continue writing after the server sends FIN
+        const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+        const events: string[] = [];
+        let received = '';
+        socket.on('data', (data) => {
+          received += data.toString('latin1');
+        });
+        socket.on('end', () => events.push('end'));
+        socket.on('error', (error: NodeJS.ErrnoException) => events.push(`error ${error.code}`));
+        const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
+        const chunk = `4000\r\n${'x'.repeat(0x4000)}\r\n`;
+        socket.write(
+          `POST /acp/x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n${chunk}`,
+        );
+
+        await vi.waitFor(() => expect(events).toContain('end'));
+        // Continue the upload to check that the connection closes without a reset
+        for (let i = 0; i < 10; i += 1) {
+          socket.write(chunk);
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        socket.end();
+        await closed;
+
+        expect(received).toMatch(/^HTTP\/1\.1 503 /);
+        expect(received.toLowerCase()).toContain(`\r\nconnection: ${connection}\r\n`);
+        expect(events).toEqual(['end']);
+        await release();
+      },
+    );
+
+    it('closes the connection when the refusal throws after sending headers', async () => {
+      const { seen, release } = await refusedOverSocket((_req, res) => {
+        res.writeHead(503, { 'content-type': 'text/plain' });
+        res.write('busy');
+        throw new Error('half-written refusal');
+      });
+
+      await vi.waitFor(() => expect(seen.closed).toBe(true));
+      // A missing terminating chunk tells the client the response is incomplete
+      expect(seen.received.endsWith('0\r\n\r\n')).toBe(false);
+      await release();
     });
   });
 

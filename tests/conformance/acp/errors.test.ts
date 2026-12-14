@@ -23,6 +23,7 @@ import {
   COMPLETE_REQUEST,
   CREATE_REQUEST,
   startAcpStack,
+  UPDATE_REQUEST,
 } from './support/gateway';
 
 let stack: AcpStack | undefined;
@@ -246,6 +247,40 @@ describe('merchant failures', () => {
     expect(result.status).toBe(405);
     expect(result.body['code']).toBe('checkout_session_not_cancelable');
     expect(JSON.stringify(result.body)).not.toContain('already shipped');
+  });
+
+  // A merchant 405 leaves no method to list in `Allow` on a POST-only route
+  it.each([
+    ['cancel', 'POST', '/acp/checkout_sessions/cs_abc123/cancel', {}, ''],
+    ['update', 'POST', '/acp/checkout_sessions/cs_abc123', UPDATE_REQUEST, 'GET'],
+    ['read', 'GET', '/acp/checkout_sessions/cs_abc123', undefined, 'POST'],
+  ])(
+    'answers a merchant 405 on %s with the methods the route has left in Allow',
+    async (_label, method, path, body, allow) => {
+      stack = await startAcpStack();
+      stack.nextReply({ status: 405, body: { detail: 'session ended' } });
+      const result = await acpFetch(stack, path, {
+        method,
+        ...(body !== undefined ? { body } : {}),
+      });
+
+      expect(result.status).toBe(405);
+      expect(result.headers.get('allow')).toBe(allow);
+    },
+  );
+
+  it('keeps Allow on a replayed merchant 405', async () => {
+    stack = await startAcpStack();
+    stack.nextReply({ status: 405, body: { detail: 'already shipped' } });
+    const headers = acpHeaders({ 'idempotency-key': 'idem-405-replay' });
+    const path = '/acp/checkout_sessions/cs_abc123/cancel';
+    await acpFetch(stack, path, { headers, body: {} });
+    const replay = await acpFetch(stack, path, { headers, body: {} });
+
+    expect(replay.status).toBe(405);
+    expect(replay.headers.get('idempotent-replayed')).toBe('true');
+    expect(replay.headers.get('allow')).toBe('');
+    expect(stack.calls).toHaveLength(1);
   });
 
   it('refuses a retry after a merchant 5xx instead of running the operation twice', async () => {

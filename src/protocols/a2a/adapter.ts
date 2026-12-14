@@ -296,7 +296,12 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
         return;
       }
       if (req.method !== 'GET') {
-        this.writeJson(res, 405, { error: 'Method not allowed. The Agent Card is read-only.' });
+        this.writeJson(
+          res,
+          405,
+          { error: 'Method not allowed. The Agent Card is read-only.' },
+          { allow: 'GET' },
+        );
         return;
       }
       const cacheHeaders = { 'cache-control': AGENT_CARD_CACHE_CONTROL, etag: this.cardEtag };
@@ -335,6 +340,7 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
             JSONRPC_INVALID_REQUEST,
             'Method not allowed. This endpoint only accepts POST.',
           ),
+          { allow: 'POST' },
         );
         return;
       }
@@ -410,6 +416,22 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
         jsonRpcError(requestId, JSONRPC_INTERNAL_ERROR, 'Internal server error.'),
       );
     }
+  }
+
+  /**
+   * Return a JSON-RPC error for a busy POST and the Agent Card error format
+   * for other methods
+   */
+  refuseBusy(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void {
+    const message = 'Too many requests are in progress; retry shortly.';
+    this.writeJson(
+      res,
+      503,
+      req.method === 'POST'
+        ? jsonRpcError(null, JSONRPC_INTERNAL_ERROR, message)
+        : { error: message },
+      { 'retry-after': String(retryAfterSeconds) },
+    );
   }
 
   private async dispatch(

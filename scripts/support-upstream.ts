@@ -83,7 +83,10 @@ export async function compareSource(
     return undetermined(`GitHub unreachable: ${error instanceof Error ? error.message : error}`);
   }
   if (!response.ok) return undetermined(`GitHub answered ${response.status} for ${url}`);
-  const comparison = (await response.json()) as Comparison;
+  const comparison = (await response.json().catch(() => undefined)) as Comparison | undefined;
+  if (typeof comparison !== 'object' || comparison === null) {
+    return undetermined(`GitHub answered ${response.status} without a JSON object for ${url}`);
+  }
   if (comparison.status !== 'ahead' && comparison.status !== 'identical') {
     return undetermined(
       `the pinned commit is not on the default branch (comparison status "${comparison.status}")`,

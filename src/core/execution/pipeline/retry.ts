@@ -458,9 +458,9 @@ export function createRetryGate(ctx: PipelineContext): RetryGate {
     };
   }
 
-  // Expose a stored signed receipt only if the provider for that method still
-  // has an issuer. Providers can use the 2.11.0 `receipt` key for their own
-  // data, so consult it only when `signedReceipt` is absent.
+  // Expose the stored signed receipt only if the provider still has an issuer.
+  // Fall back to the 2.11.0 `receipt` field only when `signedReceipt` is absent,
+  // since providers can use `receipt` for their own data.
   function redeliveredReceipt(receipt: CommerceReceipt): CommerceReceipt {
     const authorization = receipt.authorization;
     const metadata = authorization?.metadata;

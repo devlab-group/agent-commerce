@@ -2291,11 +2291,12 @@ describe('runDoctor: AP2', () => {
         'no keys',
         { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: [] } } } },
       ],
-    ])('reports %s as unreadable, without blaming reachability', async (_label, body) => {
-      const check = await receiptsCheck(receipts, body);
-      expect(check?.status).toBe('INFO');
-      expect(check?.detail).toContain("the gateway's receipt key could not be read");
-      expect(check).not.toHaveProperty('undetermined');
+    ])('warns about %s, without blaming reachability', async (_label, body) => {
+      expect(await receiptsCheck(receipts, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'WARN',
+        detail: `Doctor could not read the Checkout Receipt metadata from the gateway at ${GATEWAY}. Local config enables Checkout Receipts (experimental), iss=${ISSUER}, kid=${kid}.`,
+      });
     });
 
     it('never prints the private key', async () => {

@@ -102,6 +102,16 @@ describe('compareSource', () => {
       'GitHub unreachable: fetch failed',
     ],
     [
+      'GitHub answers 200 with an HTML page',
+      vi.fn<typeof fetch>(async () => new Response('<html>unicorn</html>', { status: 200 })),
+      `GitHub answered 200 without a JSON object for ${COMPARE_URL}`,
+    ],
+    [
+      'GitHub answers 200 with JSON null',
+      answering(null),
+      `GitHub answered 200 without a JSON object for ${COMPARE_URL}`,
+    ],
+    [
       'the pinned commit is not on the default branch',
       answering({ ...ahead(5, []), status: 'diverged' }),
       'the pinned commit is not on the default branch (comparison status "diverged")',

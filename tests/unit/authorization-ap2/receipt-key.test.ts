@@ -140,6 +140,14 @@ describe('checkReceiptIssuer', () => {
     'https://merchant.example/caf%C3%A9',
     // `/` and `?` in a query and a fragment
     'https://merchant.example/p?q=a/b?c#f/g?h',
+    // Valid RFC 3986 URIs the WHATWG URL parser refuses
+    'https://merchant.example:99999',
+    'https://a%20b.example',
+    'https://[v1.fe80]/',
+    'https://xn--a.example',
+    // IPv6 hosts with an embedded IPv4 address or a port above 65535
+    'https://[::ffff:192.0.2.1]/',
+    'https://[::1]:99999/',
   ])('accepts %s without a warning', (issuer) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -155,6 +163,12 @@ describe('checkReceiptIssuer', () => {
     ['a value with a space', 'merchant: prod'],
     ['a URL with a space in its host', 'https://exa mple.com'],
     ['a blank value', '  '],
+    // Brackets require a valid IPv6 address or IPvFuture literal (RFC 3986 §3.2.2)
+    ['an IPv6 literal with two ::', 'https://[::1::2]/'],
+    ['an IP literal with one number', 'https://[1]/'],
+    ['an IPv4 address in brackets', 'https://[192.0.2.1]/'],
+    ['an IP literal with non-hex letters', 'https://[zz]/'],
+    ['an IP literal of sub-delims', 'https://[!!]/'],
   ])('refuses %s', (_label, issuer) => {
     expect(() => checkReceiptIssuer(issuer, 'authorization.ap2.receipts.issuer')).toThrow(
       expect.objectContaining({
@@ -176,6 +190,7 @@ describe('checkReceiptIssuer', () => {
     ['brackets after a path that ends in userinfo', 'https://merchant.example/b@[::1]'],
     ['brackets in a query', 'https://merchant.example/?q=[1]'],
     ['a second #', 'https://merchant.example/a#b#c'],
+    ['a second @ in the authority', 'https://a@b@merchant.example'],
   ])('accepts %s with a warning', (_label, issuer) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

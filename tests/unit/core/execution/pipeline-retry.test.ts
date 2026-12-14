@@ -124,6 +124,8 @@ interface Setup {
   readonly authorization?: boolean;
   readonly receipts?: AuthorizationReceiptIssuer;
   readonly verifyBarrier?: Promise<void>;
+  // Override the method returned by verification
+  readonly verifiedMethod?: string;
 }
 
 function setup(options: Setup = {}) {
@@ -136,9 +138,12 @@ function setup(options: Setup = {}) {
   const logger = recordingLogger();
   const auth = createFakeAuthorizationProvider();
   const verifyAndReserve = auth.verifyAndReserve.bind(auth);
-  auth.verifyAndReserve = (ctx) => {
+  auth.verifyAndReserve = async (ctx) => {
     calls.ap2 += 1;
-    return verifyAndReserve(ctx);
+    const verification = await verifyAndReserve(ctx);
+    return options.verifiedMethod === undefined
+      ? verification
+      : { ...verification, method: options.verifiedMethod as 'ap2' };
   };
   const withReceipts =
     options.receipts !== undefined ? Object.assign(auth, { receipts: options.receipts }) : auth;
@@ -463,6 +468,25 @@ describe.each([
     expect(again.redelivered).toBe(true);
     expect(again.receipt.authorization?.metadata).toMatchObject({ receipt: 'jws-legacy' });
     expect(authorizationReceiptOf(again)).toBe(expected);
+  });
+
+  // Simulate a provider returning a method outside the `AuthorizationMethodName` type
+  it('redelivers the signed receipt of a provider whose verified method is not its name', async () => {
+    const { pipeline } = setup({
+      settleAfterBackend,
+      authorization: true,
+      receipts: issuer,
+      verifiedMethod: 'ap2-custom',
+      resource: { authorization: { required: ['ap2'] } },
+    });
+    const authorization = { method: 'ap2', payload: 'mandate' } as const;
+    const first = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    const again = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    expect(first.receipt.authorization?.method).toBe('ap2');
+    expect(again.redelivered).toBe(true);
+    expect(authorizationReceiptOf(again)).toBe('jws-1');
   });
 
   it('serves a fresh proof from the same payer, verifying it with no AP2 or settle', async () => {
