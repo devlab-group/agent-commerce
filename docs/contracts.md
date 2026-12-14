@@ -800,6 +800,8 @@ persistence must not fail the commerce flow.
     `AuthorizationMethodName` type, redelivery could omit the signed receipt
     and `reconcile` could report `provider_not_enabled` when aligning the
     hold.
+  - Discovery includes each optional receipt key field (`alg` and `use`)
+    when its value is a string.
   - The issuer syntax check reads the authority as `[userinfo@]host[:port]`
     (RFC 3986 §3.2). A second raw `@` in the authority fails that check.
     For example, `https://a@b@merchant.example` passes the compatibility

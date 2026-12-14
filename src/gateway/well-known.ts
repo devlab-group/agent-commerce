@@ -249,8 +249,9 @@ function publicQuote(providers: readonly PaymentProvider[]): WellKnownX402Quote 
   return { issuer, requestScheme, extension, status: QUOTE_STATUS };
 }
 
-// Discovery is unauthenticated, so copy the public JWK fields explicitly.
-// Omit incomplete receipt metadata so the rest of the document is still available.
+// Discovery is unauthenticated, so copy only the public JWK fields we publish.
+// Include `alg` and `use` when they are strings (RFC 7517 §4.2, §4.4). If
+// required receipt metadata is missing or malformed, serve the rest of discovery.
 function publicReceipts(
   providers: readonly AuthorizationProvider[],
 ): WellKnownAp2Receipts | undefined {
@@ -261,7 +262,15 @@ function publicReceipts(
   if (typeof issuer !== 'string' || !isRecord(publicKey)) return undefined;
   const { kty, crv, x, y, kid, alg, use } = publicKey;
   if (![kty, crv, x, y, kid].every((member) => typeof member === 'string')) return undefined;
-  const key = { kty, crv, x, y, kid, alg, use } as Ap2ReceiptPublicKey;
+  const key = {
+    kty,
+    crv,
+    x,
+    y,
+    kid,
+    ...(typeof alg === 'string' ? { alg } : {}),
+    ...(typeof use === 'string' ? { use } : {}),
+  } as Ap2ReceiptPublicKey;
   return { issuer, keys: [key], status: RECEIPTS_STATUS };
 }
 

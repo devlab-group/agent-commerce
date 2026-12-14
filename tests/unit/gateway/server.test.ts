@@ -402,7 +402,7 @@ describe('createGateway HTTP surface', () => {
     expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
   });
 
-  it('publishes AP2 receipt metadata only when the issuer and required key fields are strings', async () => {
+  it('publishes AP2 receipt metadata only when the issuer and required key fields are strings, and alg and use only as strings', async () => {
     const publicKey = {
       kty: 'EC',
       crv: 'P-256',
@@ -468,6 +468,15 @@ describe('createGateway HTTP surface', () => {
       expect(document).toHaveProperty('authorizationProviders');
       expect(document).not.toHaveProperty('authorization');
     }
+    // Publish the key even when discovery has to omit malformed `alg` and `use` values
+    const { alg: _alg, use: _use, ...required } = publicKey;
+    const loose = await wellKnown(
+      ap2({
+        issuer: 'https://merchant.example',
+        publicKey: { ...publicKey, alg: { injected: true }, use: 7 },
+      }),
+    );
+    expect(loose.authorization.ap2.receipts.keys).toEqual([required]);
   });
 
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {
