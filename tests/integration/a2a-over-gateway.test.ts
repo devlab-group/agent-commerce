@@ -7,10 +7,12 @@
  * Fakes: ReceiptStore and BackendExecutor. The adapter and the gateway are the
  * real ones.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import net from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayConfig } from '../../src/config';
 import type { BackendExecutor } from '../../src/core';
 import { createGateway, type GatewayInstance } from '../../src/gateway';
+import { MOUNT_MAX_CONCURRENT_REQUESTS } from '../../src/gateway/adapters';
 import { createA2aAdapter } from '../../src/protocols/a2a';
 import type { A2aAgentCard, A2aTask } from '../../src/protocols/a2a/types';
 import { createMcpAdapter } from '../../src/protocols/mcp';
@@ -510,5 +512,89 @@ describe('A2A adapter isolation', () => {
       sendMessage({ resource: 'weather_basic', input: { city: 'Berlin' } }),
     );
     expect(body.result?.task?.status.state).toBe('TASK_STATE_COMPLETED');
+  });
+});
+
+describe('busy refusals over the real gateway', () => {
+  const BUSY = 'Too many requests are in progress; retry shortly.';
+
+  interface Answer {
+    status: number;
+    headers: Headers;
+    body: unknown;
+  }
+
+  async function call(base: string, path: string, init: RequestInit = {}): Promise<Answer> {
+    const res = await fetch(`${base}${path}`, init);
+    const text = await res.text();
+    return { status: res.status, headers: res.headers, body: JSON.parse(text) as unknown };
+  }
+
+  const post = (base: string, path: string) =>
+    call(base, path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'a2a-version': '1.0' },
+      body: '{}',
+    });
+
+  // Open requests without sending their bodies so they hold the adapter's slots.
+  // Probe the mount until it returns a busy response.
+  async function fill(base: string, path: string, held: net.Socket[]): Promise<Answer> {
+    const { hostname, port } = new URL(base);
+    for (let i = 0; i < MOUNT_MAX_CONCURRENT_REQUESTS; i += 1) {
+      const socket = net.connect(Number(port), hostname);
+      socket.on('error', () => {});
+      socket.write(
+        `POST ${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n`,
+      );
+      held.push(socket);
+    }
+    let busy: Answer | undefined;
+    await vi.waitFor(async () => {
+      busy = await post(base, path);
+      expect(busy.status).toBe(503);
+    });
+    return busy as Answer;
+  }
+
+  async function listening(): Promise<string> {
+    const gw = await startGateway();
+    return gw.server.listen({ port: 0, host: '127.0.0.1' });
+  }
+
+  it.each([
+    ['MCP', '/mcp'],
+    ['A2A', '/a2a'],
+  ])('answers an excess %s request with a JSON-RPC error and Retry-After', async (_label, path) => {
+    const base = await listening();
+    const held: net.Socket[] = [];
+    try {
+      const busy = await fill(base, path, held);
+
+      expect(busy.headers.get('retry-after')).toBe('1');
+      expect(busy.headers.get('content-type')).toBe('application/json');
+      expect(busy.body).toEqual({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32603, message: BUSY },
+      });
+    } finally {
+      for (const socket of held) socket.destroy();
+    }
+  });
+
+  it('answers the Agent Card route in its own error shape while A2A is full', async () => {
+    const base = await listening();
+    const held: net.Socket[] = [];
+    try {
+      await fill(base, '/a2a', held);
+      const card = await call(base, '/.well-known/agent-card.json');
+
+      expect(card.status).toBe(503);
+      expect(card.headers.get('retry-after')).toBe('1');
+      expect(card.body).toEqual({ error: BUSY });
+    } finally {
+      for (const socket of held) socket.destroy();
+    }
   });
 });

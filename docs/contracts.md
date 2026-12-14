@@ -578,9 +578,9 @@ persistence must not fail the commerce flow.
   its own error format. The adapter's mount and fixed routes share a limit
   of 20 in-flight requests. The gateway calls the method before reading the
   request body and passes `1` as `retryAfterSeconds`.
-  - The gateway logs exceptions from `refuseBusy` at `error`. It sends the
-    standard 503 `GATEWAY_BUSY` envelope with `Retry-After: 1` if the method
-    is absent or leaves response headers unsent. MCP and A2A use this default.
+  - The gateway logs exceptions from `refuseBusy` at `error`. If the adapter
+    has no `refuseBusy` method or sends no headers, the gateway returns its
+    standard 503 `GATEWAY_BUSY` envelope with `Retry-After: 1`.
   - ACP sends a flat 503 `service_unavailable` error with `Retry-After: 1`.
     It echoes a usable `Request-Id` and, on POST requests, a valid
     `Idempotency-Key` (checkout RFC §3.1).
@@ -606,6 +606,13 @@ persistence must not fail the commerce flow.
     It echoes a usable `Request-Id` and, on POST requests, a valid
     `Idempotency-Key`.
 - In 2.12.1:
+  - MCP and A2A implement `refuseBusy` and return 503 with `Retry-After: 1`
+    when all request slots are in use. MCP uses a JSON-RPC error with code
+    `-32603` and id `null`. A2A uses the same error for POST and the Agent
+    Card's `{ "error": "..." }` response for other methods.
+  - If `refuseBusy` sends headers and leaves the response open, the gateway
+    ends the response on return. If the method throws, the gateway destroys
+    the unfinished response.
   - MCP, A2A and ACP cap the request body buffer at 256 KiB. They discard
     excess bytes so they can finish reading the body and keep the connection
     usable. The reader stops when a chunk takes the body over twice the cap.

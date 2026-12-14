@@ -261,6 +261,12 @@ class McpProtocolAdapter implements HttpProtocolAdapter {
     }
   }
 
+  // Return a JSON-RPC error when the mount reaches its concurrency limit
+  refuseBusy(_req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void {
+    res.setHeader('retry-after', String(retryAfterSeconds));
+    this.writeJsonRpcError(res, 503, 'Too many requests are in progress; retry shortly.');
+  }
+
   async health(): Promise<AdapterHealth> {
     const checkedAt = this.context?.clock.nowIso() ?? new Date().toISOString();
     if (!this.started || !this.context) {

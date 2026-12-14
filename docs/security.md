@@ -259,9 +259,10 @@ Available bounds include:
 - a bounded list limit on every receipts/events query, applied in the store
 - a limit of 20 concurrent requests per mounted protocol adapter, shared by
   its mount and fixed routes. The gateway refuses excess requests before
-  reading the body. The default response is 503 `GATEWAY_BUSY` with
-  `Retry-After: 1`. ACP returns `service_unavailable` with the same status
-  and header.
+  reading the body and returns 503 with `Retry-After: 1`. MCP and A2A POST
+  requests get a JSON-RPC error. Agent Card requests get an `error` field,
+  and ACP returns `service_unavailable`. The gateway falls back to its
+  `GATEWAY_BUSY` envelope if the adapter sends no response headers.
 - on `/mcp`, 8 concurrent tool calls and a queue of 64; excess work gets
   `GATEWAY_BUSY`
 - readiness memoization and single-flight, shared by `/ready` and

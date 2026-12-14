@@ -189,12 +189,20 @@ function mountHttpAdapter(
           // The no-op parsers leave the body unread. Give the adapter a
           // chance to send a refusal in its protocol's format.
           if (adapter.refuseBusy !== undefined) {
+            let threw = false;
             try {
               adapter.refuseBusy(request.raw, reply.raw, MOUNT_BUSY_RETRY_AFTER_SECONDS);
             } catch (error) {
+              threw = true;
               logger.error({ err: errorMessage(error) }, 'Protocol adapter busy refusal threw');
             }
             if (reply.raw.headersSent) {
+              // Finish the response so the connection can move on. After an
+              // exception, close the connection because the body may be incomplete.
+              if (!reply.raw.writableEnded) {
+                if (threw) reply.raw.destroy();
+                else reply.raw.end();
+              }
               reply.hijack();
               return;
             }

@@ -412,6 +412,22 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
     }
   }
 
+  /**
+   * Return a JSON-RPC error for a busy POST and the Agent Card error format
+   * for other methods
+   */
+  refuseBusy(req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void {
+    const message = 'Too many requests are in progress; retry shortly.';
+    this.writeJson(
+      res,
+      503,
+      req.method === 'POST'
+        ? jsonRpcError(null, JSONRPC_INTERNAL_ERROR, message)
+        : { error: message },
+      { 'retry-after': String(retryAfterSeconds) },
+    );
+  }
+
   private async dispatch(
     id: JsonRpcId,
     method: string,

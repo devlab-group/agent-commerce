@@ -555,12 +555,12 @@ describe('startAndMountAdapters / adapter isolation', () => {
   describe('an adapter that answers its own busy refusal', () => {
     const ROUTE = '/.well-known/fake.json';
 
-    // Fill the adapter's capacity at the mount, send the excess request to
-    // `url`, then release the requests already in flight
-    async function refused(
-      url: string,
+    // Hold every slot on the mount until `release` finishes the requests
+    // and closes the server
+    async function filled(
       refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>,
       logger: Logger = NOOP_LOGGER,
+      listen = false,
     ) {
       const server = Fastify({ logger: false });
       let entered = 0;
@@ -584,18 +584,34 @@ describe('startAndMountAdapters / adapter isolation', () => {
         logger,
         clock,
       });
+      if (listen) await server.listen({ port: 0, host: '127.0.0.1' });
       const inFlight = Array.from({ length: MOUNT_MAX_CONCURRENT_REQUESTS }, () =>
         server.inject({ method: 'POST', url: '/acp/x', payload: '{}' }),
       );
       await vi.waitFor(() => expect(entered).toBe(MOUNT_MAX_CONCURRENT_REQUESTS));
+      return {
+        server,
+        entered: () => entered,
+        release: async () => {
+          for (const release of releasers) release();
+          await Promise.all(inFlight);
+          await server.close();
+        },
+      };
+    }
 
+    // Exercise the busy response on the mount or the adapter's fixed route
+    async function refused(
+      url: string,
+      refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>,
+      logger: Logger = NOOP_LOGGER,
+    ) {
+      const { server, entered, release } = await filled(refuseBusy, logger);
       const busy = await server.inject(
         url === ROUTE ? { method: 'GET', url } : { method: 'POST', url, payload: '{}' },
       );
-      const enteredWhenRefused = entered;
-      for (const release of releasers) release();
-      await Promise.all(inFlight);
-      await server.close();
+      const enteredWhenRefused = entered();
+      await release();
       return { busy, enteredWhenRefused };
     }
 
@@ -636,6 +652,49 @@ describe('startAndMountAdapters / adapter isolation', () => {
       expect(busy.headers['retry-after']).toBe('1');
       expect(JSON.parse(busy.body)).toMatchObject({ code: 'GATEWAY_BUSY', retryable: true });
       expect(error.mock.calls.map(([, message]) => message)).toEqual(logged);
+    });
+
+    // Use a real socket to check whether the refusal sends the terminating
+    // chunk (`0\r\n\r\n`) or closes the connection mid-response
+    async function refusedOverSocket(refuseBusy: NonNullable<HttpProtocolAdapter['refuseBusy']>) {
+      const { server, release } = await filled(refuseBusy, NOOP_LOGGER, true);
+      const port = (server.server.address() as net.AddressInfo).port;
+      const socket = net.connect(port, '127.0.0.1');
+      const seen = { received: '', closed: false };
+      socket.on('data', (data) => {
+        seen.received += data.toString('latin1');
+      });
+      socket.on('close', () => {
+        seen.closed = true;
+      });
+      socket.on('error', () => {});
+      socket.write('POST /acp/x HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}');
+      return { seen, socket, release };
+    }
+
+    it('ends a refusal that returns without ending its response', async () => {
+      const { seen, socket, release } = await refusedOverSocket((_req, res) => {
+        res.writeHead(503, { 'content-type': 'text/plain' });
+        res.write('busy');
+      });
+
+      await vi.waitFor(() => expect(seen.received.endsWith('0\r\n\r\n')).toBe(true));
+      expect(seen.received).toMatch(/^HTTP\/1\.1 503 [\s\S]*\r\n\r\n4\r\nbusy\r\n0\r\n\r\n$/);
+      socket.destroy();
+      await release();
+    });
+
+    it('closes the connection when the refusal throws after sending headers', async () => {
+      const { seen, release } = await refusedOverSocket((_req, res) => {
+        res.writeHead(503, { 'content-type': 'text/plain' });
+        res.write('busy');
+        throw new Error('half-written refusal');
+      });
+
+      await vi.waitFor(() => expect(seen.closed).toBe(true));
+      // A missing terminating chunk tells the client the response is incomplete
+      expect(seen.received.endsWith('0\r\n\r\n')).toBe(false);
+      await release();
     });
   });
 
