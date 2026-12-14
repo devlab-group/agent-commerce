@@ -605,6 +605,12 @@ persistence must not fail the commerce flow.
   - ACP uses the same flat 413 `request_body_too_large` for both size limits.
     It echoes a usable `Request-Id` and, on POST requests, a valid
     `Idempotency-Key`.
+- In 2.12.1:
+  - MCP, A2A and ACP cap the request body buffer at 256 KiB. They discard
+    excess bytes so they can finish reading the body and keep the connection
+    usable. The reader stops when a chunk takes the body over twice the cap.
+    If an upload crosses the socket byte limit before the request is complete,
+    the mount attempts to send a 413 and then closes the connection.
 
 ### Authorization and AP2
 

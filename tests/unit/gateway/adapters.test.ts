@@ -324,6 +324,41 @@ describe('startAndMountAdapters / adapter isolation', () => {
       await server.close();
     });
 
+    // Stopping mid-body can leave Node's keep-alive socket paused and stall later requests
+    it('answers every request on a keep-alive connection after uploads over the cap', async () => {
+      const { port, server } = await listen();
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const send = (size: number) =>
+        new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            {
+              port,
+              host: '127.0.0.1',
+              method: 'POST',
+              path: '/mcp',
+              agent,
+              headers: { 'content-length': size },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve(res.statusCode ?? 0));
+            },
+          );
+          req.setTimeout(3_000, () => req.destroy(new Error(`no answer to a ${size}-byte upload`)));
+          req.on('error', reject);
+          req.end(Buffer.alloc(size, 0x78));
+        });
+      const over = MOUNT_BODY_LIMIT_BYTES + 300_000;
+
+      const statuses: number[] = [];
+      for (const size of [over, over, over, 2]) statuses.push(await send(size));
+
+      expect(statuses).toEqual([413, 413, 413, 200]);
+      expect(dispatched).toBe(1);
+      agent.destroy();
+      await server.close();
+    });
+
     it('never runs a request it refused, even when the client then finishes the body', async () => {
       const { port, server } = await listen();
       const { status, socket } = await chunked(port, frame(100).repeat(2600));
