@@ -6,6 +6,7 @@ import {
   type JsonWebKey,
   type KeyObject,
 } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { CommerceError } from '../../core';
 import { AP2_JWK_CURVE, AP2_KEY_TYPE } from './constants';
 import type { EnabledAp2Config } from './types';
@@ -108,16 +109,23 @@ export function parseReceiptSigningKey(
 const SUB = String.raw`A-Za-z0-9\-._~!$&'()*+,;=`;
 const PCT = '%[0-9A-Fa-f]{2}';
 const PCHAR = `(?:[${SUB}:@]|${PCT})`;
-// In RFC 3986 §3, a leading `//` after the scheme introduces the authority
-// (`[userinfo@]host[:port]`). The host can be an IP literal or a registered name.
-// Check the original characters because `URL.canParse` accepts some invalid
+// RFC 3986 §3 uses `//` after the scheme to introduce the authority
+// (`[userinfo@]host[:port]`). A bracketed host must be IPv6 or IPvFuture.
+// Check the URI as written because `URL.canParse` accepts some invalid
 // input, such as a raw `<` in a path, and rejects valid URIs with ports above 65535.
 const URI = new RegExp(
   `^[A-Za-z][A-Za-z0-9+.-]*:` +
-    `(?://(?:(?:[${SUB}:]|${PCT})*@)?(?:\\[[${SUB}:]+\\]|(?:[${SUB}]|${PCT})*)(?::[0-9]*)?(?:/${PCHAR}*)*` +
+    `(?://(?:(?:[${SUB}:]|${PCT})*@)?(?:\\[(?:[vV][0-9A-Fa-f]+\\.[${SUB}:]+|(?<ipv6>[0-9A-Fa-f:.]+))\\]|(?:[${SUB}]|${PCT})*)(?::[0-9]*)?(?:/${PCHAR}*)*` +
     `|(?!//)(?:${PCHAR}|/)*)` +
     `(?:\\?(?:${PCHAR}|[/?])*)?(?:#(?:${PCHAR}|[/?])*)?$`,
 );
+// The pattern captures a possible IPv6 host for `isIPv6` to validate
+function isUri(value: string): boolean {
+  const match = URI.exec(value);
+  if (match === null) return false;
+  const ipv6 = match.groups?.ipv6;
+  return ipv6 === undefined || isIPv6(ipv6);
+}
 // Use the 2.11.0 scheme and whitespace check for compatibility
 const LENIENT_URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S*$/;
 // Deduplicate warnings by issuer across config loading and provider construction
@@ -130,7 +138,7 @@ const warnedIssuers = new Set<string>();
  */
 export function checkReceiptIssuer(issuer: string, at: string): string {
   if (issuer.trim() === '') throw invalid(at, 'is blank');
-  if (!issuer.includes(':') || URI.test(issuer)) return issuer;
+  if (!issuer.includes(':') || isUri(issuer)) return issuer;
   if (!(LENIENT_URI.test(issuer) && URL.canParse(issuer))) {
     throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
   }

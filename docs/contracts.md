@@ -802,12 +802,16 @@ persistence must not fail the commerce flow.
     hold.
   - Discovery includes each optional receipt key field (`alg` and `use`)
     when its value is a string.
-  - The issuer syntax check reads the authority as `[userinfo@]host[:port]`
-    (RFC 3986 §3.2). A second raw `@` in the authority fails that check.
-    For example, `https://a@b@merchant.example` passes the compatibility
-    check and logs a warning. Issuers that pass the syntax check skip the
-    WHATWG URL parser. Valid URIs such as `https://merchant.example:99999`
-    and `https://[v1.fe80]/` now pass. Both 2.11.0 and 2.12.0 rejected them.
+  - The issuer syntax check parses the authority as `[userinfo@]host[:port]`
+    and requires an IPv6 address or IPvFuture literal inside brackets
+    (RFC 3986 §3.2 and §3.2.2). A second raw `@` in the authority fails the
+    syntax check. For example, `https://a@b@merchant.example` passes the
+    compatibility check with a warning.
+  - Issuers that pass the syntax check skip the WHATWG URL parser. This
+    accepts URIs such as `https://merchant.example:99999` and
+    `https://[v1.fe80]/`, which 2.11.0 and 2.12.0 rejected. As in 2.12.0,
+    the checker rejects malformed IP literals such as `https://[1]/` that
+    also fail the WHATWG parser.
 
 ### MPP
 
