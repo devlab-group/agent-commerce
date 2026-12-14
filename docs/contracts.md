@@ -792,6 +792,14 @@ persistence must not fail the commerce flow.
   as a URL with a Unicode hostname. They use `console.warn` once per issuer
   value. See the planned 3.0.0 changes in
   [Upgrading from 2.x to 3.0](migration-3.0.md#ap2-checkout-receipt-issuers).
+- In 2.12.1:
+  - The pipeline stores the selected provider's `name` in
+    `AuthorizationRecord.method` so redelivery and `reconcile` can find it
+    again. Earlier releases stored the `method` returned by
+    `verifyAndReserve`. If a provider returned a different value outside the
+    `AuthorizationMethodName` type, redelivery could omit the signed receipt
+    and `reconcile` could report `provider_not_enabled` when aligning the
+    hold.
 
 ### MPP
 

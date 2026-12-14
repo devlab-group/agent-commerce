@@ -131,7 +131,8 @@ export function createAuthorizeAndReserve(ctx: PipelineContext): AuthorizeAndRes
     const receipts = receiptIssuerOf(provider);
     return {
       record: {
-        method: verification.method,
+        // Redelivery and reconcile use the selected provider's name to find it again
+        method: provider.name,
         reference: verification.reference,
         ...(verification.metadata !== undefined ? { metadata: verification.metadata } : {}),
       },
