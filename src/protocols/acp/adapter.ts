@@ -75,6 +75,17 @@ import { validateAcpDocument } from './validation';
 // Discovery is fixed for the life of the process, so edge caches may keep it
 const DISCOVERY_CACHE_CONTROL = 'public, max-age=3600';
 
+// RFC 9110 §15.5.6 requires `Allow` on a 405. The merchant refused the request
+// method, so list the remaining method on `/checkout_sessions/{id}` and use
+// an empty value on POST-only routes.
+const ALLOW_AFTER_MERCHANT_405: Readonly<Record<AcpCheckoutOperation, string>> = {
+  createCheckoutSession: '',
+  getCheckoutSession: 'POST',
+  updateCheckoutSession: 'GET',
+  completeCheckoutSession: '',
+  cancelCheckoutSession: '',
+};
+
 /**
  * Whether this attempt could have changed anything at the merchant. `no` must
  * be proven, because only `no` frees an idempotency key for a retry; `unknown`
@@ -571,6 +582,10 @@ export class AcpProtocolAdapter implements HttpProtocolAdapter {
       ...(replayed ? { [ACP_IDEMPOTENT_REPLAYED_HEADER]: 'true' } : {}),
       ...(response?.retryAfterSeconds !== undefined
         ? { 'retry-after': String(response.retryAfterSeconds) }
+        : {}),
+      // Use the same `Allow` for live and replayed merchant 405 responses
+      ...(response?.status === 405
+        ? { allow: ALLOW_AFTER_MERCHANT_405[request.route.operation] }
         : {}),
     };
   }

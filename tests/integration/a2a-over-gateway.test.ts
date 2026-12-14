@@ -294,6 +294,7 @@ describe('A2A JSON-RPC transport over the real gateway', () => {
     const gw = await startGateway();
     const res = await gw.server.inject({ method: 'GET', url: '/a2a' });
     expect(res.statusCode).toBe(405);
+    expect(res.headers['allow']).toBe('POST');
     expect(res.json<JsonRpcResponse>().error?.code).toBe(-32600);
   });
 

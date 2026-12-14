@@ -296,7 +296,12 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
         return;
       }
       if (req.method !== 'GET') {
-        this.writeJson(res, 405, { error: 'Method not allowed. The Agent Card is read-only.' });
+        this.writeJson(
+          res,
+          405,
+          { error: 'Method not allowed. The Agent Card is read-only.' },
+          { allow: 'GET' },
+        );
         return;
       }
       const cacheHeaders = { 'cache-control': AGENT_CARD_CACHE_CONTROL, etag: this.cardEtag };
@@ -335,6 +340,7 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
             JSONRPC_INVALID_REQUEST,
             'Method not allowed. This endpoint only accepts POST.',
           ),
+          { allow: 'POST' },
         );
         return;
       }

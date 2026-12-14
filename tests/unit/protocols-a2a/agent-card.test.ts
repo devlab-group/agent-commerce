@@ -364,9 +364,11 @@ describe('A2A adapter lifecycle', () => {
     expect((await callCardRoute(adapter)).headers['etag']).not.toBe(before);
   });
 
-  it('refuses a non-GET on the card route', async () => {
+  it('refuses a non-GET on the card route, naming GET in Allow', async () => {
     const adapter = createA2aAdapter();
     await adapter.start(context([resource()]));
-    expect((await callCardRoute(adapter, 'POST')).status).toBe(405);
+    const refused = await callCardRoute(adapter, 'POST');
+    expect(refused.status).toBe(405);
+    expect(refused.headers['allow']).toBe('GET');
   });
 });

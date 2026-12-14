@@ -191,6 +191,10 @@ the merchant does not deduplicate.
 | request exceeds the 256 KiB body limit                    | `413 request_body_too_large`                                   |
 | mapping, storage or unexpected payment challenge          | `500 processing_error`                                         |
 
+When the gateway relays a merchant's 405, it sets `Allow` as required by
+RFC 9110 §15.5.6. A refused update gets `Allow: GET`, and a refused read
+gets `Allow: POST`. On POST-only routes, the header value is empty.
+
 ACP errors contain `type`, `code`, `message`, a safe `param` when available,
 and `supported_versions` for API-version errors. For a valid merchant ACP error
 on a relayed status, the gateway uses its `type` and a snake_case `code` of at
@@ -233,12 +237,14 @@ URLs, resource ids and database paths are excluded.
 The merchant backend sends `order_create` and `order_update` events to the
 agent platform's webhook receiver (checkout RFC §2.3). It has the full order,
 including changes after checkout such as shipping, refunds and adjustments.
-Use one sender per order so the backend can send `order_create` before its
-updates. Events from independent senders can arrive out of sequence.
+Use one sender per order so the backend can send `order_create` before
+`order_update` events. Events from independent senders can arrive out of order.
 
 - Send `POST {receiver}/agentic_checkout/webhooks/order_events` with
   `Content-Type: application/json`. Set `type` to the event name and put the
-  full order in `data`. Receivers must accept unfamiliar event types.
+  full order in `data`. The webhook schema requires `type: "order"` and
+  `status` in `data`. Both fields are optional in the checkout `Order`.
+  Receivers must accept unfamiliar event types.
 - Set `Merchant-Signature` to `t=<unix seconds>,v1=<64 hex digits>`. Compute
   `v1` with HMAC-SHA256 and the shared secret over `<t>.<raw body>`, using
   the exact bytes you send. The receiver returns 401 if the signature is
@@ -256,8 +262,8 @@ export function merchantSignature(secret: string, unixSeconds: number, rawBody: 
 }
 ```
 
-The snippet reads the secret as UTF-8. The specification leaves the encoding
-open, so agree on it with the agent platform. To reproduce the example, use
+The snippet reads the secret as UTF-8. Agree on the encoding with the agent
+platform, since the specification leaves it open. To reproduce the example, use
 the secret `not-a-real-webhook-secret`, the timestamp `1709123456` and the
 single-line body below with no trailing newline.
 
