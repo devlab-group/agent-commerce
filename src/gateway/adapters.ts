@@ -15,7 +15,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Socket } from 'node:net';
+import { Socket } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   type AdapterHealth,
@@ -186,8 +186,11 @@ function mountHttpAdapter(
       (handleHttp: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>
       async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
         if (inFlight >= MOUNT_MAX_CONCURRENT_REQUESTS) {
-          // The no-op parsers leave the body unread. Give the adapter a
-          // chance to send a refusal in its protocol's format.
+          // Close after the refusal so Node does not drain the unread body
+          // to preserve keep-alive. Injected requests have no real socket.
+          if (request.raw.socket instanceof Socket) {
+            reply.raw.once('finish', closeAfterResponse(request.raw, reply.raw));
+          }
           if (adapter.refuseBusy !== undefined) {
             let threw = false;
             try {
@@ -277,25 +280,8 @@ function enforceMountBodyLimit(
     // size so the mount cannot send a 413 while the handler runs.
     if (req.complete) return;
     logger.warn({ maxBytes }, 'Request body exceeded the mount body limit; connection closed');
-    // Detach the HTTP parser so further bytes cannot complete the body and
-    // let the handler proceed with the refused request
-    socket.removeAllListeners('data');
-    socket.on('data', () => {});
-    socket.resume();
-    // Node removes the request from its incoming queue when the response
-    // finishes. Destroy it on socket close to wake the adapter's reader and
-    // let the handler release its in-flight slot.
-    socket.once('close', () => req.destroy());
-    // Disable keep-alive to signal `Connection: close`. Override Node's
-    // `destroySoon` to half-close the socket when the response finishes.
-    let closing = false;
-    const close = (): void => {
-      if (closing) return;
-      closing = true;
-      closeInStages(socket);
-    };
-    res.shouldKeepAlive = false;
-    socket.destroySoon = close;
+    // Detach the parser so further bytes cannot complete the refused request
+    const close = closeAfterResponse(req, res);
     // Report the size limit before closing, in the protocol's error format
     // when the adapter can still send one
     if (!res.headersSent && adapter.refuseTooLarge !== undefined) {
@@ -345,12 +331,42 @@ function enforceMountBodyLimit(
   return stop;
 }
 
+/**
+ * Detach the HTTP parser and discard further bytes from this body or any
+ * pipelined request. Disable keep-alive by default and arrange a staged
+ * close when the response finishes. Call the returned function if Node
+ * might leave the connection open, such as after a keep-alive response.
+ */
+function closeAfterResponse(req: IncomingMessage, res: ServerResponse): () => void {
+  const socket = req.socket;
+  socket.removeAllListeners('data');
+  // Node's `socket.on` wrapper stops the parser from reading the socket
+  // handle directly when we add a `data` listener
+  socket.on('data', () => {});
+  socket.resume();
+  // Node removes the request from its incoming queue when the response
+  // finishes. Destroy the request on socket close so a waiting adapter can
+  // finish and release its slot.
+  socket.once('close', () => req.destroy());
+  // Disabling keep-alive makes Node send `Connection: close` by default.
+  // Handle `destroySoon` with a half-close so the client can read the refusal.
+  let closing = false;
+  const close = (): void => {
+    if (closing) return;
+    closing = true;
+    closeInStages(socket);
+  };
+  res.shouldKeepAlive = false;
+  socket.destroySoon = close;
+  return close;
+}
+
 // Time to wait for the client's FIN after a refusal
 const MOUNT_CLOSE_GRACE_MS = 2_000;
 
 // A full close during an upload can reset the connection before the client
-// reads the 413 (RFC 9112 §9.6). Close the write side first, then wait for the
-// client's FIN or the timeout. The caller must already discard incoming bytes.
+// reads the refusal (RFC 9112 §9.6). Close the write side first, then wait for
+// the client's FIN or the timeout. The caller must already discard incoming bytes.
 function closeInStages(socket: Socket): void {
   socket.once('end', () => socket.destroy());
   const timer = setTimeout(() => socket.destroy(), MOUNT_CLOSE_GRACE_MS);

@@ -684,6 +684,53 @@ describe('startAndMountAdapters / adapter isolation', () => {
       await release();
     });
 
+    // The mount checks capacity before applying the body limit. Even a
+    // refusal that requests keep-alive must stop parsing the unread body.
+    const keepingAlive: NonNullable<HttpProtocolAdapter['refuseBusy']> = (_req, res, seconds) => {
+      res.writeHead(503, { connection: 'keep-alive', 'retry-after': String(seconds) });
+      res.end('busy');
+    };
+
+    it.each([
+      ['its own answer', answering, 'close'],
+      ['the GATEWAY_BUSY envelope', () => {}, 'close'],
+      ['an answer that asks for keep-alive', keepingAlive, 'keep-alive'],
+    ])(
+      'closes the connection after %s instead of reading the upload',
+      async (_label, refuseBusy, connection) => {
+        const { server, release } = await filled(refuseBusy, NOOP_LOGGER, true);
+        const port = (server.server.address() as net.AddressInfo).port;
+        // Let the client continue writing after the server sends FIN
+        const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+        const events: string[] = [];
+        let received = '';
+        socket.on('data', (data) => {
+          received += data.toString('latin1');
+        });
+        socket.on('end', () => events.push('end'));
+        socket.on('error', (error: NodeJS.ErrnoException) => events.push(`error ${error.code}`));
+        const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
+        const chunk = `4000\r\n${'x'.repeat(0x4000)}\r\n`;
+        socket.write(
+          `POST /acp/x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n${chunk}`,
+        );
+
+        await vi.waitFor(() => expect(events).toContain('end'));
+        // Continue the upload to check that the connection closes without a reset
+        for (let i = 0; i < 10; i += 1) {
+          socket.write(chunk);
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        socket.end();
+        await closed;
+
+        expect(received).toMatch(/^HTTP\/1\.1 503 /);
+        expect(received.toLowerCase()).toContain(`\r\nconnection: ${connection}\r\n`);
+        expect(events).toEqual(['end']);
+        await release();
+      },
+    );
+
     it('closes the connection when the refusal throws after sending headers', async () => {
       const { seen, release } = await refusedOverSocket((_req, res) => {
         res.writeHead(503, { 'content-type': 'text/plain' });

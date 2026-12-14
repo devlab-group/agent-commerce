@@ -613,6 +613,11 @@ persistence must not fail the commerce flow.
   - If `refuseBusy` sends headers and leaves the response open, the gateway
     ends the response on return. If the method throws, the gateway destroys
     the unfinished response.
+  - A busy refusal defaults to `Connection: close`. The gateway detaches
+    the HTTP parser and discards bytes that keep arriving. Once the response
+    finishes, the gateway uses the same staged close as for a 413, even if
+    an adapter set `Connection: keep-alive`. In 2.12.0, Node drained unread
+    bodies on connections that stayed open.
   - MCP, A2A and ACP cap the request body buffer at 256 KiB. They discard
     excess bytes so they can finish reading the body and keep the connection
     usable. The reader stops when a chunk takes the body over twice the cap.

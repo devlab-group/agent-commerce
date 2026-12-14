@@ -259,7 +259,9 @@ Available bounds include:
 - a bounded list limit on every receipts/events query, applied in the store
 - a limit of 20 concurrent requests per mounted protocol adapter, shared by
   its mount and fixed routes. The gateway refuses excess requests before
-  reading the body and returns 503 with `Retry-After: 1`. MCP and A2A POST
+  reading the body and returns 503 with `Retry-After: 1`. It defaults to
+  `Connection: close`, discards further incoming bytes and closes the
+  connection in stages after sending the response. MCP and A2A POST
   requests get a JSON-RPC error. Agent Card requests get an `error` field,
   and ACP returns `service_unavailable`. The gateway falls back to its
   `GATEWAY_BUSY` envelope if the adapter sends no response headers.
