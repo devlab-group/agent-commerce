@@ -104,14 +104,19 @@ export function parseReceiptSigningKey(
   return { privateKey, publicJwk, kid };
 }
 
-// RFC 3986 unreserved characters, sub-delims and ":"
-const SAFE = String.raw`A-Za-z0-9\-._~!$&'()*+,;=:`;
-const CHAR = `(?:[${SAFE}@/?]|%[0-9A-Fa-f]{2})`;
-// Check the original characters because `URL.canParse` accepts a raw `<` in a
-// path and the parser percent-encodes it. Brackets are reserved for IP literal
-// hosts, and a single `#` introduces the fragment.
+// RFC 3986 unreserved characters and sub-delims
+const SUB = String.raw`A-Za-z0-9\-._~!$&'()*+,;=`;
+const PCT = '%[0-9A-Fa-f]{2}';
+const PCHAR = `(?:[${SUB}:@]|${PCT})`;
+// In RFC 3986 §3, a leading `//` after the scheme introduces the authority
+// (`[userinfo@]host[:port]`). The host can be an IP literal or a registered name.
+// Check the original characters because `URL.canParse` accepts some invalid
+// input, such as a raw `<` in a path, and rejects valid URIs with ports above 65535.
 const URI = new RegExp(
-  String.raw`^[A-Za-z][A-Za-z0-9+.-]*:(?://(?:(?:[${SAFE}]|%[0-9A-Fa-f]{2})*@)?\[[${SAFE}]+\])?${CHAR}*(?:#${CHAR}*)?$`,
+  `^[A-Za-z][A-Za-z0-9+.-]*:` +
+    `(?://(?:(?:[${SUB}:]|${PCT})*@)?(?:\\[[${SUB}:]+\\]|(?:[${SUB}]|${PCT})*)(?::[0-9]*)?(?:/${PCHAR}*)*` +
+    `|(?!//)(?:${PCHAR}|/)*)` +
+    `(?:\\?(?:${PCHAR}|[/?])*)?(?:#(?:${PCHAR}|[/?])*)?$`,
 );
 // Use the 2.11.0 scheme and whitespace check for compatibility
 const LENIENT_URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S*$/;
@@ -125,7 +130,7 @@ const warnedIssuers = new Set<string>();
  */
 export function checkReceiptIssuer(issuer: string, at: string): string {
   if (issuer.trim() === '') throw invalid(at, 'is blank');
-  if (!issuer.includes(':') || (URI.test(issuer) && URL.canParse(issuer))) return issuer;
+  if (!issuer.includes(':') || URI.test(issuer)) return issuer;
   if (!(LENIENT_URI.test(issuer) && URL.canParse(issuer))) {
     throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
   }

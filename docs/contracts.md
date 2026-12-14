@@ -800,6 +800,12 @@ persistence must not fail the commerce flow.
     `AuthorizationMethodName` type, redelivery could omit the signed receipt
     and `reconcile` could report `provider_not_enabled` when aligning the
     hold.
+  - The issuer syntax check reads the authority as `[userinfo@]host[:port]`
+    (RFC 3986 §3.2). A second raw `@` in the authority fails that check.
+    For example, `https://a@b@merchant.example` passes the compatibility
+    check and logs a warning. Issuers that pass the syntax check skip the
+    WHATWG URL parser. Valid URIs such as `https://merchant.example:99999`
+    and `https://[v1.fe80]/` now pass. Both 2.11.0 and 2.12.0 rejected them.
 
 ### MPP
 

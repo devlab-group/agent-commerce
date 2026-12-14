@@ -140,6 +140,11 @@ describe('checkReceiptIssuer', () => {
     'https://merchant.example/caf%C3%A9',
     // `/` and `?` in a query and a fragment
     'https://merchant.example/p?q=a/b?c#f/g?h',
+    // Valid RFC 3986 URIs the WHATWG URL parser refuses
+    'https://merchant.example:99999',
+    'https://a%20b.example',
+    'https://[v1.fe80]/',
+    'https://xn--a.example',
   ])('accepts %s without a warning', (issuer) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -176,6 +181,7 @@ describe('checkReceiptIssuer', () => {
     ['brackets after a path that ends in userinfo', 'https://merchant.example/b@[::1]'],
     ['brackets in a query', 'https://merchant.example/?q=[1]'],
     ['a second #', 'https://merchant.example/a#b#c'],
+    ['a second @ in the authority', 'https://a@b@merchant.example'],
   ])('accepts %s with a warning', (_label, issuer) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
