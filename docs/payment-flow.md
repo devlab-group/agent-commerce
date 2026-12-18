@@ -17,11 +17,10 @@ the facilitator signer in the gateway process;
 
 ## The x402 round trip
 
-The diagram shows the default `authorization` flow: the backend answers before
-the payment settles, so a backend failure settles nothing, and a refused
-settlement withholds the backend's response. Under the `upfront` flow,
-configured per rail or per resource, `settle` moves above the backend call; see
-[x402](protocols/x402.md).
+In x402's default `authorization` flow, the pipeline charges after the backend
+succeeds. A backend failure skips charging. If settlement fails, the pipeline
+withholds the backend response. Select `upfront` for the rail or resource to
+charge before calling the backend. See [x402](protocols/x402.md).
 
 ```text
  buyer                           gateway                         chain / backend
@@ -51,7 +50,7 @@ configured per rail or per resource, `settle` moves above the backend call; see
    │                                │ call merchant backend             │
    │                                ├──────────────────────────────────►│ backend: GET /api/report
    │                                │◄──────────────────────────────────┤ backend: 200 + body
-   │                                │ settle                            │
+   │                                │ charge                            │
    │                                ├──────────────────────────────────►│ chain: transferWithAuthorization
    │                                │◄──────────────────────────────────┤ chain: tx receipt
    │                                │ saveReceipt(txHash)               │
@@ -123,8 +122,13 @@ to redirect them.
 | copy reaches gateway reservation before the original settles | `PAYMENT_REPLAYED`                       | no                                    |
 | provider/RPC unavailable during verification                 | `PAYMENT_PROVIDER_UNAVAILABLE`           | no                                    |
 | settlement transaction fails                                 | `PAYMENT_SETTLEMENT_FAILED`              | no                                    |
+| settlement outcome unknown                                   | `PAYMENT_SETTLEMENT_FAILED`              | no. Attempt is `settlement-uncertain`. |
+| provider confirms it submitted nothing                       | `PAYMENT_PROVIDER_UNAVAILABLE`           | no. Nothing was charged.               |
 | backend fails before settlement (`authorization` flow)       | `BACKEND_ERROR` / `BACKEND_TIMEOUT`      | no; nothing settled; x402 can retry   |
 | backend fails after settlement (`upfront` flow)              | `BACKEND_ERROR` / `BACKEND_TIMEOUT`      | no; payment recorded, delivery failed |
+
+See [Charge outcomes](contributing-adapters.md#charge-outcomes) for the
+attempt status, events and authorization hold action for each outcome.
 
 After settlement, a backend failure needs reconciliation rather than a
 rollback. The gateway records a `settled` payment attempt and a
@@ -143,7 +147,7 @@ rollback. The gateway records a `settled` payment attempt and a
    `(chainId, asset, payer, nonce)` for EIP-3009, `(chainId, Permit2, owner, nonce)`
    for Permit2, the network and SHA-256 of the transaction message for Solana,
    or `(network, sender, public key, nonce)` for NEAR, under a `UNIQUE`
-   constraint **before** calling `settle`. A duplicate returns
+   constraint before calling `charge` or legacy `settle`. A collision returns
    `PAYMENT_REPLAYED`: 409 while the first attempt is unfinished or its status is
    unavailable; 402 with a fresh challenge when its stored status is treated as finished.
    If the transfer has already landed, a replay can fail verification before

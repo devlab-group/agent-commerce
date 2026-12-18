@@ -14,8 +14,6 @@ import {
   CommerceError,
   type ExecutionPipeline,
   type Logger,
-  PAYMENT_HEADER,
-  PAYMENT_REQUIRED_HEADER,
   PAYMENT_RESPONSE_HEADER,
   type PaymentMethodName,
   type PaymentProvider,
@@ -31,25 +29,19 @@ import {
 import { AUTHORIZATION_RECEIPT_HEADER, authorizationReceiptOf } from '../core/domain/wire';
 import { toLogInfo } from '../core/errors';
 import { journalOf, resolveManually } from '../core/execution/reconcile';
-import { isUsableIdempotencyKey } from '../core/idempotency-key';
 import { isRecord } from '../core/is-record';
-import { mppProblem, mppProblemDetail } from '../payments/mpp/problems';
-import { CONTENT_DIGEST_METADATA_KEY, contentDigest } from '../payments/mpp/transport';
+import { carrierOf, type HttpAnswer } from '../payments/carriers';
 import {
+  encodeHeaderDocument,
   settlementFailure,
   settlementResponse,
   settlementResponseFromDetails,
-  x402ErrorCode,
-  x402RefusalStatus,
-} from '../payments/x402/transport';
+} from '../payments/payment-response';
 import { buildOperatorTokenHook, HEALTH_PATH } from './access-control';
 import type { AdapterRuntime } from './adapters';
 import { toPublicResource } from './public-resource';
 import { createReadinessProbe } from './readiness';
 import { buildWellKnownDocument } from './well-known';
-
-// Legacy x402 proof header; this gateway accepts v2 only
-const X402_V1_PAYMENT_HEADER = 'x-payment';
 
 // Bound resolve JSON separately from core's per-field text limits
 const RESOLVE_BODY_LIMIT_BYTES = 4096;
@@ -122,7 +114,14 @@ export function registerRoutes(options: RegisterRoutesOptions): void {
 
   server.post(
     '/api/resources/:id/invoke',
-    { preParsing: async (request, _reply, payload) => payload.pipe(digestingStream(request)) },
+    {
+      preParsing: async (request, _reply, payload) => {
+        const resource = options.resources.get((request.params as { id: string }).id);
+        const derive = carrierOf(resource?.paymentMethods[0])?.http.requestMetadata;
+        // Let the carrier read the original bytes when it needs request metadata
+        return derive !== undefined ? payload.pipe(bodyMetadataStream(request, derive)) : payload;
+      },
+    },
     async (request, reply) => {
       await handleInvoke(request, reply, options);
     },
@@ -277,11 +276,14 @@ function parseResolveBody(body: unknown): {
   return body as ReturnType<typeof parseResolveBody>;
 }
 
-// Keep a digest of each invoke body's original bytes through parsing.
-const bodyDigests = new WeakMap<FastifyRequest, string>();
+// Keep carrier metadata alongside the request while Fastify parses the body
+const bodyMetadata = new WeakMap<FastifyRequest, Readonly<Record<string, unknown>>>();
 
-// Forward each body chunk unchanged and record the digest at the end.
-function digestingStream(request: FastifyRequest): Transform {
+// Pass the body through unchanged and derive metadata after reading it
+function bodyMetadataStream(
+  request: FastifyRequest,
+  derive: (body: Uint8Array) => Readonly<Record<string, unknown>>,
+): Transform {
   const chunks: Buffer[] = [];
   return new Transform({
     transform(chunk: Buffer, _encoding, callback) {
@@ -289,7 +291,7 @@ function digestingStream(request: FastifyRequest): Transform {
       callback(null, chunk);
     },
     flush(callback) {
-      if (chunks.length > 0) bodyDigests.set(request, contentDigest(Buffer.concat(chunks)));
+      if (chunks.length > 0) bodyMetadata.set(request, derive(Buffer.concat(chunks)));
       callback();
     },
   });
@@ -345,15 +347,16 @@ async function handleInvoke(
     // the rail selected by the pipeline. Without a method, drop the proof
     // instead of inventing a rail; the pipeline receives an unpaid request.
     paymentMethod = resource.paymentMethods[0];
-    const paymentValue = paymentProof(request, paymentMethod);
+    const carrier = carrierOf(paymentMethod);
+    const paymentValue = carrier?.http.proof(request.headers);
     const payment =
       paymentValue !== undefined && paymentMethod !== undefined
         ? { method: paymentMethod, payload: paymentValue }
         : undefined;
-    // MPP carries its retry key in Idempotency-Key, separately from the credential
+    // Read a separate retry key, such as MPP's `Idempotency-Key`, when redelivery is enabled
     const retryKey =
-      paymentMethod === 'mpp' && resource.idempotency?.redelivery !== undefined
-        ? mppRetryKey(request, resourceId)
+      resource.idempotency?.redelivery !== undefined
+        ? carrier?.http.retryKey?.(request.headers, { requestId: request.id, resourceId })
         : undefined;
 
     // Its own header rather than a reserved body field: HTTP already carries
@@ -364,7 +367,7 @@ async function handleInvoke(
       request.id,
     );
 
-    const digest = bodyDigests.get(request);
+    const metadata = bodyMetadata.get(request);
     const canonicalRequest: CanonicalRequest = {
       requestId: request.id,
       resourceId,
@@ -374,49 +377,24 @@ async function handleInvoke(
       ...(payment !== undefined ? { payment } : {}),
       ...(retryKey !== undefined ? { retryKey } : {}),
       ...(authorization !== undefined ? { authorization } : {}),
-      ...(digest !== undefined ? { metadata: { [CONTENT_DIGEST_METADATA_KEY]: digest } } : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
     };
 
     const outcome = await options.pipeline.execute(canonicalRequest);
 
     if (outcome.kind === 'payment-required') {
       const envelope = toPaymentRequiredEnvelope(outcome);
-      if (envelope.payment.provider === 'mpp') {
-        const challenge = envelope.payment.envelope?.['wwwAuthenticate'];
-        if (typeof challenge === 'string') reply.header('www-authenticate', challenge);
-      } else if (envelope.payment.envelope !== undefined) {
-        // v2 clients read this header. A v1-only proof gets a challenge
-        // naming the unsupported version; the body keeps the full envelope.
-        const v1Only =
-          request.headers[X402_V1_PAYMENT_HEADER] !== undefined &&
-          request.headers[PAYMENT_HEADER] === undefined;
-        reply.header(
-          PAYMENT_REQUIRED_HEADER,
-          encodeHeaderDocument(
-            v1Only
-              ? { ...envelope.payment.envelope, error: 'invalid_x402_version' }
-              : envelope.payment.envelope,
-          ),
-        );
-      }
       // A challenge is per-request (fresh nonce window, fresh expiry). Caching
       // one would hand a later buyer an expired offer.
       reply.header('cache-control', 'no-store');
-      if (envelope.payment.provider === 'mpp') {
-        // Use Problem Details for unpaid MPP requests and refusals
-        const { status: _envelopeStatus, ...members } = envelope;
-        reply
-          .header('content-type', 'application/problem+json')
-          .status(402)
-          .send({
-            ...mppProblem(envelope.code, 402),
-            status: 402,
-            detail: envelope.message,
-            ...members,
-          });
-        return;
-      }
-      reply.status(402).send(envelope);
+      sendAnswer(
+        reply,
+        carrierOf(envelope.payment.provider)?.http.challenge(envelope, request.headers) ?? {
+          status: 402,
+          headers: {},
+          body: envelope,
+        },
+      );
       return;
     }
 
@@ -425,17 +403,9 @@ async function handleInvoke(
         PAYMENT_RESPONSE_HEADER,
         encodeHeaderDocument(settlementResponse(outcome.payment)),
       );
-      const receipt = outcome.payment.metadata?.['receipt'];
-      // On redelivery, send Payment-Receipt only for 2xx responses. Preserve the
-      // original-delivery behavior for compatibility.
-      const success = outcome.backendStatus >= 200 && outcome.backendStatus < 300;
-      if (
-        outcome.payment.provider === 'mpp' &&
-        typeof receipt === 'string' &&
-        (success || outcome.redelivered !== true)
-      ) {
-        reply.header('payment-receipt', receipt);
-      }
+      reply.headers(
+        carrierOf(outcome.payment.provider)?.http.paid?.(outcome.payment, outcome) ?? {},
+      );
       // Payment headers identify this buyer's payment; MPP also requires
       // private caching for responses carrying `Payment-Receipt`
       reply.header('cache-control', 'private');
@@ -502,14 +472,6 @@ const PROVIDER_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 const PROVIDER_RETRY_AFTER_SECONDS = 5;
 
-// These codes and payment_identifier_ reasons produce MPP Problem Details
-const MPP_PROBLEM_CODES: ReadonlySet<string> = new Set([
-  'PAYMENT_INVALID',
-  'PAYMENT_REPLAYED',
-  'PAYMENT_SETTLEMENT_FAILED',
-  'PAYMENT_PROVIDER_UNAVAILABLE',
-]);
-
 function sendAuthorizationReceipt(reply: FastifyReply, receipt: string | undefined): void {
   if (receipt !== undefined) reply.header(AUTHORIZATION_RECEIPT_HEADER, receipt);
 }
@@ -520,7 +482,6 @@ function sendInvokeError(
   paymentMethod: PaymentMethodName | undefined,
 ): void {
   const details = error.details;
-  const reason = typeof details?.['reason'] === 'string' ? details['reason'] : undefined;
   sendAuthorizationReceipt(reply, authorizationReceiptOf(error));
   if (PROVIDER_UNAVAILABLE_CODES.has(error.code)) {
     reply.header('retry-after', String(PROVIDER_RETRY_AFTER_SECONDS));
@@ -539,101 +500,22 @@ function sendInvokeError(
   if (error.code === 'PAYMENT_SETTLEMENT_FAILED') {
     reply.header(PAYMENT_RESPONSE_HEADER, encodeHeaderDocument(settlementFailure(details)));
   }
-  // Attach a fresh challenge to a 402 when the rail provides one
-  const challenge = details?.['challenge'];
-  if (error.httpStatus === 402 && isRecord(challenge)) {
-    if (paymentMethod === 'mpp' && typeof challenge['wwwAuthenticate'] === 'string') {
-      reply.header('www-authenticate', challenge['wwwAuthenticate']);
-    } else if (paymentMethod === 'x402' && error.code !== 'PAYMENT_SETTLEMENT_FAILED') {
-      // x402 includes the reason in the challenge; settlement refusals use
-      // `PAYMENT-RESPONSE` alone
-      reply.header(
-        PAYMENT_REQUIRED_HEADER,
-        encodeHeaderDocument({
-          ...challenge,
-          error: x402ErrorCode(error.code, details?.['reason'], details?.['network']),
-        }),
-      );
-    }
+  // Keep a 402 challenge out of caches shared with later buyers
+  if (error.httpStatus === 402 && isRecord(details?.['challenge'])) {
     reply.header('cache-control', 'no-store');
   }
-
-  const envelope = toErrorEnvelope(error);
-  if (
-    paymentMethod === 'mpp' &&
-    (MPP_PROBLEM_CODES.has(error.code) || reason?.startsWith('payment_identifier_') === true)
-  ) {
-    // RFC 9457 `status` is the HTTP status, which replaces the envelope's
-    // `status: 'error'`; the other envelope fields stay as extension members
-    const { status: _envelopeStatus, ...members } = envelope;
-    // draft-ietf-httpapi-idempotency-key-header-08 section 2.7 uses 422 for payload conflicts.
-    // A client may treat 409 as "retry unchanged" and loop on a permanent conflict.
-    const problemStatus = reason === 'payment_identifier_conflict' ? 422 : error.httpStatus;
-    reply
-      .header('content-type', 'application/problem+json')
-      .status(problemStatus)
-      .send({
-        ...mppProblem(error.code, problemStatus, reason),
-        status: problemStatus,
-        // The reason token stays in `message` and `details.reason`
-        detail: mppProblemDetail(reason, error.message),
-        ...members,
-      });
-    return;
-  }
-  // Preserve the challenge when a missing Permit2 allowance changes 402 to 412
-  const status =
-    paymentMethod === 'x402'
-      ? x402RefusalStatus(error.code, error.httpStatus, details?.['reason'])
-      : error.httpStatus;
-  reply.status(status).send(envelope);
-}
-
-// RFC 9651 section 4.2.5: a quoted string of printable ASCII, where only `"`
-// and `\` are escaped
-const SF_STRING = /^"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"$/;
-
-// Accept Structured Field Strings from the Idempotency-Key draft and bare keys
-// from ACP/Stripe clients. Normalize "abc" and abc to the same purchase key.
-// The key unlocks a stored response, so validation errors must not quote it.
-function mppRetryKey(request: FastifyRequest, resourceId: string): string | undefined {
-  const value = request.headers['idempotency-key'];
-  if (value === undefined) return undefined;
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    const key = trimmed.startsWith('"')
-      ? SF_STRING.exec(trimmed)?.[1]?.replace(/\\(["\\])/g, '$1')
-      : trimmed;
-    if (key !== undefined && isUsableIdempotencyKey(key)) return key;
-  }
-  throw new CommerceError(
-    'INPUT_INVALID',
-    'The Idempotency-Key header must be 1 to 255 printable ASCII characters',
-    { requestId: request.id, resourceId, details: { reason: 'payment_identifier_invalid' } },
+  sendAnswer(
+    reply,
+    carrierOf(paymentMethod)?.http.refusal(error) ?? {
+      status: error.httpStatus,
+      headers: {},
+      body: toErrorEnvelope(error),
+    },
   );
 }
 
-// Each rail has its own proof header. MPP uses HTTP authentication, and an
-// `Authorization` value in another scheme is not a payment proof.
-function paymentProof(
-  request: FastifyRequest,
-  method: PaymentMethodName | undefined,
-): string | undefined {
-  if (method === 'mpp') {
-    const value = request.headers.authorization;
-    return value !== undefined && /^Payment\s+\S/i.test(value) ? value : undefined;
-  }
-  const value = request.headers[PAYMENT_HEADER];
-  return Array.isArray(value) ? value[0] : value;
-}
-
-/**
- * Base64 of a JSON document, the encoding every x402 v2 payment header uses.
- * Not imported from the x402 SDK: this module is reachable from the main
- * entry point, which must import no optional peer.
- */
-function encodeHeaderDocument(document: unknown): string {
-  return Buffer.from(JSON.stringify(document), 'utf8').toString('base64');
+function sendAnswer(reply: FastifyReply, answer: HttpAnswer): void {
+  reply.headers(answer.headers).status(answer.status).send(answer.body);
 }
 
 // Undefined when absent or unparseable, so the store applies its default. A

@@ -108,6 +108,7 @@ describe('createRequirement', () => {
       assetTransferMethod: 'eip3009',
     });
     // Settle after the backend, and allow retries of a payload that settled nothing
+    expect(requirement.paymentFlow).toBe('authorization');
     expect(requirement.metadata).toEqual({
       settleAfterBackend: true,
       reuseRejectedAuthorization: true,
@@ -121,6 +122,7 @@ describe('createRequirement', () => {
 
     const accepted = requirement.challenge.accepts[0] as { extra: Record<string, unknown> };
     expect(accepted.extra['paymentFlow']).toBe('upfront');
+    expect(requirement.paymentFlow).toBe('upfront');
     expect(requirement.metadata).toEqual({
       settleAfterBackend: false,
       reuseRejectedAuthorization: true,
@@ -137,6 +139,7 @@ describe('createRequirement', () => {
 
     expect(overridden.metadata).toMatchObject({ settleAfterBackend: false });
     expect(other.metadata).toMatchObject({ settleAfterBackend: true });
+    expect([overridden.paymentFlow, other.paymentFlow]).toEqual(['upfront', 'authorization']);
   });
 
   it('carries the v2 PaymentRequired envelope, matching the accepts it lists', async () => {

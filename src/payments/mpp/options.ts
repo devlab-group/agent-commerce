@@ -3,7 +3,12 @@ import { isAddress } from 'viem';
 import { type Clock, CommerceError, type IdGenerator, type Logger } from '../../core';
 import type { X402FacilitatorConfig } from '../x402/guardrails';
 import type { X402PaymentFlow } from '../x402/payment-flow';
-import { isMppNetwork, MPP_MIN_CHALLENGE_SECRET_LENGTH, MPP_NETWORKS } from './constants';
+import {
+  isMppNetwork,
+  MPP_MIN_CHALLENGE_SECRET_LENGTH,
+  MPP_NETWORKS,
+  MPP_REALM_REFUSED_CHARACTER,
+} from './constants';
 
 /** Whether the token contract has recorded `nonce` as used by `payer` */
 export type NonceUsedReader = (payer: `0x${string}`, nonce: `0x${string}`) => Promise<boolean>;
@@ -66,10 +71,11 @@ export function validateOptions(options: MppChallengeOptions): void {
   if (options.assetName.length === 0 || options.assetVersion.length === 0) {
     throw configInvalid('MPP asset needs its EIP-712 domain name and version');
   }
-  // mppx refuses CR or LF in the quoted realm parameter, so checking here fails
-  // at construction instead of on every challenge
-  if (options.realm.length === 0 || /[\r\n]/.test(options.realm)) {
-    throw configInvalid('MPP realm must be a non-empty single-line string');
+  // Reject invalid realms at construction, before mppx serializes a challenge
+  if (options.realm.length === 0 || MPP_REALM_REFUSED_CHARACTER.test(options.realm)) {
+    throw configInvalid(
+      'MPP realm must be non-empty, with no ASCII control character other than tab and no character above U+00FF',
+    );
   }
   if (options.challengeSecret.length < MPP_MIN_CHALLENGE_SECRET_LENGTH) {
     throw configInvalid(

@@ -56,16 +56,26 @@ This table is for navigation, not enumeration.
    authorization, including payer, nonce, asset, and network. It must not use the
    request ID; replaying one authorization under another request must still
    collide.
-4. `PaymentProvider.verify` does not move funds. `settle` runs only after
-   verification returns `verified` with a non-empty `replayKey`, any required
-   authorization is verified and reserved, and `reservePaymentAttempt` succeeds.
-   A provider that sets `PaymentRequirement.metadata.settleAfterBackend` to
-   `true` has `settle` run after a successful backend call instead of before
-   it; the `authorization` flow of x402 and MPP does. A backend failure then
-   settles nothing. A rejected or unconfirmed settlement withholds the response.
-   `metadata.reuseRejectedAuthorization: true` lets the pipeline reserve a
-   rejected attempt's authorization again with `reclaimRejected`. x402 sets
-   it; MPP's single-use credentials cannot be reused.
+4. `PaymentProvider.verify` must leave funds untouched. Before charging, the
+   pipeline requires a `verified` result with a non-empty `replayKey`, verifies
+   and reserves any required authorization, and calls `reservePaymentAttempt`
+   successfully. Providers that declare `lifecycle` use `charge`. Legacy
+   providers use the deprecated `settle` method.
+   - The `upfront` flow charges before calling the backend. The `authorization`
+     flow charges only after a successful backend call. The pipeline uses
+     `PaymentRequirement.paymentFlow` when set. Otherwise it uses
+     `authorization` if `metadata.settleAfterBackend` is `true`, and `upfront`
+     in all other cases. The built-in x402 and MPP providers set `paymentFlow`
+     and retain the legacy key for 2.x callers.
+     For an atomic rail, the pipeline rejects an `authorization` requirement
+     with `CONFIG_INVALID` before issuing a challenge and checks the selected
+     requirement again after verifying a submitted proof.
+   - The pipeline returns an error for `rejected`, `not-submitted`,
+     `unconfirmed` and `pending` outcomes and withholds the backend response.
+   - With `lifecycle.retryAfterRejection: true` or the deprecated
+     `metadata.reuseRejectedAuthorization: true`, the pipeline can reserve a
+     rejected attempt again with `reclaimRejected`. x402 enables both flags.
+     MPP uses single-use credentials.
 5. `EventSink.emit` and event persistence must not fail a commerce flow.
 6. `HttpBackendExecutor` is the only built-in outbound HTTP path to merchant
    backends and always applies a timeout. A custom `GatewayOptions.backend`
@@ -351,6 +361,46 @@ persistence must not fail the commerce flow.
     `reason` carries the provider's refusal reason, and `transactionId`
     links the receipt to a transaction.
   - The methods and record type may change in a minor release.
+- 2.13.0 adds optional `PaymentProvider.lifecycle: PaymentLifecycle` and
+  `charge(context: PaymentSettlementContext): Promise<PaymentChargeOutcome>`.
+  Existing 2.12 providers can keep using `settle`.
+  - `createGateway` validates declarations through `createExecutionPipeline`.
+    A provider that supplies just one of the two members, an unknown lifecycle
+    value, or an inconsistent declaration fails with `CONFIG_INVALID`.
+    `pending` must appear in `uncertainOutcomes` exactly when `settlement` is
+    `asynchronous`. Asynchronous settlement and `final: 'external'` each
+    require `reconcile`. With
+    `committed: 'on-settled'`, the provider must omit `unconfirmed` and
+    `pending` from `uncertainOutcomes`.
+  - `settled` and `rejected` charge outcomes use the same records as the
+    corresponding `settle` results. `not-submitted` matches a legacy
+    `CommerceError` with `details.settlementNotSubmitted: true`, and
+    `unconfirmed` matches other legacy throws. With `charge`, every throw and
+    any undeclared uncertain outcome count as `unconfirmed`.
+  - A `not-submitted` or `unconfirmed` outcome can carry `cause`, the error
+    behind it. The pipeline makes it the cause of the error it raises, which
+    operator logs follow, and never sends it to the buyer or stores it.
+  - A `pending` charge records the attempt as `settlement-uncertain` with its
+    external reference. `PAYMENT_SETTLEMENT_FAILED` includes both
+    `details.settlementPending: true` and `details.settlementUncertain: true`.
+    A later reconciliation can resolve the attempt when the provider returns
+    a conclusive result from `reconcile`.
+  - `PaymentRequirement` gains optional `paymentFlow: PaymentFlow`. Replacing
+    the legacy metadata with `paymentFlow` preserves `Transaction.configDigest`
+    when the effective settlement order stays the same.
+  - A rail with `verification: 'atomic'` charges upfront and cannot use a
+    payment scorer. Its `payment.verified` event carries
+    `data.verification: 'atomic'`.
+  - The built-in x402 and MPP providers declare `lifecycle` and implement
+    `charge`. Their deprecated `settle` methods keep the 2.12 behavior. They
+    return a verdict's result or throw the legacy error that `charge` carries
+    in `cause` for an uncertain outcome.
+  - During construction, `createGateway` calls `logger.warn` once for each
+    supplied provider that omits `lifecycle`. The warning names the provider.
+  - The deprecated `settle` method, `details.settlementNotSubmitted` flag and
+    requirement metadata keys `settleAfterBackend` and
+    `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
+    [Upgrading to 3.0](migration-3.0.md#payment-providers).
 
 ### Protocols and gateway
 
@@ -1094,10 +1144,13 @@ export interface MppProviderOptions {
 export function createMppPaymentProvider(options: MppProviderOptions): PaymentProvider;
 ```
 
-Construction fails with `CONFIG_INVALID` for a recipient or asset that is not
-an address, an empty EIP-712 domain name or version, an empty or multi-line
-realm, a challenge secret with length below 32, a TTL that is not a
-positive whole number, or an unsupported `network`. The supported networks are
+Construction fails with `CONFIG_INVALID` for an invalid recipient or asset
+address, an empty EIP-712 domain name or version, a challenge secret with
+length below 32, a TTL that is not a positive whole number, or an unsupported
+`network`. The realm must be nonempty. It may contain horizontal tabs or
+characters from either range, U+0020 to U+007E or U+0080 to U+00FF. `mppx`
+enforces these character ranges when serializing a challenge header. In 2.12,
+the realm character check covered CR and LF alone. The supported networks are
 `eip155:31337` (local), `eip155:84532` and `eip155:8453`. The provider then builds an internal x402
 provider from the same network, asset, recipient and facilitator options, so
 every x402 construction check applies, including the mainnet guardrails.
@@ -1107,14 +1160,17 @@ every x402 construction check applies, including the mainnet guardrails.
 fractional digits (`PAYMENT_INVALID`). Each challenge binds the resource id in
 its HMAC-covered `opaque` field.
 
-`verify` performs local checks, then the facilitator's read-only check through
-the internal x402 provider, and confirms that both derived the same replay key.
-The shared key makes an authorization collide across both rails. `settle`
-rewraps the credential and hands it to x402 settlement. Negative
-settlement results remain rejections; thrown settlement errors propagate, so
-the pipeline records `settlement-uncertain` and returns
-`PAYMENT_SETTLEMENT_FAILED`. Returned results name `mpp`; `health` returns the
-internal x402 provider's health unchanged.
+`verify` checks the credential locally, then calls the internal x402
+provider for read-only facilitator verification. MPP checks that both paths
+derive the same replay key, so the same authorization collides across rails.
+
+`charge` repackages the credential for the internal x402 provider and calls
+its `charge` hook. MPP labels settled and rejected results with `mpp` and adds
+the `Payment-Receipt` value to a settled result that has a transaction reference.
+MPP passes `unconfirmed` through unchanged. The pipeline records the attempt
+as `settlement-uncertain` and returns `PAYMENT_SETTLEMENT_FAILED`. The
+deprecated `settle` method preserves the 2.12 result and error behavior.
+`health` returns the internal x402 provider's health result.
 
 `PaymentSubmission.payload` accepts either the full
 `Authorization: Payment ...` value, including its scheme, or a JSON string

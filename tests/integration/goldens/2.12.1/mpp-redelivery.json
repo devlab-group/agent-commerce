@@ -1,0 +1,39 @@
+{
+  "http": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private",
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "idempotent-replayed": "true",
+      "payment-receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJBanlRTnNqWFlyeDV1VS1JcHA5MnRtbl8wb0V3bUNjZjVsdzFrTjl2VXZJIiwiY2hhaW5JZCI6ODQ1MzJ9",
+      "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyIsImFtb3VudCI6IjEwMDAwIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoibXBwIiwiY3VycmVuY3kiOiJVU0RDIiwiZXh0ZXJuYWxSZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIifQ=="
+    },
+    "decodedHeaders": {
+      "payment-receipt": {
+        "method": "evm",
+        "reference": "0xabababababababababababababababababababababababababababababababab",
+        "status": "success",
+        "timestamp": "2026-12-18T00:00:00.000Z",
+        "challengeId": "AjyQNsjXYrx5uU-Ipp92tmn_0oEwmCcf5lw1kN9vUvI",
+        "chainId": 84532
+      },
+      "payment-response": {
+        "success": true,
+        "transaction": "0xabababababababababababababababababababababababababababababababab",
+        "network": "eip155:84532",
+        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "amount": "10000",
+        "status": "settled",
+        "provider": "mpp",
+        "currency": "USDC",
+        "externalReference": "0xabababababababababababababababababababababababababababababababab"
+      }
+    },
+    "body": {
+      "json": {
+        "report": "paid"
+      }
+    }
+  }
+}

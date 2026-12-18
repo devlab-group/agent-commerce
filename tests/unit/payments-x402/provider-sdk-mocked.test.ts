@@ -833,6 +833,192 @@ describe('provider - SDK-boundary branches (mocked x402/facilitator)', () => {
       }),
     ).rejects.toSatisfy((err: unknown) => isCommerceError(err) && err.code === 'PAYMENT_INVALID');
   });
+  // Check the structured `charge` outcome and the matching 2.12 result or error from `settle`
+  describe('charge()', () => {
+    const TX = `0x${'cd'.repeat(32)}`;
+    const UNCLASSIFIED =
+      'x402 provider: settlement failed with an unclassified error; outcome unknown';
+
+    async function payBoth(answer: Record<string, unknown>) {
+      const provider = makeProvider();
+      const requirement = await provider.createRequirement(paymentContext());
+      const proof = await createPaymentProof({
+        buyerPrivateKey: BUYER_PRIVATE_KEY,
+        accepts: requirement.challenge.accepts[0] as Record<string, unknown>,
+      });
+      const context = {
+        requestId: 'req-1',
+        resource: RESOURCE,
+        requirement,
+        submission: { method: 'x402' as const, payload: proof },
+        verification: {
+          status: 'verified' as const,
+          provider: 'x402' as const,
+          amount: '0.01',
+          currency: 'USD',
+          replayKey: '0xabc',
+        },
+      };
+      settleMock.mockResolvedValue(answer);
+      const charged = await provider.charge?.(context);
+      const settled = await provider.settle(context).then(
+        (result) => ({ result }),
+        (error: unknown) => ({ error }),
+      );
+      return { charged, settled };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-18T00:00:00.000Z') });
+      return () => vi.useRealTimers();
+    });
+
+    it('declares a separate, synchronous rail that may retry after a rejection', () => {
+      expect(makeProvider().lifecycle).toEqual({
+        verification: 'separate',
+        settlement: 'synchronous',
+        committed: 'on-charge',
+        final: 'on-settled',
+        uncertainOutcomes: ['not-submitted', 'unconfirmed'],
+        retryAfterRejection: true,
+      });
+    });
+
+    it.each([
+      ['a settlement', { success: true, transaction: TX, network: 'eip155:31337' }, 'settled'],
+      [
+        'a transaction that failed on chain',
+        {
+          success: false,
+          errorReason: 'invalid_exact_evm_transaction_failed',
+          transaction: TX,
+          network: 'eip155:31337',
+        },
+        'rejected',
+      ],
+      [
+        'a refusal without a transaction',
+        { success: false, errorReason: 'insufficient_funds', network: 'eip155:31337' },
+        'rejected',
+      ],
+    ] as const)(
+      'returns %s as a verdict carrying the result settle() returns',
+      async (_, answer, status) => {
+        const { charged, settled } = await payBoth(answer);
+
+        expect(charged).toEqual({ status, result: expect.objectContaining({ status }) });
+        expect(settled).toEqual({
+          result: charged && 'result' in charged ? charged.result : undefined,
+        });
+      },
+    );
+
+    it.each([
+      [
+        'a broadcast it could not confirm',
+        {
+          success: false,
+          errorReason: 'settlement_pending',
+          transaction: TX,
+          network: 'eip155:31337',
+        },
+        {
+          status: 'unconfirmed',
+          reason: 'x402 provider: settlement was broadcast but could not be confirmed',
+          externalReference: TX,
+        },
+      ],
+      [
+        'a failure naming a transaction that may have moved funds',
+        {
+          success: false,
+          errorReason: 'invalid_exact_evm_transfer_event_mismatch',
+          transaction: TX,
+          network: 'eip155:31337',
+        },
+        {
+          status: 'unconfirmed',
+          reason:
+            'x402 provider: the facilitator reported a failed settlement with a transaction; outcome unknown',
+          externalReference: TX,
+        },
+      ],
+      [
+        'a failed broadcast without a hash',
+        {
+          success: false,
+          errorReason: 'invalid_exact_evm_transaction_failed: nonce too low',
+          network: 'eip155:31337',
+        },
+        { status: 'unconfirmed', reason: UNCLASSIFIED },
+      ],
+      [
+        'a success without a valid transaction',
+        { success: true, transaction: '0x12', network: 'eip155:31337' },
+        {
+          status: 'unconfirmed',
+          reason:
+            'x402 provider: the facilitator reported a settlement without a valid transaction; outcome unknown',
+        },
+      ],
+      [
+        'a success on another network',
+        { success: true, transaction: TX, network: 'eip155:8453' },
+        {
+          status: 'unconfirmed',
+          reason:
+            'x402 provider: the facilitator reported a settlement without a valid transaction; outcome unknown',
+        },
+      ],
+    ] as const)(
+      'reports %s as unconfirmed, where settle() throws it',
+      async (_, answer, outcome) => {
+        const { charged, settled } = await payBoth(answer);
+
+        expect(settled).toEqual({ error: expect.any(Error) });
+        const error = (settled as { error: unknown }).error;
+        // Compare the attached cause with the error from legacy `settle`
+        expect(charged).toEqual({ ...outcome, cause: error });
+        expect(isCommerceError(error) && error.code).toBe('PAYMENT_PROVIDER_UNAVAILABLE');
+        expect((error as Error).message).toBe(outcome.reason);
+        expect(isCommerceError(error) ? error.details : 'not a CommerceError').toEqual(
+          'externalReference' in outcome
+            ? { transactionHash: outcome.externalReference }
+            : undefined,
+        );
+      },
+    );
+
+    it('reports a facilitator call that throws as unconfirmed, keeping its error in the cause chain', async () => {
+      const unreachable = new Error('connect ECONNREFUSED 127.0.0.1:19321');
+      settleMock.mockRejectedValue(unreachable);
+      const provider = makeProvider();
+      const requirement = await provider.createRequirement(paymentContext());
+      const proof = await createPaymentProof({
+        buyerPrivateKey: BUYER_PRIVATE_KEY,
+        accepts: requirement.challenge.accepts[0] as Record<string, unknown>,
+      });
+
+      const charged = await provider.charge?.({
+        requestId: 'req-1',
+        resource: RESOURCE,
+        requirement,
+        submission: { method: 'x402', payload: proof },
+        verification: { status: 'verified', provider: 'x402', amount: '0.01', currency: 'USD' },
+      });
+
+      expect(charged).toEqual({
+        status: 'unconfirmed',
+        reason: 'x402 provider: local facilitator unreachable during settle()',
+        cause: expect.any(Error),
+      });
+      expect((charged as { cause: unknown }).cause).toMatchObject({
+        code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+        message: 'x402 provider: local facilitator unreachable during settle()',
+        cause: unreachable,
+      });
+    });
+  });
 });
 
 describe('provider - a failed signer call is classified as an outage or a verdict', () => {

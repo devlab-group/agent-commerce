@@ -33,8 +33,15 @@ export const MPP_SPEC_DRAFTS = {
  */
 export const MPP_MIN_CHALLENGE_SECRET_LENGTH = 32;
 
+/**
+ * Matches characters `mppx` rejects when serializing a challenge's `realm`
+ * header parameter. It accepts horizontal tabs and characters in U+0020
+ * through U+007E and U+0080 through U+00FF.
+ */
+export const MPP_REALM_REFUSED_CHARACTER = /[^\t\x20-\x7e\x80-\xff]/;
+
 /** Exact `mppx` release the rail is pinned to */
-export const MPPX_VERSION = '0.13.1';
+export const MPPX_VERSION = '0.23.5';
 
 /**
  * The pinned profile.

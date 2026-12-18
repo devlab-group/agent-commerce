@@ -36,7 +36,10 @@ export { COMMERCE_EVENT_TYPES } from './domain/event';
 
 export type {
   PaymentChallenge,
+  PaymentChargeOutcome,
   PaymentContext,
+  PaymentFlow,
+  PaymentLifecycle,
   PaymentProvider,
   PaymentReconciliationContext,
   PaymentReconciliationResult,
@@ -44,6 +47,7 @@ export type {
   PaymentResult,
   PaymentSettlementContext,
   PaymentSubmission,
+  PaymentUncertainOutcome,
   PaymentVerificationContext,
 } from './domain/payment';
 export { RECONCILIATION_METADATA_KEY } from './domain/payment';

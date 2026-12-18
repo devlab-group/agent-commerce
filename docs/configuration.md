@@ -827,7 +827,7 @@ payments:
     assetName: USDC # EIP-712 domain name
     assetVersion: '2'
     recipient: ${MERCHANT_WALLET} # merchant-controlled; not gateway-owned
-    realm: api.example.com # the challenge realm, single line
+    realm: api.example.com # challenge realm. Use tabs, U+0020-U+007E or U+0080-U+00FF
     challengeSecret: ${MPP_CHALLENGE_SECRET} # minimum length 32
     challengeTtlSeconds: 300 # optional
     paymentFlow: upfront # default; or authorization
@@ -1064,7 +1064,8 @@ with `x402` in `payments` · an `idempotency` block on a resource that is not
 fixed-price, or with neither `merchantKey` nor `redelivery` · a
 `redelivery.retentionHours` that is not an integer from 1 to 8760 ·
 `redelivery.required: true` on a resource without `x402` in `payments` · an MPP
-`challengeSecret` with length below 32 or a multi-line `realm` · a remote
+`challengeSecret` with length below 32 · an MPP `realm` containing ASCII control
+characters other than horizontal tabs, or any character above U+00FF · a remote
 facilitator `url` with a query string or fragment.
 
 Validation exits non-zero for these errors. It warns without failing if

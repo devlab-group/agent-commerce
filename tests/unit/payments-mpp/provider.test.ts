@@ -255,6 +255,11 @@ describe('createMppPaymentProvider', () => {
     ['an asset that is not an address', { asset: '0x1234' as `0x${string}` }],
     ['a challenge secret with length below 32', { challengeSecret: 'short' }],
     ['a multi-line realm', { realm: 'gateway.test\r\nX-Evil: 1' }],
+    ['a realm with a control character', { realm: 'gateway.test\x00' }],
+    [
+      'a realm with a character above U+00FF',
+      { realm: `gateway.test${String.fromCodePoint(0x100)}` },
+    ],
     ['a TTL that is not a positive whole number', { challengeTtlSeconds: 0 }],
     ['an asset without its EIP-712 domain name', { assetName: '' }],
     ['an unsupported network', { network: 'eip155:1' }],
@@ -262,6 +267,15 @@ describe('createMppPaymentProvider', () => {
     expect(() => makeProvider(overrides)).toThrow(
       expect.objectContaining({ code: 'CONFIG_INVALID', message: expect.stringMatching(/^MPP /) }),
     );
+  });
+
+  it('accepts a realm with a tab and Latin-1 text, which a challenge header can carry', async () => {
+    const realm = `caf${String.fromCodePoint(0xe9)}\tgateway${String.fromCodePoint(0xff)}`;
+    const requirement = await requirementFor(makeProvider({ realm }));
+    const header = requirement.challenge.envelope?.['wwwAuthenticate'];
+
+    expect(issuedChallenge(requirement).realm).toBe(realm);
+    expect(Challenge.deserialize(String(header)).realm).toBe(realm);
   });
 
   it('refuses Base mainnet without allowMainnet when every other term is valid', () => {
@@ -405,6 +419,7 @@ describe('MPP createRequirement', () => {
       const requirement = await requirementFor(makeProvider(flow));
       // No reuse marker: a challenge's credential is single-use, even unsettled
       expect(requirement.metadata).toEqual({ settleAfterBackend: expected });
+      expect(requirement.paymentFlow).toBe(expected ? 'authorization' : 'upfront');
     },
   );
 
@@ -786,6 +801,77 @@ describe('MPP verify', () => {
         computeReplayKey({ chainId: 31337, asset: ASSET, from: buyer.address, nonce }),
       );
     });
+
+    it.each([
+      ['one millisecond before its expiry instant', 59_999, { status: 'verified' }],
+      [
+        'at its expiry instant',
+        60_000,
+        { status: 'rejected', rejectionReason: 'challenge_expired' },
+      ],
+    ] as const)('decides a challenge %s', async (_label, elapsed, expected) => {
+      const clock = movableClock();
+      const provider = makeProvider({ clock, challengeTtlSeconds: 60 });
+      const requirement = await requirementFor(provider);
+      const credential = await clientCredential(requirement);
+      clock.advance(elapsed);
+
+      expect(await verifyWith(provider, requirement, credential)).toMatchObject(expected);
+    });
+  });
+
+  describe('credential size', () => {
+    // mppx checks the length of the serialized `Payment` value before base64url decoding
+    const BOUND = 64 * 1024;
+
+    function padded(credential: string, length: number): string {
+      const withPad = (size: number) =>
+        altered(credential, (copy) => {
+          copy.payload['pad'] = 'x'.repeat(size);
+        });
+      const value = withPad(Math.floor(((length - withPad(0).length) * 3) / 4) - 4);
+      // Fill the remaining bytes with spaces allowed after the scheme name
+      return value.replace('Payment ', `Payment ${' '.repeat(length - value.length)}`);
+    }
+
+    it.each([
+      ['at the bound', BOUND, { status: 'verified' }, 1],
+      [
+        'one character over it',
+        BOUND + 1,
+        { status: 'rejected', rejectionReason: 'malformed_credential' },
+        0,
+      ],
+    ] as const)(
+      'decides an HTTP credential %s, asking the facilitator only within it',
+      async (_label, length, expected, calls) => {
+        const provider = makeProvider();
+        const requirement = await requirementFor(provider);
+        const credential = padded(await clientCredential(requirement), length);
+
+        expect(credential).toHaveLength(length);
+        expect(await verifyWith(provider, requirement, credential)).toMatchObject(expected);
+        expect(facilitator.verify).toHaveBeenCalledTimes(calls);
+      },
+    );
+
+    it.each([
+      ['within the bound', 0, { status: 'verified' }, 1],
+      ['over the bound', BOUND, { status: 'rejected', rejectionReason: 'malformed_credential' }, 0],
+    ] as const)('decides an MCP credential object %s', async (_label, size, expected, calls) => {
+      const provider = makeProvider();
+      const requirement = await requirementFor(provider);
+      const credential = Credential.deserialize(await clientCredential(requirement));
+      const object = {
+        ...credential,
+        payload: { ...(credential.payload as Record<string, unknown>), pad: 'x'.repeat(size) },
+      };
+
+      expect(await verifyWith(provider, requirement, JSON.stringify(object))).toMatchObject(
+        expected,
+      );
+      expect(facilitator.verify).toHaveBeenCalledTimes(calls);
+    });
   });
 
   describe('authorization', () => {
@@ -1033,6 +1119,157 @@ describe('MPP settle', () => {
     const health = { status: 'pass' as const, detail: 'ok', checkedAt: new Date().toISOString() };
     const provider = withSettlement({ ...x402Settlement(), health: async () => health });
     expect(await provider.health()).toBe(health);
+  });
+});
+
+describe('MPP charge', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-18T00:00:00.000Z') });
+    return () => vi.useRealTimers();
+  });
+
+  // Compare `charge` and legacy `settle` with the same credential and facilitator response
+  async function payBoth(answer: Record<string, unknown>, provider = makeProvider()) {
+    const requirement = await requirementFor(provider);
+    const credential = await clientCredential(requirement);
+    const context = {
+      requestId: 'req-1',
+      resource: paidResource(),
+      requirement,
+      submission: { method: 'mpp' as const, payload: credential },
+      verification: await verifyWith(provider, requirement, credential),
+    };
+    facilitator.settle.mockResolvedValue(answer);
+    const charged = await provider.charge?.(context);
+    const settled = await provider.settle(context).then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
+    return { charged, settled };
+  }
+
+  it('declares a separate, synchronous rail whose credentials are single-use', () => {
+    expect(makeProvider().lifecycle).toEqual({
+      verification: 'separate',
+      settlement: 'synchronous',
+      committed: 'on-charge',
+      final: 'on-settled',
+      uncertainOutcomes: ['unconfirmed'],
+      retryAfterRejection: false,
+    });
+  });
+
+  it('returns a settlement with the receipt settle() issues', async () => {
+    const { charged, settled } = await payBoth({ ...SETTLED, payer: buyer.address });
+
+    expect(charged).toEqual({
+      status: 'settled',
+      result: expect.objectContaining({
+        provider: 'mpp',
+        externalReference: SETTLED.transaction,
+        metadata: expect.objectContaining({ receipt: expect.any(String) }),
+      }),
+    });
+    expect(settled).toEqual({
+      result: charged && 'result' in charged ? charged.result : undefined,
+    });
+  });
+
+  it('returns a rejection relabeled for MPP, as settle() does', async () => {
+    const { charged, settled } = await payBoth({
+      success: false,
+      errorReason: 'transaction_failed',
+      transaction: '',
+      network: 'eip155:31337',
+    });
+
+    expect(charged).toEqual({
+      status: 'rejected',
+      result: expect.objectContaining({ provider: 'mpp', rejectionReason: 'transaction_failed' }),
+    });
+    expect(settled).toEqual({
+      result: charged && 'result' in charged ? charged.result : undefined,
+    });
+  });
+
+  it('passes an unconfirmed outcome through with its transaction', async () => {
+    const { charged, settled } = await payBoth({
+      success: false,
+      errorReason: 'settlement_pending',
+      transaction: '0xpending',
+      network: 'eip155:31337',
+    });
+
+    expect(settled).toMatchObject({
+      error: { code: 'PAYMENT_PROVIDER_UNAVAILABLE', details: { transactionHash: '0xpending' } },
+    });
+    expect(charged).toEqual({
+      status: 'unconfirmed',
+      reason: 'x402 provider: settlement was broadcast but could not be confirmed',
+      externalReference: '0xpending',
+      cause: (settled as { error: unknown }).error,
+    });
+  });
+
+  it('reports a timeout after a possible broadcast as unconfirmed, keeping its error', async () => {
+    const timeout = new Error('The operation timed out');
+    facilitator.settle.mockRejectedValue(timeout);
+    const provider = makeProvider();
+    const requirement = await requirementFor(provider);
+    const credential = await clientCredential(requirement);
+
+    await expect(
+      provider.charge?.({
+        requestId: 'req-1',
+        resource: paidResource(),
+        requirement,
+        submission: { method: 'mpp', payload: credential },
+        verification: await verifyWith(provider, requirement, credential),
+      }),
+    ).resolves.toMatchObject({
+      status: 'unconfirmed',
+      cause: { code: 'PAYMENT_PROVIDER_UNAVAILABLE', cause: timeout },
+    });
+  });
+
+  it.each([
+    ['a settlement', { ...SETTLED, payer: buyer.address }, 'settled'],
+    [
+      'a rejection',
+      {
+        success: false,
+        errorReason: 'transaction_failed',
+        transaction: '',
+        network: 'eip155:31337',
+      },
+      'rejected',
+    ],
+  ] as const)(
+    'charges %s through a settlement provider that has only settle()',
+    async (_, answer, status) => {
+      const { lifecycle: _lifecycle, charge: _charge, ...settleOnly } = x402Settlement();
+      const through = await payBoth(answer, withSettlement(settleOnly));
+      const direct = await payBoth(answer, withSettlement(x402Settlement()));
+
+      expect(through.charged).toMatchObject({ status });
+      expect(through.charged).toEqual(direct.charged);
+    },
+  );
+
+  it('refuses to charge after a rejected verification, settling nothing', async () => {
+    const provider = makeProvider();
+    const requirement = await requirementFor(provider);
+
+    await expect(
+      provider.charge?.({
+        requestId: 'req-1',
+        resource: paidResource(),
+        requirement,
+        submission: { method: 'mpp', payload: await clientCredential(requirement) },
+        verification: { status: 'rejected', provider: 'mpp', amount: '0.01', currency: 'USDC' },
+      }),
+    ).rejects.toMatchObject({ code: 'PAYMENT_INVALID' });
+    expect(facilitator.settle).not.toHaveBeenCalled();
   });
 });
 

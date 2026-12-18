@@ -6,6 +6,7 @@ import {
   MPP_DEFAULT_PAYMENT_FLOW,
   MPP_MIN_CHALLENGE_SECRET_LENGTH,
   MPP_NETWORKS,
+  MPP_REALM_REFUSED_CHARACTER,
 } from '../../payments/mpp/constants';
 import { resolveX402Deployment } from '../../payments/x402/guardrails';
 import type { RawConfig } from './raw';
@@ -60,11 +61,13 @@ export function normalizeMpp(raw: RawConfig['payments']['mpp']): NormalizedMpp |
   };
   validateAddress('payments.mpp.recipient', mpp.recipient);
   validateAddress('payments.mpp.asset', mpp.asset);
-  // mppx refuses CR or LF in a quoted challenge parameter
-  if (/[\r\n]/.test(mpp.realm)) {
-    throw new CommerceError('CONFIG_INVALID', 'payments.mpp.realm must be a single line', {
-      details: { path: 'payments.mpp.realm' },
-    });
+  // Catch invalid realm characters at config load, before challenge serialization
+  if (MPP_REALM_REFUSED_CHARACTER.test(mpp.realm)) {
+    throw new CommerceError(
+      'CONFIG_INVALID',
+      'payments.mpp.realm must contain no ASCII control character other than tab and no character above U+00FF',
+      { details: { path: 'payments.mpp.realm' } },
+    );
   }
   // Length only: the secret itself never appears in an error
   if (mpp.challengeSecret.length < MPP_MIN_CHALLENGE_SECRET_LENGTH) {

@@ -16,6 +16,7 @@ import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
 import { type AuthorizeAndReserve, resolveAuthorizationProviders } from './authorization';
 import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
 import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
+import { assertSettlementOrder, lifecycleOf } from './lifecycle';
 import { assertRetrySupport, type RetryGate } from './retry';
 
 /** A verified payment whose authorization and replay identity are reserved */
@@ -105,6 +106,8 @@ export function createPaymentAdmission(
             cause: error,
           });
     }
+    const ids = { requestId: request.requestId, resourceId: resource.id };
+    assertSettlementOrder(provider, requirement, ids);
 
     if (!request.payment) {
       await safeEmit(
@@ -209,6 +212,9 @@ export function createPaymentAdmission(
       });
     }
     const replayKey = verification.replayKey;
+    // Check again because the selected offer may change the settlement order
+    assertSettlementOrder(provider, requirement, ids);
+    const lifecycle = lifecycleOf(provider);
     // Reuse one input digest for the retry claim, journal and merchant key
     const digest = retry?.fingerprint ?? inputDigest(validInput);
 
@@ -246,7 +252,8 @@ export function createPaymentAdmission(
           currency: verification.currency,
           ...(verification.payer !== undefined ? { payer: verification.payer } : {}),
           ...(verification.payee !== undefined ? { payee: verification.payee } : {}),
-          ...(requirement.metadata?.[REUSE_REJECTED_AUTHORIZATION_METADATA_KEY] === true
+          ...(lifecycle.retryAfterRejection ||
+          requirement.metadata?.[REUSE_REJECTED_AUTHORIZATION_METADATA_KEY] === true
             ? { reclaimRejected: true }
             : {}),
           transaction: newTransaction(
@@ -285,14 +292,23 @@ export function createPaymentAdmission(
         throw replayError(mapped, requirement);
       }
 
-      // Score only after verification, authorization checks and replay reservation succeed
-      const score = await scorePayment(options.scorers?.[provider.name], {
-        payment,
-        requirement,
-        verification,
-        transactionId: flow.transactionId,
-        requestId: request.requestId,
-      });
+      // Score after verification, authorization and replay reservation.
+      // Skip scoring on atomic rails, where `verify` only checks the proof locally.
+      const atomic = lifecycle.verification === 'atomic';
+      const score = atomic
+        ? undefined
+        : await scorePayment(options.scorers?.[provider.name], {
+            payment,
+            requirement,
+            verification,
+            transactionId: flow.transactionId,
+            requestId: request.requestId,
+          });
+      const data = atomic
+        ? { verification: 'atomic' }
+        : score !== undefined
+          ? { score }
+          : undefined;
       await safeEmit(
         buildEvent(flow, {
           type: 'payment.verified',
@@ -300,7 +316,7 @@ export function createPaymentAdmission(
           adapter: request.protocol,
           paymentProvider: provider.name,
           status: 'ok',
-          ...(score !== undefined ? { data: { score } } : {}),
+          ...(data !== undefined ? { data } : {}),
         }),
       );
 

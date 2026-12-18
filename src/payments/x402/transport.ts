@@ -1,10 +1,22 @@
 /**
- * Build x402 v2 responses for the HTTP route and MCP adapter. This module
- * has no optional peer imports, so both entries can use it.
+ * x402 v2 proof parsing and response mapping for HTTP and MCP. The main entry
+ * and `./mcp` both load this carrier, so it must stay free of optional peers.
  */
 
-import type { PaymentResult } from '../../core';
+import {
+  type CommerceError,
+  PAYMENT_HEADER,
+  PAYMENT_REQUIRED_HEADER,
+  toErrorEnvelope,
+} from '../../core';
 import { isRecord } from '../../core/is-record';
+import type { RailCarrier } from '../carriers';
+import {
+  encodeHeaderDocument,
+  settlementFailure,
+  settlementResponse,
+  settlementResponseFromDetails,
+} from '../payment-response';
 
 /** MCP `_meta` key of a tool call's `PaymentPayload` (x402 MCP transport) */
 export const X402_MCP_PAYMENT_META_KEY = 'x402/payment';
@@ -60,92 +72,89 @@ export function x402RefusalStatus(code: string, httpStatus: number, reason: unkn
   return code === 'PAYMENT_INVALID' && reason === 'permit2_allowance_required' ? 412 : httpStatus;
 }
 
-interface SettledPayment {
-  readonly status: string;
-  readonly provider: string;
-  readonly currency: string;
-  readonly network?: string | undefined;
-  readonly externalReference?: string | undefined;
-  readonly payer?: string | undefined;
-  readonly amountBaseUnits?: string | undefined;
-}
+// Detect the v1 proof header so the challenge can direct the client to v2
+const X402_V1_PAYMENT_HEADER = 'x-payment';
 
-// The `SettleResponse` shape. When present, `amount` uses base units.
-// `status`, `provider`, `currency`, and `externalReference` are gateway
-// extensions; an x402 v2 client ignores fields it does not know.
-function settlementDocument(payment: SettledPayment): Record<string, unknown> {
+// Add x402's `error` field to a 402 refusal's replacement challenge
+function refusalChallenge(error: CommerceError): Record<string, unknown> | undefined {
+  const details = error.details;
+  const challenge = details?.['challenge'];
+  if (error.httpStatus !== 402 || !isRecord(challenge)) return undefined;
   return {
-    success: payment.status === 'settled',
-    transaction: payment.externalReference ?? '',
-    network: payment.network ?? '',
-    ...(payment.payer !== undefined ? { payer: payment.payer } : {}),
-    ...(payment.amountBaseUnits !== undefined ? { amount: payment.amountBaseUnits } : {}),
-    status: payment.status,
-    provider: payment.provider,
-    currency: payment.currency,
-    ...(payment.externalReference !== undefined
-      ? { externalReference: payment.externalReference }
-      : {}),
+    ...challenge,
+    error: x402ErrorCode(error.code, details?.['reason'], details?.['network']),
   };
 }
 
-/** A delivered payment's settlement response */
-export function settlementResponse(payment: PaymentResult): Record<string, unknown> {
-  const amountBaseUnits = payment.metadata?.['amountBaseUnits'];
-  return settlementDocument({
-    ...payment,
-    ...(typeof amountBaseUnits === 'string' ? { amountBaseUnits } : {}),
-  });
-}
-
-/**
- * The settlement response for a backend failure after settlement, from the
- * error's `details.payment`; undefined when the error carries none
- */
-export function settlementResponseFromDetails(
-  details: Readonly<Record<string, unknown>> | undefined,
-): Record<string, unknown> | undefined {
-  const payment = details?.['payment'];
-  if (!isRecord(payment)) return undefined;
-  const text = (key: string): string | undefined =>
-    typeof payment[key] === 'string' ? payment[key] : undefined;
-  const status = text('status');
-  const provider = text('provider');
-  const currency = text('currency');
-  if (status === undefined || provider === undefined || currency === undefined) return undefined;
-  return settlementDocument({
-    status,
-    provider,
-    currency,
-    network: text('network'),
-    externalReference: text('externalReference'),
-    payer: text('payer'),
-    amountBaseUnits: text('amountBaseUnits'),
-  });
-}
-
-/**
- * A refused or unconfirmed settlement as a failed `SettleResponse`. An
- * unconfirmed transfer with a hash uses x402's `settlement_pending` reason.
- */
-export function settlementFailure(
-  details: Readonly<Record<string, unknown>> | undefined,
-): Record<string, unknown> {
-  const text = (key: string): string | undefined => {
-    const value = details?.[key];
-    return typeof value === 'string' ? value : undefined;
-  };
-  const transaction = text('transactionHash');
-  const payer = text('payer');
-  let errorReason = text('reason') ?? 'unexpected_settle_error';
-  if (details?.['settlementUncertain'] === true) {
-    errorReason = transaction !== undefined ? 'settlement_pending' : 'unexpected_settle_error';
-  }
-  return {
-    success: false,
-    errorReason,
-    transaction: transaction ?? '',
-    network: text('network') ?? '',
-    ...(payer !== undefined ? { payer } : {}),
-  };
-}
+/** Handle x402's HTTP payment headers and MCP payment metadata */
+export const X402_CARRIER: RailCarrier = {
+  http: {
+    proof(headers) {
+      const value = headers[PAYMENT_HEADER];
+      return Array.isArray(value) ? value[0] : value;
+    },
+    challenge(envelope, headers) {
+      const document = envelope.payment.envelope;
+      if (document === undefined) return { status: 402, headers: {}, body: envelope };
+      // Mark `PAYMENT-REQUIRED` with `invalid_x402_version` when only the v1
+      // header is present. The body keeps the canonical envelope.
+      const v1Only =
+        headers[X402_V1_PAYMENT_HEADER] !== undefined && headers[PAYMENT_HEADER] === undefined;
+      return {
+        status: 402,
+        headers: {
+          [PAYMENT_REQUIRED_HEADER]: encodeHeaderDocument(
+            v1Only ? { ...document, error: 'invalid_x402_version' } : document,
+          ),
+        },
+        body: envelope,
+      };
+    },
+    refusal(error) {
+      const challenge = refusalChallenge(error);
+      return {
+        // Keep any challenge when a missing Permit2 allowance changes 402 to 412
+        status: x402RefusalStatus(error.code, error.httpStatus, error.details?.['reason']),
+        // The HTTP route reports settlement failures in `PAYMENT-RESPONSE`
+        headers:
+          challenge !== undefined && error.code !== 'PAYMENT_SETTLEMENT_FAILED'
+            ? { [PAYMENT_REQUIRED_HEADER]: encodeHeaderDocument(challenge) }
+            : {},
+        body: toErrorEnvelope(error),
+      };
+    },
+  },
+  mcp: {
+    proofMetaKey: X402_MCP_PAYMENT_META_KEY,
+    proofDescription:
+      'x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response.',
+    proof: (meta) => x402McpPaymentSubmission(meta?.[X402_MCP_PAYMENT_META_KEY]),
+    paid: (payment) => ({ [X402_MCP_PAYMENT_RESPONSE_META_KEY]: settlementResponse(payment) }),
+    challenge(envelope) {
+      const document = envelope.payment.envelope;
+      if (document === undefined) return { structured: envelope };
+      // Put the challenge beside the canonical envelope for x402 clients
+      // that read it from `structuredContent`
+      return {
+        structured: { ...document, ...envelope },
+        meta: { [X402_MCP_ERROR_META_KEY]: document },
+      };
+    },
+    refusal(error) {
+      const envelope = toErrorEnvelope(error);
+      const challenge = refusalChallenge(error);
+      const settlement =
+        error.code === 'PAYMENT_SETTLEMENT_FAILED'
+          ? settlementFailure(error.details)
+          : settlementResponseFromDetails(error.details);
+      if (challenge === undefined && settlement === undefined) return { structured: envelope };
+      return {
+        structured: challenge !== undefined ? { ...challenge, ...envelope } : envelope,
+        meta: {
+          ...(challenge !== undefined ? { [X402_MCP_ERROR_META_KEY]: challenge } : {}),
+          ...(settlement !== undefined ? { [X402_MCP_PAYMENT_RESPONSE_META_KEY]: settlement } : {}),
+        },
+      };
+    },
+  },
+};

@@ -19,8 +19,8 @@ import {
   settlementFailure,
   settlementResponse,
   settlementResponseFromDetails,
-  x402ErrorCode,
-} from '../../payments/x402/transport';
+} from '../../payments/payment-response';
+import { x402ErrorCode } from '../../payments/x402/transport';
 
 /** The URI the x402 A2A transport declares for the extension */
 export const A2A_X402_EXTENSION_URI = 'https://github.com/google-a2a/a2a-x402/v0.1';
