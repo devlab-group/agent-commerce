@@ -1144,10 +1144,13 @@ export interface MppProviderOptions {
 export function createMppPaymentProvider(options: MppProviderOptions): PaymentProvider;
 ```
 
-Construction fails with `CONFIG_INVALID` for a recipient or asset that is not
-an address, an empty EIP-712 domain name or version, an empty or multi-line
-realm, a challenge secret with length below 32, a TTL that is not a
-positive whole number, or an unsupported `network`. The supported networks are
+Construction fails with `CONFIG_INVALID` for an invalid recipient or asset
+address, an empty EIP-712 domain name or version, a challenge secret with
+length below 32, a TTL that is not a positive whole number, or an unsupported
+`network`. The realm must be nonempty. It may contain horizontal tabs or
+characters from either range, U+0020 to U+007E or U+0080 to U+00FF. `mppx`
+enforces these character ranges when serializing a challenge header. In 2.12,
+the realm character check covered CR and LF alone. The supported networks are
 `eip155:31337` (local), `eip155:84532` and `eip155:8453`. The provider then builds an internal x402
 provider from the same network, asset, recipient and facilitator options, so
 every x402 construction check applies, including the mainnet guardrails.

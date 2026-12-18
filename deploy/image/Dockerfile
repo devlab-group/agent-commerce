@@ -29,7 +29,7 @@ RUN --mount=type=bind,from=pkg,target=/tmp/pkg \
       "${ACG_PACKAGE}" \
       @x402/core@2.30.0 \
       @x402/evm@2.30.0 \
-      viem@2.57.1 \
+      viem@2.57.19 \
       @modelcontextprotocol/server@2.3.0
 
 FROM ${NODE_IMAGE}

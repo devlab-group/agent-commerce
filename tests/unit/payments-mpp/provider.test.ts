@@ -255,6 +255,11 @@ describe('createMppPaymentProvider', () => {
     ['an asset that is not an address', { asset: '0x1234' as `0x${string}` }],
     ['a challenge secret with length below 32', { challengeSecret: 'short' }],
     ['a multi-line realm', { realm: 'gateway.test\r\nX-Evil: 1' }],
+    ['a realm with a control character', { realm: 'gateway.test\x00' }],
+    [
+      'a realm with a character above U+00FF',
+      { realm: `gateway.test${String.fromCodePoint(0x100)}` },
+    ],
     ['a TTL that is not a positive whole number', { challengeTtlSeconds: 0 }],
     ['an asset without its EIP-712 domain name', { assetName: '' }],
     ['an unsupported network', { network: 'eip155:1' }],
@@ -262,6 +267,15 @@ describe('createMppPaymentProvider', () => {
     expect(() => makeProvider(overrides)).toThrow(
       expect.objectContaining({ code: 'CONFIG_INVALID', message: expect.stringMatching(/^MPP /) }),
     );
+  });
+
+  it('accepts a realm with a tab and Latin-1 text, which a challenge header can carry', async () => {
+    const realm = `caf${String.fromCodePoint(0xe9)}\tgateway${String.fromCodePoint(0xff)}`;
+    const requirement = await requirementFor(makeProvider({ realm }));
+    const header = requirement.challenge.envelope?.['wwwAuthenticate'];
+
+    expect(issuedChallenge(requirement).realm).toBe(realm);
+    expect(Challenge.deserialize(String(header)).realm).toBe(realm);
   });
 
   it('refuses Base mainnet without allowMainnet when every other term is valid', () => {
@@ -786,6 +800,77 @@ describe('MPP verify', () => {
       expect(result.replayKey).toBe(
         computeReplayKey({ chainId: 31337, asset: ASSET, from: buyer.address, nonce }),
       );
+    });
+
+    it.each([
+      ['one millisecond before its expiry instant', 59_999, { status: 'verified' }],
+      [
+        'at its expiry instant',
+        60_000,
+        { status: 'rejected', rejectionReason: 'challenge_expired' },
+      ],
+    ] as const)('decides a challenge %s', async (_label, elapsed, expected) => {
+      const clock = movableClock();
+      const provider = makeProvider({ clock, challengeTtlSeconds: 60 });
+      const requirement = await requirementFor(provider);
+      const credential = await clientCredential(requirement);
+      clock.advance(elapsed);
+
+      expect(await verifyWith(provider, requirement, credential)).toMatchObject(expected);
+    });
+  });
+
+  describe('credential size', () => {
+    // mppx checks the length of the serialized `Payment` value before base64url decoding
+    const BOUND = 64 * 1024;
+
+    function padded(credential: string, length: number): string {
+      const withPad = (size: number) =>
+        altered(credential, (copy) => {
+          copy.payload['pad'] = 'x'.repeat(size);
+        });
+      const value = withPad(Math.floor(((length - withPad(0).length) * 3) / 4) - 4);
+      // Fill the remaining bytes with spaces allowed after the scheme name
+      return value.replace('Payment ', `Payment ${' '.repeat(length - value.length)}`);
+    }
+
+    it.each([
+      ['at the bound', BOUND, { status: 'verified' }, 1],
+      [
+        'one character over it',
+        BOUND + 1,
+        { status: 'rejected', rejectionReason: 'malformed_credential' },
+        0,
+      ],
+    ] as const)(
+      'decides an HTTP credential %s, asking the facilitator only within it',
+      async (_label, length, expected, calls) => {
+        const provider = makeProvider();
+        const requirement = await requirementFor(provider);
+        const credential = padded(await clientCredential(requirement), length);
+
+        expect(credential).toHaveLength(length);
+        expect(await verifyWith(provider, requirement, credential)).toMatchObject(expected);
+        expect(facilitator.verify).toHaveBeenCalledTimes(calls);
+      },
+    );
+
+    it.each([
+      ['within the bound', 0, { status: 'verified' }, 1],
+      ['over the bound', BOUND, { status: 'rejected', rejectionReason: 'malformed_credential' }, 0],
+    ] as const)('decides an MCP credential object %s', async (_label, size, expected, calls) => {
+      const provider = makeProvider();
+      const requirement = await requirementFor(provider);
+      const credential = Credential.deserialize(await clientCredential(requirement));
+      const object = {
+        ...credential,
+        payload: { ...(credential.payload as Record<string, unknown>), pad: 'x'.repeat(size) },
+      };
+
+      expect(await verifyWith(provider, requirement, JSON.stringify(object))).toMatchObject(
+        expected,
+      );
+      expect(facilitator.verify).toHaveBeenCalledTimes(calls);
     });
   });
 

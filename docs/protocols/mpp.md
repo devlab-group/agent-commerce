@@ -28,6 +28,17 @@ the paid request must send the same bytes: equivalent JSON with different
 spacing returns `body_digest_mismatch`. MCP and A2A challenges omit the digest
 because their payment proof travels in the request body.
 
+For a string credential, send `Payment`, one or more ASCII spaces, and the
+credential JSON encoded as unpadded base64url. The echoed challenge's `method`
+must use only lowercase ASCII letters. `mppx` 0.23.5 caps the full `Payment`
+value at 64 KiB. The same limit applies to MCP credential objects after the
+gateway serializes them to that format. The provider reports decoding failures
+as `malformed_credential`.
+
+Over HTTP, Node's default 16 KiB limit applies to the request headers as a
+whole. Node can reject the request before the gateway reads `Authorization`.
+[Node.js HTTP header limits](https://nodejs.org/api/http.html#httpmaxheadersize)
+
 MPP and x402 derive the same replay identity for the same EIP-3009
 authorization, so reuse across rails collides in one receipt store.
 
@@ -117,7 +128,7 @@ another payer returns 422 `Unprocessable Content`, following section 2.7 of
 | Upstream source          | [`tempoxyz/mpp-specs@806fdb8b`](https://github.com/tempoxyz/mpp-specs/tree/806fdb8b8c92cda5c84b8660558921b6bbeef7e0)                                                 |
 | Declared stable upstream | no                                                                                                                                                                   |
 | Upstream wording         | "Internet-Drafts are draft documents valid for a maximum of six months and may be updated, replaced, or obsoleted by other documents at any time." (read 2026-11-17) |
-| `mppx`                   | `0.13.1`, optional peer                                                                                                                                              |
+| `mppx`                   | `0.23.5`, optional peer                                                                                                                                              |
 
 <!-- support-record:end -->
 

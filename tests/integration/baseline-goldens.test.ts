@@ -27,6 +27,7 @@ import { type GatewayConfig, parseConfig } from '../../src/config';
 import { NOOP_LOGGER, PAYMENT_HEADER, PAYMENT_REQUIRED_HEADER } from '../../src/core';
 import { createGateway } from '../../src/gateway';
 import { createConfiguredPaymentProviders } from '../../src/gateway/payment-providers';
+import { MPPX_VERSION } from '../../src/payments/mpp/constants';
 import { createPaymentProof } from '../../src/payments/x402/client';
 import { createA2aAdapter } from '../../src/protocols/a2a';
 import { A2A_X402_EXTENSION_URI } from '../../src/protocols/a2a/x402-extension';
@@ -355,11 +356,15 @@ function golden(raw: string, gatewayUrl: string): string {
   const parsed: unknown = JSON.parse(raw);
   const pretty = JSON.stringify(parsed, null, 2);
   expect([JSON.stringify(parsed), pretty]).toContain(raw);
-  return `${pretty}\n`
-    .replaceAll(upstreamUrl, 'http://upstream.invalid')
-    .replaceAll(gatewayUrl, 'http://gateway.invalid')
-    .replaceAll(PACKAGE_VERSION, '<package-version>')
-    .replaceAll(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '"<timestamp>"');
+  return (
+    `${pretty}\n`
+      .replaceAll(upstreamUrl, 'http://upstream.invalid')
+      .replaceAll(gatewayUrl, 'http://gateway.invalid')
+      .replaceAll(PACKAGE_VERSION, '<package-version>')
+      // Normalize the mppx version in doctor output so pin updates keep these goldens stable
+      .replaceAll(`mppx ${MPPX_VERSION}`, 'mppx <mppx-version>')
+      .replaceAll(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '"<timestamp>"')
+  );
 }
 
 // Snapshot discovery and require a healthy `doctor --json` report from the gateway
