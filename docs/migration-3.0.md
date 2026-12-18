@@ -89,8 +89,10 @@ plan makes both required and removes the forms in the left column.
 | `metadata.settleAfterBackend: true` on the requirement | `paymentFlow: 'authorization'` |
 | `metadata.reuseRejectedAuthorization: true` on the requirement | `lifecycle.retryAfterRejection: true` |
 
-You can migrate in 2.13.0. Use the pipeline's default declaration for legacy
-providers as a starting point, then apply the settings your provider needs.
+You can migrate in 2.13.0. During gateway construction, `createGateway` warns
+once for each provider that omits `lifecycle`. The built-in x402 and MPP
+providers already declare one. For a custom provider, start with the
+pipeline's legacy defaults and adjust them to match how your provider charges.
 
 ```ts
 lifecycle: {

@@ -2117,6 +2117,80 @@ describe('a scorer carried by a payment provider', () => {
   });
 });
 
+describe('payment provider lifecycles at startup', () => {
+  const LIFECYCLE = {
+    verification: 'separate',
+    settlement: 'synchronous',
+    committed: 'on-charge',
+    final: 'on-settled',
+    uncertainOutcomes: ['unconfirmed'],
+    retryAfterRejection: false,
+  } as const;
+  const charge = async () => ({ status: 'unconfirmed' }) as const;
+
+  function capturingWarnings() {
+    const warnings: { entry: Record<string, unknown>; message: string | undefined }[] = [];
+    const logger: Logger = {
+      ...NOOP_LOGGER,
+      warn: (entry, message) => warnings.push({ entry, message }),
+    };
+    return { warnings, logger };
+  }
+
+  it('warns once for each provider that declares no lifecycle, naming 3.0.0', async () => {
+    const { warnings, logger } = capturingWarnings();
+    await buildGateway({
+      paymentProviders: [
+        createFakePaymentProvider({ name: 'x402' }),
+        createFakePaymentProvider({ name: 'mpp' }),
+      ],
+      logger,
+    });
+
+    expect(warnings).toEqual([
+      { entry: { provider: 'x402' }, message: expect.stringMatching(/3\.0\.0 requires lifecycle/) },
+      { entry: { provider: 'mpp' }, message: expect.stringMatching(/3\.0\.0 requires lifecycle/) },
+    ]);
+  });
+
+  it('does not warn for a provider that declares a lifecycle', async () => {
+    const { warnings, logger } = capturingWarnings();
+    await buildGateway({
+      paymentProviders: [{ ...createFakePaymentProvider(), lifecycle: LIFECYCLE, charge }],
+      logger,
+    });
+
+    expect(warnings).toEqual([]);
+  });
+
+  it('refuses a provider that declares a lifecycle without charge', async () => {
+    await expect(
+      buildGateway({
+        paymentProviders: [{ ...createFakePaymentProvider(), lifecycle: LIFECYCLE }],
+      }),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+
+  it('refuses a scorer carried by a provider that verifies and charges in one step', async () => {
+    const scorer: PaymentScorer = {
+      name: 'test-scorer',
+      score: async () => undefined,
+      observe: () => {},
+      close: async () => {},
+    };
+    const atomic = {
+      ...createFakePaymentProvider(),
+      lifecycle: { ...LIFECYCLE, verification: 'atomic' as const },
+      charge,
+      scorer,
+    };
+
+    await expect(buildGateway({ paymentProviders: [atomic] })).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+    });
+  });
+});
+
 describe('the authorization receipt on an HTTP response', () => {
   const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
 

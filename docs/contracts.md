@@ -395,6 +395,8 @@ persistence must not fail the commerce flow.
     `charge`. Their deprecated `settle` methods keep the 2.12 behavior. They
     return a verdict's result or throw the legacy error that `charge` carries
     in `cause` for an uncertain outcome.
+  - During construction, `createGateway` calls `logger.warn` once for each
+    supplied provider that omits `lifecycle`. The warning names the provider.
   - The deprecated `settle` method, `details.settlementNotSubmitted` flag and
     requirement metadata keys `settleAfterBackend` and
     `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
