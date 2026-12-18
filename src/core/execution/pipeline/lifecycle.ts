@@ -1,5 +1,6 @@
 import type { PaymentMethodName } from '../../domain/common';
 import type {
+  PaymentChargeOutcome,
   PaymentLifecycle,
   PaymentProvider,
   PaymentRequirement,
@@ -28,19 +29,6 @@ export function lifecycleOf(provider: PaymentProvider): PaymentLifecycle {
     : LEGACY_LIFECYCLE;
 }
 
-/** The charge outcome used by the pipeline, including any error it caught */
-export type ChargeResult =
-  | { readonly status: 'settled'; readonly result: PaymentResult }
-  | { readonly status: 'rejected'; readonly result: PaymentResult }
-  | { readonly status: 'not-submitted'; readonly reason: string; readonly cause?: unknown }
-  | {
-      readonly status: 'unconfirmed';
-      readonly reason?: string;
-      readonly externalReference?: string;
-      readonly cause?: unknown;
-    }
-  | { readonly status: 'pending'; readonly externalReference: string };
-
 /**
  * Use `charge` for a declared lifecycle and `settle` for a legacy provider.
  * A throw from `charge` or an invalid charge outcome becomes `unconfirmed`.
@@ -48,7 +36,7 @@ export type ChargeResult =
 export async function chargeWith(
   provider: PaymentProvider,
   context: PaymentSettlementContext,
-): Promise<ChargeResult> {
+): Promise<PaymentChargeOutcome> {
   if (provider.lifecycle === undefined || provider.charge === undefined) {
     return settleLegacy(provider, context);
   }
@@ -66,7 +54,7 @@ export async function chargeWith(
 async function settleLegacy(
   provider: PaymentProvider,
   context: PaymentSettlementContext,
-): Promise<ChargeResult> {
+): Promise<PaymentChargeOutcome> {
   let result: PaymentResult;
   try {
     result = await provider.settle(context);
@@ -80,7 +68,7 @@ async function settleLegacy(
 }
 
 // The provider may have submitted the payment before throwing, even if the error has no hash
-function thrown(error: unknown): ChargeResult {
+function thrown(error: unknown): PaymentChargeOutcome {
   const hash = isCommerceError(error) ? error.details?.['transactionHash'] : undefined;
   return {
     status: 'unconfirmed',
@@ -92,7 +80,7 @@ function thrown(error: unknown): ChargeResult {
 
 // Fall back to `unconfirmed` if the result conflicts with the verdict or the
 // uncertain outcome is invalid for this lifecycle
-function declared(outcome: unknown, lifecycle: PaymentLifecycle): ChargeResult {
+function declared(outcome: unknown, lifecycle: PaymentLifecycle): PaymentChargeOutcome {
   const value = isRecord(outcome) ? outcome : {};
   const status = value['status'];
   const result = isRecord(value['result'])
@@ -103,8 +91,9 @@ function declared(outcome: unknown, lifecycle: PaymentLifecycle): ChargeResult {
   const reason = nonEmpty(value['reason']);
   const reference = nonEmpty(value['externalReference']);
   const listed = (name: PaymentUncertainOutcome) => lifecycle.uncertainOutcomes.includes(name);
+  const cause = value['cause'] !== undefined ? { cause: value['cause'] } : {};
   if (status === 'not-submitted' && reason !== undefined && listed('not-submitted')) {
-    return { status, reason };
+    return { status, reason, ...cause };
   }
   if (status === 'pending' && reference !== undefined && listed('pending')) {
     return { status, externalReference: reference };
@@ -113,6 +102,7 @@ function declared(outcome: unknown, lifecycle: PaymentLifecycle): ChargeResult {
     status: 'unconfirmed',
     ...(reason !== undefined ? { reason } : {}),
     ...(reference !== undefined ? { externalReference: reference } : {}),
+    ...cause,
   };
 }
 

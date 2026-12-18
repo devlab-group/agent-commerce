@@ -85,7 +85,7 @@ plan makes both required and removes the forms in the left column.
 | --- | --- |
 | `settle()` returning a verdict | Return `{ status: 'settled', result }` or `{ status: 'rejected', result }` from `charge()`. Match `result.status` to the outcome. |
 | `settle()` throwing a `CommerceError` with `details.settlementNotSubmitted: true` | Return `{ status: 'not-submitted', reason }` and list `not-submitted` in `lifecycle.uncertainOutcomes`. |
-| `settle()` throwing for an unknown outcome | Return an `unconfirmed` outcome. Include `reason` and `externalReference` when known. |
+| `settle()` throwing for an unknown outcome | Return an `unconfirmed` outcome. Include `reason`, `externalReference` and the error as `cause` when known. |
 | `metadata.settleAfterBackend: true` on the requirement | `paymentFlow: 'authorization'` |
 | `metadata.reuseRejectedAuthorization: true` on the requirement | `lifecycle.retryAfterRejection: true` |
 
@@ -109,7 +109,8 @@ uses `charge` once both new members are present.
 
 Return `not-submitted` when you know the provider sent nothing. The pipeline
 treats a throw from `charge` as `unconfirmed` even if the error carries
-`settlementNotSubmitted`.
+`settlementNotSubmitted`. Either outcome can carry the error behind it in
+`cause`, which reaches operator logs and nothing else.
 
 ## AP2 Checkout Receipt issuers
 

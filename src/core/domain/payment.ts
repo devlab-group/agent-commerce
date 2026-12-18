@@ -142,15 +142,20 @@ export interface PaymentLifecycle {
  * so the pipeline releases the authorization hold. With `unconfirmed`, funds
  * may have moved. `pending` means an asynchronous rail submitted the payment
  * and confirmation is still outstanding.
+ *
+ * `cause` on `not-submitted` and `unconfirmed` holds the error behind the
+ * outcome. The pipeline makes it the cause of the error it raises, which
+ * operator logs follow, and never sends it to the buyer or stores it.
  */
 export type PaymentChargeOutcome =
   | { readonly status: 'settled'; readonly result: PaymentResult }
   | { readonly status: 'rejected'; readonly result: PaymentResult }
-  | { readonly status: 'not-submitted'; readonly reason: string }
+  | { readonly status: 'not-submitted'; readonly reason: string; readonly cause?: unknown }
   | {
       readonly status: 'unconfirmed';
       readonly reason?: string;
       readonly externalReference?: string;
+      readonly cause?: unknown;
     }
   | { readonly status: 'pending'; readonly externalReference: string };
 

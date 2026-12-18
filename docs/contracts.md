@@ -376,6 +376,9 @@ persistence must not fail the commerce flow.
     `CommerceError` with `details.settlementNotSubmitted: true`, and
     `unconfirmed` matches other legacy throws. With `charge`, every throw and
     any undeclared uncertain outcome count as `unconfirmed`.
+  - A `not-submitted` or `unconfirmed` outcome can carry `cause`, the error
+    behind it. The pipeline makes it the cause of the error it raises, which
+    operator logs follow, and never sends it to the buyer or stores it.
   - A `pending` charge records the attempt as `settlement-uncertain` with its
     external reference. `PAYMENT_SETTLEMENT_FAILED` includes both
     `details.settlementPending: true` and `details.settlementUncertain: true`.

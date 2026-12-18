@@ -136,7 +136,13 @@ function errorOf(error: unknown) {
 // Run requests against SQLite and collect outcomes, records and hold actions
 async function run(
   provider: PaymentProvider,
-  options: { readonly requests?: number; readonly paid?: boolean; readonly order?: string[] } = {},
+  options: {
+    readonly requests?: number;
+    readonly paid?: boolean;
+    readonly order?: string[];
+    // Collects each raw error the pipeline throws
+    readonly errors?: unknown[];
+  } = {},
 ) {
   const store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
@@ -169,7 +175,10 @@ async function run(
     outcomes.push(
       await pipeline.execute(request(n, options.paid ?? true)).then(
         (outcome) => outcome,
-        (error: unknown) => errorOf(error),
+        (error: unknown) => {
+          options.errors?.push(error);
+          return errorOf(error);
+        },
       ),
     );
   }
@@ -447,6 +456,27 @@ describe('a charge the declaration does not allow', () => {
     });
     expect(records.holds.at(-1)).toBe('markUncertain');
   });
+});
+
+describe('the error behind an uncertain outcome', () => {
+  it.each([
+    ['unconfirmed', { status: 'unconfirmed', reason: 'facilitator unreachable' }],
+    ['not-submitted', { status: 'not-submitted', reason: 'no_relayer' }],
+  ] as const)(
+    'becomes the cause of the error a %s outcome raises, and is never sent or stored',
+    async (_, outcome) => {
+      const cause = new Error('cause-marker');
+      const errors: unknown[] = [];
+      const records = await run(
+        declaring(SEPARATE, async () => ({ ...outcome, cause })),
+        { errors },
+      );
+
+      expect(errors).toHaveLength(1);
+      expect((errors[0] as Error).cause).toBe(cause);
+      expect(JSON.stringify(records)).not.toContain('cause-marker');
+    },
+  );
 });
 
 describe('construction checks', () => {
