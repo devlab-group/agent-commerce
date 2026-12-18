@@ -386,8 +386,38 @@ describe('settle()', () => {
     );
   });
 
-  // The SDK returns these from its own checks before it submits, so the buyer's
-  // retry, which signs the same access-key nonce, must be able to pay again
+  // The SDK reports these reasons before submitting, so the buyer can retry
+  // with the same access-key nonce
+  it.each([
+    'invalid_exact_near_balance_check_failed',
+    'invalid_exact_near_access_key_lookup_failed',
+    'invalid_exact_near_no_relayer_configured',
+  ])('reports %s from charge() as not submitted', async (errorReason) => {
+    const provider = makeProvider();
+    const { context } = await paidRequest(provider, {});
+    verifyMock.mockResolvedValueOnce({ isValid: true, payer: BUYER });
+    const verification = await provider.verify(context);
+    settleMock.mockResolvedValueOnce({
+      network: NETWORK,
+      success: false,
+      transaction: '',
+      errorReason,
+    });
+
+    const charged = await provider.charge?.({ ...context, verification });
+
+    expect(charged).toEqual({
+      status: 'not-submitted',
+      reason: errorReason,
+      cause: expect.any(Error),
+    });
+    // Check that the cause carries the same code and details as the legacy `settle` error
+    expect((charged as { cause: unknown }).cause).toMatchObject({
+      code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+      details: { settlementNotSubmitted: true, reason: errorReason },
+    });
+  });
+
   it.each([
     'invalid_exact_near_balance_check_failed',
     'invalid_exact_near_access_key_lookup_failed',

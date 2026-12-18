@@ -65,7 +65,8 @@ This table is for navigation, not enumeration.
      flow charges only after a successful backend call. The pipeline uses
      `PaymentRequirement.paymentFlow` when set. Otherwise it uses
      `authorization` if `metadata.settleAfterBackend` is `true`, and `upfront`
-     in all other cases. x402 and MPP set the legacy key for `authorization`.
+     in all other cases. The built-in x402 and MPP providers set `paymentFlow`
+     and retain the legacy key for 2.x callers.
      For an atomic rail, the pipeline rejects an `authorization` requirement
      with `CONFIG_INVALID` before issuing a challenge and checks the selected
      requirement again after verifying a submitted proof.
@@ -73,7 +74,7 @@ This table is for navigation, not enumeration.
      `unconfirmed` and `pending` outcomes and withholds the backend response.
    - With `lifecycle.retryAfterRejection: true` or the deprecated
      `metadata.reuseRejectedAuthorization: true`, the pipeline can reserve a
-     rejected attempt again with `reclaimRejected`. x402 sets the legacy key.
+     rejected attempt again with `reclaimRejected`. x402 enables both flags.
      MPP uses single-use credentials.
 5. `EventSink.emit` and event persistence must not fail a commerce flow.
 6. `HttpBackendExecutor` is the only built-in outbound HTTP path to merchant
@@ -390,6 +391,10 @@ persistence must not fail the commerce flow.
   - A rail with `verification: 'atomic'` charges upfront and cannot use a
     payment scorer. Its `payment.verified` event carries
     `data.verification: 'atomic'`.
+  - The built-in x402 and MPP providers declare `lifecycle` and implement
+    `charge`. Their deprecated `settle` methods keep the 2.12 behavior. They
+    return a verdict's result or throw the legacy error that `charge` carries
+    in `cause` for an uncertain outcome.
   - The deprecated `settle` method, `details.settlementNotSubmitted` flag and
     requirement metadata keys `settleAfterBackend` and
     `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
