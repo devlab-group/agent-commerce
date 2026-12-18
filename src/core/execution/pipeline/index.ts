@@ -19,6 +19,7 @@
  */
 
 import type { AuthorizationRecord } from '../../domain/authorization';
+import type { PaymentMethodName } from '../../domain/common';
 import type { PaymentResult } from '../../domain/payment';
 import type { CommerceReceipt } from '../../domain/receipt';
 import type { CanonicalRequest, ExecutionOutcome, ExecutionPipeline } from '../../domain/request';
@@ -33,7 +34,7 @@ import type { BackendResponse } from '../../interfaces/backend';
 import { isRecord } from '../../is-record';
 import { validateBackendRequestShape } from '../backend-request';
 import { createFlow, type Flow, failuresOf } from '../journal';
-import { SETTLE_AFTER_BACKEND_METADATA_KEY } from '../settlement-order';
+import { settlesAfterBackend } from '../settlement-order';
 import { compileJsonSchema, type Validator } from '../validation';
 import { createPaymentAdmission } from './admission';
 import { createAuthorizeAndReserve } from './authorization';
@@ -44,6 +45,7 @@ import {
   issueFinalReceipt,
   type SettleArgs,
 } from './context';
+import { assertLifecycles } from './lifecycle';
 import { createRetryGate } from './retry';
 import { createSettlement } from './settlement';
 
@@ -52,6 +54,10 @@ export type { CreateExecutionPipelineOptions } from './context';
 export function createExecutionPipeline(
   options: CreateExecutionPipelineOptions,
 ): ExecutionPipeline {
+  assertLifecycles(
+    options.paymentProviders,
+    Object.keys(options.scorers ?? {}) as PaymentMethodName[],
+  );
   const validators = new Map<string, Validator>();
 
   function getValidator(resource: CommerceResource): Validator {
@@ -189,7 +195,7 @@ export function createExecutionPipeline(
     let paymentResult: PaymentResult | undefined;
     let deferredSettlement: SettleArgs | undefined;
     if (settleArgs !== undefined) {
-      if (settleArgs.requirement.metadata?.[SETTLE_AFTER_BACKEND_METADATA_KEY] === true) {
+      if (settlesAfterBackend(settleArgs.requirement)) {
         deferredSettlement = settleArgs;
       } else {
         paymentResult = await settle(settleArgs);

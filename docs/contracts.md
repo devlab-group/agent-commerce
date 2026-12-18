@@ -56,16 +56,25 @@ This table is for navigation, not enumeration.
    authorization, including payer, nonce, asset, and network. It must not use the
    request ID; replaying one authorization under another request must still
    collide.
-4. `PaymentProvider.verify` does not move funds. `settle` runs only after
-   verification returns `verified` with a non-empty `replayKey`, any required
-   authorization is verified and reserved, and `reservePaymentAttempt` succeeds.
-   A provider that sets `PaymentRequirement.metadata.settleAfterBackend` to
-   `true` has `settle` run after a successful backend call instead of before
-   it; the `authorization` flow of x402 and MPP does. A backend failure then
-   settles nothing. A rejected or unconfirmed settlement withholds the response.
-   `metadata.reuseRejectedAuthorization: true` lets the pipeline reserve a
-   rejected attempt's authorization again with `reclaimRejected`. x402 sets
-   it; MPP's single-use credentials cannot be reused.
+4. `PaymentProvider.verify` must leave funds untouched. Before charging, the
+   pipeline requires a `verified` result with a non-empty `replayKey`, verifies
+   and reserves any required authorization, and calls `reservePaymentAttempt`
+   successfully. Providers that declare `lifecycle` use `charge`. Legacy
+   providers use the deprecated `settle` method.
+   - The `upfront` flow charges before calling the backend. The `authorization`
+     flow charges only after a successful backend call. The pipeline uses
+     `PaymentRequirement.paymentFlow` when set. Otherwise it uses
+     `authorization` if `metadata.settleAfterBackend` is `true`, and `upfront`
+     in all other cases. x402 and MPP set the legacy key for `authorization`.
+     For an atomic rail, the pipeline rejects an `authorization` requirement
+     with `CONFIG_INVALID` before issuing a challenge and checks the selected
+     requirement again after verifying a submitted proof.
+   - The pipeline returns an error for `rejected`, `not-submitted`,
+     `unconfirmed` and `pending` outcomes and withholds the backend response.
+   - With `lifecycle.retryAfterRejection: true` or the deprecated
+     `metadata.reuseRejectedAuthorization: true`, the pipeline can reserve a
+     rejected attempt again with `reclaimRejected`. x402 sets the legacy key.
+     MPP uses single-use credentials.
 5. `EventSink.emit` and event persistence must not fail a commerce flow.
 6. `HttpBackendExecutor` is the only built-in outbound HTTP path to merchant
    backends and always applies a timeout. A custom `GatewayOptions.backend`
@@ -351,6 +360,37 @@ persistence must not fail the commerce flow.
     `reason` carries the provider's refusal reason, and `transactionId`
     links the receipt to a transaction.
   - The methods and record type may change in a minor release.
+- 2.13.0 adds optional `PaymentProvider.lifecycle: PaymentLifecycle` and
+  `charge(context: PaymentSettlementContext): Promise<PaymentChargeOutcome>`.
+  Existing 2.12 providers can keep using `settle`.
+  - `createGateway` validates declarations through `createExecutionPipeline`.
+    A provider that supplies just one of the two members, an unknown lifecycle
+    value, or an inconsistent declaration fails with `CONFIG_INVALID`.
+    `pending` must appear in `uncertainOutcomes` exactly when `settlement` is
+    `asynchronous`. Asynchronous settlement and `final: 'external'` each
+    require `reconcile`. With
+    `committed: 'on-settled'`, the provider must omit `unconfirmed` and
+    `pending` from `uncertainOutcomes`.
+  - `settled` and `rejected` charge outcomes use the same records as the
+    corresponding `settle` results. `not-submitted` matches a legacy
+    `CommerceError` with `details.settlementNotSubmitted: true`, and
+    `unconfirmed` matches other legacy throws. With `charge`, every throw and
+    any undeclared uncertain outcome count as `unconfirmed`.
+  - A `pending` charge records the attempt as `settlement-uncertain` with its
+    external reference. `PAYMENT_SETTLEMENT_FAILED` includes both
+    `details.settlementPending: true` and `details.settlementUncertain: true`.
+    A later reconciliation can resolve the attempt when the provider returns
+    a conclusive result from `reconcile`.
+  - `PaymentRequirement` gains optional `paymentFlow: PaymentFlow`. Replacing
+    the legacy metadata with `paymentFlow` preserves `Transaction.configDigest`
+    when the effective settlement order stays the same.
+  - A rail with `verification: 'atomic'` charges upfront and cannot use a
+    payment scorer. Its `payment.verified` event carries
+    `data.verification: 'atomic'`.
+  - The deprecated `settle` method, `details.settlementNotSubmitted` flag and
+    requirement metadata keys `settleAfterBackend` and
+    `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
+    [Upgrading to 3.0](migration-3.0.md#payment-providers).
 
 ### Protocols and gateway
 
