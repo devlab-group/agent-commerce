@@ -103,20 +103,22 @@ CanonicalRequest
        ├─ authorize + reserve ────────► AUTHORIZATION_*      │
        ├─ reserve replayKey ──────────► PAYMENT_REPLAYED     │
        │                          or STORAGE_ERROR           │
-       └─ upfront flow: settle ► PAYMENT_SETTLEMENT_FAILED   │
+       └─ upfront flow: charge ──────────► charge error      │
                                                              │
   ┌──────────────────────────────────────────────────────────┘
   ├─ call merchant backend ────────────────► BACKEND_TIMEOUT / BACKEND_ERROR
-  ├─ authorization flow (default): settle ─► PAYMENT_SETTLEMENT_FAILED
+  ├─ authorization flow: charge ───────────► charge error
   ├─ store receipt + events ───────────────► logged on failure, never thrown
   └─ ExecutionOutcome (delivered)
 ```
 
-`verify` never moves money; only `settle` does. The replay reservation sits
-deliberately **between** them: a duplicate authorization is rejected before any
-funds move. The provider's requirement chooses the flow: x402 settles after a
-successful backend call by default, and MPP before it. Under `authorization`,
-a backend failure settles nothing.
+`verify` checks the proof without moving funds. The pipeline reserves the
+replay key before invoking `charge` or the deprecated `settle` hook. A replay
+of a reserved attempt fails before charging. The requirement sets
+the order. By default, x402 charges after a successful backend call and MPP
+charges before it. Under `authorization`, a backend failure leaves the
+payment uncharged. See [Charge outcomes](contributing-adapters.md#charge-outcomes)
+for how the pipeline handles each outcome.
 
 Authorization is optional per resource. When required, its reservation sits
 between payment verification and settlement. It is consumed when the payment
@@ -133,7 +135,7 @@ one invocation.
 Event sequence for a successful paid request:
 
 ```text
-authorization flow (default)
+authorization flow (x402 default)
   resource.requested → payment.verified → backend.called → payment.settled
                      → resource.delivered
 

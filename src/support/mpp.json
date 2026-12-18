@@ -59,7 +59,7 @@
   ],
   "deviations": [
     {
-      "summary": "The EIP-3009 nonce is keccak256 of `JSON.stringify([id, realm])`, as `mppx` 0.13 derives it, not of `abi.encodePacked(id, realm)`; a credential using the draft's nonce fails with `wrong_nonce`.",
+      "summary": "The gateway follows the pinned `mppx` release and hashes `JSON.stringify([id, realm])` with keccak256 to get the EIP-3009 nonce. A credential using the draft's `abi.encodePacked(id, realm)` hash input fails with `wrong_nonce`.",
       "spec": "draft-evm-charge-00",
       "tests": ["tests/unit/payments-mpp/provider.test.ts"]
     },

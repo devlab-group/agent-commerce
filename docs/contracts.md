@@ -1160,14 +1160,17 @@ every x402 construction check applies, including the mainnet guardrails.
 fractional digits (`PAYMENT_INVALID`). Each challenge binds the resource id in
 its HMAC-covered `opaque` field.
 
-`verify` performs local checks, then the facilitator's read-only check through
-the internal x402 provider, and confirms that both derived the same replay key.
-The shared key makes an authorization collide across both rails. `settle`
-rewraps the credential and hands it to x402 settlement. Negative
-settlement results remain rejections; thrown settlement errors propagate, so
-the pipeline records `settlement-uncertain` and returns
-`PAYMENT_SETTLEMENT_FAILED`. Returned results name `mpp`; `health` returns the
-internal x402 provider's health unchanged.
+`verify` checks the credential locally, then calls the internal x402
+provider for read-only facilitator verification. MPP checks that both paths
+derive the same replay key, so the same authorization collides across rails.
+
+`charge` repackages the credential for the internal x402 provider and calls
+its `charge` hook. MPP labels settled and rejected results with `mpp` and adds
+the `Payment-Receipt` value to a settled result that has a transaction reference.
+MPP passes `unconfirmed` through unchanged. The pipeline records the attempt
+as `settlement-uncertain` and returns `PAYMENT_SETTLEMENT_FAILED`. The
+deprecated `settle` method preserves the 2.12 result and error behavior.
+`health` returns the internal x402 provider's health result.
 
 `PaymentSubmission.payload` accepts either the full
 `Authorization: Payment ...` value, including its scheme, or a JSON string

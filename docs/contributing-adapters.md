@@ -132,14 +132,25 @@ validation, authorization, payment, backend execution and receipts.
 
 ## Payment providers
 
-Implement `PaymentProvider`: `createRequirement`, `verify`, `settle` and
-`health`. The sketch below is partial; each rail defines the contents of its
-challenge envelope.
+Implement `createRequirement`, `verify`, `charge` and `health`. Set
+`lifecycle` to describe how the rail verifies and settles payments. Keep the
+deprecated `settle` method to satisfy the 2.x `PaymentProvider` type.
+[Upgrading to 3.0](migration-3.0.md#payment-providers) covers the replacements.
+
+This sketch leaves out the rail's proof handling and challenge envelope.
 
 ```ts
 const provider: PaymentProvider = {
   name,
   descriptor,
+  lifecycle: {
+    verification: 'separate',
+    settlement: 'synchronous',
+    committed: 'on-charge',
+    final: 'on-settled',
+    uncertainOutcomes: ['unconfirmed'],
+    retryAfterRejection: false,
+  },
 
   async createRequirement(context) {
     return {
@@ -150,6 +161,7 @@ const provider: PaymentProvider = {
       amount: context.amount,
       currency: context.currency,
       destination: options.destination, // merchant-controlled
+      paymentFlow: 'upfront', // Use 'authorization' to charge after the backend succeeds
       challenge: { provider: name, version, accepts, envelope },
     };
   },
@@ -159,8 +171,14 @@ const provider: PaymentProvider = {
     // derived only from the authorization when verification succeeds.
   },
 
+  async charge(context) {
+    // The pipeline calls this after verifying the proof and reserving its replay key.
+    // Return { status: 'settled', result }, { status: 'rejected', result },
+    // or an uncertain outcome listed in lifecycle.uncertainOutcomes.
+  },
+
   async settle(context) {
-    // The pipeline calls this after verification and replay reservation.
+    // Retain this for the 2.x type. The pipeline uses `charge` with this lifecycle.
   },
 
   async health() {
@@ -169,9 +187,58 @@ const provider: PaymentProvider = {
 };
 ```
 
+### Lifecycle
+
+| Field                 | Values                                           | Effect                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verification`        | `separate`, `atomic`                             | With `separate`, `verify` checks the proof without moving funds and `charge` submits the payment. With `atomic`, `verify` runs local checks and `charge` verifies and pays in one step. |
+| `settlement`          | `synchronous`, `asynchronous`                    | List `pending` exactly when settlement is `asynchronous`. An asynchronous rail must implement `reconcile`.                                                                              |
+| `committed`           | `on-charge`, `on-settled`                        | Funds commit on submission or at settlement, respectively. With `on-settled`, omit `unconfirmed` and `pending` from `uncertainOutcomes`.                                                |
+| `final`               | `on-settled`, `external`                         | A settled verdict is final with `on-settled`. With `external`, finality is determined outside the request and the rail must implement `reconcile`.                                      |
+| `uncertainOutcomes`   | Any of `not-submitted`, `unconfirmed`, `pending` | List the uncertain outcomes `charge` may return.                                                                                                                                        |
+| `retryAfterRejection` | Boolean                                          | Set to `true` to let the pipeline reserve a rejected attempt again. The rail must still refuse a spent authorization.                                                                   |
+
+`createGateway` calls `createExecutionPipeline`, which validates the
+declaration during construction. Construction fails with `CONFIG_INVALID` for an
+incomplete `lifecycle` and `charge` pair, an unknown value, an invalid outcome
+list, a missing required `reconcile` hook or a scorer on an atomic rail.
+`committed` and `final` are used only in construction checks.
+
+Atomic rails charge before the backend. The pipeline rejects an initial
+`authorization` requirement with `CONFIG_INVALID` before issuing a challenge.
+It checks again after verifying a proof against the selected requirement.
+The pipeline skips scoring and adds `data.verification: 'atomic'` to
+`payment.verified`.
+
+The built-in x402 and MPP providers declare `separate`, `synchronous`,
+`on-charge` and `on-settled`. x402 lists `not-submitted` and `unconfirmed`
+and enables retries after rejection. MPP lists only `unconfirmed` and leaves
+`retryAfterRejection` disabled.
+
+### Charge outcomes
+
+| Outcome         | Payment attempt                                       | AP2 hold         | Event                                                                              | Pipeline result                                                                                     |
+| --------------- | ----------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `settled`       | `settled`, with any reference                         | Consumed         | `payment.settled`                                                                  | Continues toward delivery.                                                                          |
+| `rejected`      | `rejected`, with any reason and reference             | Released         | `payment.rejected`, with any reason                                                | `PAYMENT_SETTLEMENT_FAILED` (HTTP 402), with the challenge if the requirement supplies an envelope. |
+| `not-submitted` | `rejected`, with the reason                           | Released         | `payment.rejected` with `reason: 'settlement-not-submitted'` and `providerReason`  | `PAYMENT_PROVIDER_UNAVAILABLE` (HTTP 503). No charge was submitted.                                 |
+| `unconfirmed`   | `settlement-uncertain`, with any reference and reason | Marked uncertain | `payment.rejected` with `reason: 'settlement-uncertain'` and any `transactionHash` | `PAYMENT_SETTLEMENT_FAILED` (HTTP 502) with `details.settlementUncertain: true`.                    |
+| `pending`       | `settlement-uncertain`, with the reference            | Marked uncertain | `payment.rejected` with `reason: 'settlement-pending'` and `transactionHash`       | Same error as `unconfirmed`, plus `details.settlementPending: true`.                                |
+
+The pipeline treats a throw, an undeclared uncertain outcome or a verdict
+with a mismatched `result.status` as `unconfirmed`. A `not-submitted` outcome
+needs a nonempty reason, and `pending` needs a nonempty reference. Only a
+`settled` charge lets the backend response reach the buyer.
+
 ### Provider rules
 
-- `verify` must not move funds; settlement belongs in `settle`.
+- Leave funds untouched during `verify`. Submit the payment in `charge`.
+- Return `not-submitted` only when you know the rail sent nothing. The pipeline
+  releases the hold, and the rail's retry policy determines whether it can
+  reclaim the attempt. If funds may have moved, return `unconfirmed` with any
+  transaction reference. Either outcome can carry the underlying error in
+  `cause` for adapter logging. The pipeline keeps `cause` out of buyer-facing
+  error envelopes and payment records.
 - Derive `replayKey` only from the payment authorization, never from the
   request id. The same authorization must collide across requests.
 - Return `rejected` for an invalid proof. If the provider cannot reach a
@@ -193,6 +260,7 @@ const provider: PaymentProvider = {
 - [ ] negative tests cover missing, malformed, expired, replayed, wrong-amount,
       wrong-recipient, wrong-network and wrong-asset proofs, plus provider
       unavailability and backend failure after successful settlement
+- [ ] `charge` tests cover each outcome in `lifecycle.uncertainOutcomes` and the pipeline's handling of a throw
 - [ ] settlement tests prove a real deterministic state change, not a mocked
       success
 - [ ] no buyer or merchant production key is held by the gateway
