@@ -1,0 +1,296 @@
+{
+  "http": {
+    "status": 502,
+    "headers": {
+      "content-length": "813",
+      "content-type": "application/json; charset=utf-8",
+      "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyIsImFtb3VudCI6IjEwMDAwIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoibXBwIiwiY3VycmVuY3kiOiJVU0RDIiwiZXh0ZXJuYWxSZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIifQ=="
+    },
+    "decodedHeaders": {
+      "payment-response": {
+        "success": true,
+        "transaction": "0xabababababababababababababababababababababababababababababababab",
+        "network": "eip155:84532",
+        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "amount": "10000",
+        "status": "settled",
+        "provider": "mpp",
+        "currency": "USDC",
+        "externalReference": "0xabababababababababababababababababababababababababababababababab"
+      }
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "BACKEND_ERROR",
+        "message": "Payment settled but the backend call failed; the payment was not refunded automatically",
+        "retryable": false,
+        "requestId": "req-2",
+        "resourceId": "mpp_report",
+        "details": {
+          "payment": {
+            "status": "settled",
+            "provider": "mpp",
+            "amount": "0.01",
+            "currency": "USDC",
+            "network": "eip155:84532",
+            "externalReference": "0xabababababababababababababababababababababababababababababababab",
+            "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "amountBaseUnits": "10000",
+            "receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJVY1dJbDhTODFJaFNfWEc2WnE1cWhDbXlwaEREbEpEVkg0Tm9IMkhBMVJzIiwiY2hhaW5JZCI6ODQ1MzJ9"
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "mpp_report",
+          "provider": "mpp",
+          "replayKey": "0x3bca26c5cc771954f364a12f8454a0b8a9c7ade92361dd99678d45c621200a42",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"BACKEND_ERROR\",\"message\":\"Payment settled but the backend call failed; the payment was not refunded automatically\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_report\",\"details\":{\"payment\":{\"status\":\"settled\",\"provider\":\"mpp\",\"amount\":\"0.01\",\"currency\":\"USDC\",\"network\":\"eip155:84532\",\"externalReference\":\"0xabababababababababababababababababababababababababababababababab\",\"payer\":\"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\",\"amountBaseUnits\":\"10000\",\"receipt\":\"eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJKZjdxMFJJM0Z6VVF5THZxdXN5OW16TmZsRnhCNjNHSUtsR2NLMmdDMHU4IiwiY2hhaW5JZCI6ODQ1MzJ9\"}}}"
+                },
+                {
+                  "type": "text",
+                  "text": "BACKEND_ERROR: Payment settled but the backend call failed; the payment was not refunded automatically"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "BACKEND_ERROR",
+                "message": "Payment settled but the backend call failed; the payment was not refunded automatically",
+                "retryable": false,
+                "requestId": "mcp-2",
+                "resourceId": "mpp_report",
+                "details": {
+                  "payment": {
+                    "status": "settled",
+                    "provider": "mpp",
+                    "amount": "0.01",
+                    "currency": "USDC",
+                    "network": "eip155:84532",
+                    "externalReference": "0xabababababababababababababababababababababababababababababababab",
+                    "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                    "amountBaseUnits": "10000",
+                    "receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJKZjdxMFJJM0Z6VVF5THZxdXN5OW16TmZsRnhCNjNHSUtsR2NLMmdDMHU4IiwiY2hhaW5JZCI6ODQ1MzJ9"
+                  }
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "mcp-2",
+          "resourceId": "mpp_report",
+          "provider": "mpp",
+          "replayKey": "0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment settled but the backend call failed; the payment was not refunded automatically"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "BACKEND_ERROR",
+                      "message": "Payment settled but the backend call failed; the payment was not refunded automatically",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "mpp_report",
+                      "details": {
+                        "payment": {
+                          "status": "settled",
+                          "provider": "mpp",
+                          "amount": "0.01",
+                          "currency": "USDC",
+                          "network": "eip155:84532",
+                          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+                          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                          "amountBaseUnits": "10000",
+                          "receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJKZjdxMFJJM0Z6VVF5THZxdXN5OW16TmZsRnhCNjNHSUtsR2NLMmdDMHU4IiwiY2hhaW5JZCI6ODQ1MzJ9"
+                        }
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-2",
+          "resourceId": "mpp_report",
+          "provider": "mpp",
+          "replayKey": "0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  }
+}

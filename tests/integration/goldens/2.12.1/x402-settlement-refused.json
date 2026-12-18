@@ -1,0 +1,552 @@
+{
+  "http": {
+    "status": 402,
+    "headers": {
+      "cache-control": "no-store",
+      "content-length": "767",
+      "content-type": "application/json; charset=utf-8",
+      "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJpbnN1ZmZpY2llbnRfZnVuZHMiLCJ0cmFuc2FjdGlvbiI6IiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyJ9"
+    },
+    "decodedHeaders": {
+      "payment-response": {
+        "success": false,
+        "errorReason": "insufficient_funds",
+        "transaction": "",
+        "network": "eip155:84532",
+        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+      }
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "PAYMENT_SETTLEMENT_FAILED",
+        "message": "insufficient_funds",
+        "retryable": false,
+        "requestId": "req-2",
+        "resourceId": "x402_report",
+        "details": {
+          "challenge": {
+            "x402Version": 2,
+            "resource": {
+              "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+              "description": "Report paid with x402",
+              "mimeType": "application/json"
+            },
+            "accepts": [
+              {
+                "scheme": "exact",
+                "network": "eip155:84532",
+                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                "amount": "10000",
+                "payTo": "0x1111111111111111111111111111111111111111",
+                "maxTimeoutSeconds": 120,
+                "extra": {
+                  "name": "USDC",
+                  "version": "2",
+                  "assetTransferMethod": "eip3009"
+                }
+              }
+            ]
+          },
+          "reason": "insufficient_funds",
+          "network": "eip155:84532",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "x402_report",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "insufficient_funds",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "insufficient_funds"
+          }
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "_meta": {
+                "x402/error": {
+                  "x402Version": 2,
+                  "resource": {
+                    "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+                    "description": "Report paid with x402",
+                    "mimeType": "application/json"
+                  },
+                  "accepts": [
+                    {
+                      "scheme": "exact",
+                      "network": "eip155:84532",
+                      "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                      "amount": "10000",
+                      "payTo": "0x1111111111111111111111111111111111111111",
+                      "maxTimeoutSeconds": 120,
+                      "extra": {
+                        "name": "USDC",
+                        "version": "2",
+                        "assetTransferMethod": "eip3009"
+                      }
+                    }
+                  ],
+                  "error": "insufficient_funds"
+                },
+                "x402/payment-response": {
+                  "success": false,
+                  "errorReason": "insufficient_funds",
+                  "transaction": "",
+                  "network": "eip155:84532",
+                  "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                }
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report\",\"description\":\"Report paid with x402\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}],\"error\":\"insufficient_funds\",\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"insufficient_funds\",\"retryable\":false,\"requestId\":\"mcp-1\",\"resourceId\":\"x402_report\",\"details\":{\"challenge\":{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report\",\"description\":\"Report paid with x402\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}]},\"reason\":\"insufficient_funds\",\"network\":\"eip155:84532\",\"payer\":\"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\"}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_SETTLEMENT_FAILED: insufficient_funds"
+                }
+              ],
+              "structuredContent": {
+                "x402Version": 2,
+                "resource": {
+                  "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+                  "description": "Report paid with x402",
+                  "mimeType": "application/json"
+                },
+                "accepts": [
+                  {
+                    "scheme": "exact",
+                    "network": "eip155:84532",
+                    "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                    "amount": "10000",
+                    "payTo": "0x1111111111111111111111111111111111111111",
+                    "maxTimeoutSeconds": 120,
+                    "extra": {
+                      "name": "USDC",
+                      "version": "2",
+                      "assetTransferMethod": "eip3009"
+                    }
+                  }
+                ],
+                "error": "insufficient_funds",
+                "status": "error",
+                "code": "PAYMENT_SETTLEMENT_FAILED",
+                "message": "insufficient_funds",
+                "retryable": false,
+                "requestId": "mcp-1",
+                "resourceId": "x402_report",
+                "details": {
+                  "challenge": {
+                    "x402Version": 2,
+                    "resource": {
+                      "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+                      "description": "Report paid with x402",
+                      "mimeType": "application/json"
+                    },
+                    "accepts": [
+                      {
+                        "scheme": "exact",
+                        "network": "eip155:84532",
+                        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "amount": "10000",
+                        "payTo": "0x1111111111111111111111111111111111111111",
+                        "maxTimeoutSeconds": 120,
+                        "extra": {
+                          "name": "USDC",
+                          "version": "2",
+                          "assetTransferMethod": "eip3009"
+                        }
+                      }
+                    ]
+                  },
+                  "reason": "insufficient_funds",
+                  "network": "eip155:84532",
+                  "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "mcp-1",
+          "resourceId": "x402_report",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "insufficient_funds",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "insufficient_funds"
+          }
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-1",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "insufficient_funds"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-1",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "insufficient_funds",
+                      "retryable": false,
+                      "requestId": "a2a-1",
+                      "resourceId": "x402_report",
+                      "details": {
+                        "challenge": {
+                          "x402Version": 2,
+                          "resource": {
+                            "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+                            "description": "Report paid with x402",
+                            "mimeType": "application/json"
+                          },
+                          "accepts": [
+                            {
+                              "scheme": "exact",
+                              "network": "eip155:84532",
+                              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "amount": "10000",
+                              "payTo": "0x1111111111111111111111111111111111111111",
+                              "maxTimeoutSeconds": 120,
+                              "extra": {
+                                "name": "USDC",
+                                "version": "2",
+                                "assetTransferMethod": "eip3009"
+                              }
+                            }
+                          ]
+                        },
+                        "reason": "insufficient_funds",
+                        "network": "eip155:84532",
+                        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-1",
+          "resourceId": "x402_report",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "insufficient_funds",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "insufficient_funds"
+          }
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2aExtension": {
+    "status": 200,
+    "headers": {
+      "a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1",
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+      "x-a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment failed: insufficient_funds."
+                  }
+                ],
+                "metadata": {
+                  "x402.payment.status": "payment-failed",
+                  "x402.payment.error": "insufficient_funds",
+                  "x402.payment.receipts": [
+                    {
+                      "success": false,
+                      "errorReason": "insufficient_funds",
+                      "transaction": "",
+                      "network": "eip155:84532",
+                      "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                    }
+                  ]
+                },
+                "extensions": [
+                  "https://github.com/google-a2a/a2a-x402/v0.1"
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "insufficient_funds",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "x402_report",
+                      "details": {
+                        "challenge": {
+                          "x402Version": 2,
+                          "resource": {
+                            "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_report",
+                            "description": "Report paid with x402",
+                            "mimeType": "application/json"
+                          },
+                          "accepts": [
+                            {
+                              "scheme": "exact",
+                              "network": "eip155:84532",
+                              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "amount": "10000",
+                              "payTo": "0x1111111111111111111111111111111111111111",
+                              "maxTimeoutSeconds": 120,
+                              "extra": {
+                                "name": "USDC",
+                                "version": "2",
+                                "assetTransferMethod": "eip3009"
+                              }
+                            }
+                          ]
+                        },
+                        "reason": "insufficient_funds",
+                        "network": "eip155:84532",
+                        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-2",
+          "resourceId": "x402_report",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "insufficient_funds",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-3"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "insufficient_funds"
+          }
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  }
+}
