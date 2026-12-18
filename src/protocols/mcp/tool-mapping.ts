@@ -13,8 +13,7 @@ import {
   type PaymentMethodName,
 } from '../../core';
 import { publishedInputSchema } from '../../core/execution/schema-example';
-import { MPP_MCP_CREDENTIAL_META_KEY } from '../../payments/mpp/transport';
-import { X402_MCP_PAYMENT_META_KEY } from '../../payments/x402/transport';
+import { carrierOf } from '../../payments/carriers';
 import { MCP_TOOL_NAME_PATTERN } from './constants';
 
 export function isValidToolName(id: string): boolean {
@@ -34,9 +33,8 @@ function primaryPaymentMethod(resource: CommerceResource): PaymentMethodName | u
 /** Describe the selected rail's `_meta` proof and `_payment` fallback */
 export function proofCarriers(method: PaymentMethodName | undefined): string {
   const field = `the "${PAYMENT_INPUT_FIELD}" argument`;
-  if (method === 'x402') return `_meta["${X402_MCP_PAYMENT_META_KEY}"] or ${field}`;
-  if (method === 'mpp') return `_meta["${MPP_MCP_CREDENTIAL_META_KEY}"] or ${field}`;
-  return field;
+  const key = carrierOf(method)?.mcp.proofMetaKey;
+  return key !== undefined ? `_meta["${key}"] or ${field}` : field;
 }
 
 // How to supply a proof, generic when the resource names no rail
@@ -54,17 +52,10 @@ const OMIT_NOTE = 'Omit it when the client sends the proof in _meta.';
  * encoding of the resource's own rail
  */
 function paymentInputFieldDescription(resource: CommerceResource): string {
-  const method = primaryPaymentMethod(resource);
-  if (method === 'x402') {
-    return `x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. ${OMIT_NOTE}`;
-  }
-  if (method === 'mpp') {
-    return `MPP credential (the full "Authorization: Payment ..." value) for the challenge in a previous payment-required response. ${OMIT_NOTE}`;
-  }
-  if (method !== undefined) {
-    return `${method} payment proof (base64-encoded) returned from a previous payment-required response.`;
-  }
-  return 'Payment proof returned from a previous payment-required response.';
+  const description = carrierOf(primaryPaymentMethod(resource))?.mcp.proofDescription;
+  return description !== undefined
+    ? `${description} ${OMIT_NOTE}`
+    : 'Payment proof returned from a previous payment-required response.';
 }
 
 // The authorization methods the resource requires, empty when it requires none

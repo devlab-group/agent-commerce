@@ -22,12 +22,16 @@ A new name crosses the public contract and runtime wiring. After approval:
 3. Wire a protocol adapter in `src/gateway/run.ts`, or build a payment rail in
    `src/gateway/payment-providers.ts`. Import an adapter or rail that needs an
    optional peer through `importOptionalPeer`, inside its `enabled` branch.
-4. For a rail, add its incoming proof and payment-challenge branches in
-   `src/gateway/routes.ts`; add a receipt branch only if the rail defines one.
-   The route already sends `Cache-Control: no-store` on every challenge and
-   `PAYMENT-RESPONSE` after settlement. MCP and A2A use rail-independent proof
-   and result envelopes. Update `src/protocols/mcp/tool-mapping.ts` if the new
-   rail needs distinct proof instructions in tool discovery.
+4. Implement `RailCarrier` under the new rail's directory and register it in
+   `CARRIERS` in `src/payments/carriers.ts`. TypeScript requires a carrier for
+   every `PaymentMethodName`. Keep the carrier's import graph free of optional
+   peers because the main entry and `./mcp` both load the registry.
+
+   The carrier reads proofs, formats challenges, receipts and refusals for HTTP
+   and MCP, and provides MCP's proof instructions for tool discovery. The HTTP
+   route handles `Cache-Control: no-store` on challenges and sends
+   `PAYMENT-RESPONSE` for settled payments. A2A already reads proofs from
+   `_payment` for the resource's first payment method.
 5. If it has distinct optional dependencies, add the narrow subpath, build
    entry, package export, optional peer and the real-package check in
    `tests/unit/cli/packaging.test.ts`.
