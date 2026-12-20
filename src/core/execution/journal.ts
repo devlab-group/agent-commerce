@@ -8,7 +8,7 @@ import type { CommerceResource } from '../domain/resource';
 import type { PersistenceFailure } from '../domain/transaction';
 import type { NewTransaction } from '../interfaces/store';
 import { isRecord } from '../is-record';
-import { SETTLE_AFTER_BACKEND_METADATA_KEY } from './settlement-order';
+import { settlesAfterBackend } from './settlement-order';
 
 /** One execute() call */
 export interface Flow {
@@ -73,7 +73,8 @@ export function configDigest(resource: CommerceResource, requirement: PaymentReq
       destination: requirement.destination ?? null,
       network: requirement.network ?? null,
       asset: requirement.asset ?? null,
-      settleAfterBackend: requirement.metadata?.[SETTLE_AFTER_BACKEND_METADATA_KEY] === true,
+      // Hash the effective order as a boolean to preserve equivalent legacy digests
+      settleAfterBackend: settlesAfterBackend(requirement),
     },
   };
   // Fall back to JSON.stringify when terms cannot be canonicalized, such as

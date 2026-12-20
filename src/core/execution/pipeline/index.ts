@@ -19,17 +19,22 @@
  */
 
 import type { AuthorizationRecord } from '../../domain/authorization';
+import type { PaymentMethodName } from '../../domain/common';
 import type { PaymentResult } from '../../domain/payment';
 import type { CommerceReceipt } from '../../domain/receipt';
 import type { CanonicalRequest, ExecutionOutcome, ExecutionPipeline } from '../../domain/request';
 import { type CommerceResource, DEFAULT_BACKEND_TIMEOUT_MS } from '../../domain/resource';
-import { AUTHORIZATION_RECEIPT_DETAIL, RESERVED_INPUT_FIELDS } from '../../domain/wire';
+import {
+  AUTHORIZATION_RECEIPT_DETAIL,
+  AUTHORIZATION_RECEIPT_METADATA_KEY,
+  RESERVED_INPUT_FIELDS,
+} from '../../domain/wire';
 import { CommerceError, toCommerceError } from '../../errors';
 import type { BackendResponse } from '../../interfaces/backend';
 import { isRecord } from '../../is-record';
 import { validateBackendRequestShape } from '../backend-request';
 import { createFlow, type Flow, failuresOf } from '../journal';
-import { SETTLE_AFTER_BACKEND_METADATA_KEY } from '../settlement-order';
+import { settlesAfterBackend } from '../settlement-order';
 import { compileJsonSchema, type Validator } from '../validation';
 import { createPaymentAdmission } from './admission';
 import { createAuthorizeAndReserve } from './authorization';
@@ -40,6 +45,7 @@ import {
   issueFinalReceipt,
   type SettleArgs,
 } from './context';
+import { assertLifecycles } from './lifecycle';
 import { createRetryGate } from './retry';
 import { createSettlement } from './settlement';
 
@@ -48,6 +54,10 @@ export type { CreateExecutionPipelineOptions } from './context';
 export function createExecutionPipeline(
   options: CreateExecutionPipelineOptions,
 ): ExecutionPipeline {
+  assertLifecycles(
+    options.paymentProviders,
+    Object.keys(options.scorers ?? {}) as PaymentMethodName[],
+  );
   const validators = new Map<string, Validator>();
 
   function getValidator(resource: CommerceResource): Validator {
@@ -185,7 +195,7 @@ export function createExecutionPipeline(
     let paymentResult: PaymentResult | undefined;
     let deferredSettlement: SettleArgs | undefined;
     if (settleArgs !== undefined) {
-      if (settleArgs.requirement.metadata?.[SETTLE_AFTER_BACKEND_METADATA_KEY] === true) {
+      if (settlesAfterBackend(settleArgs.requirement)) {
         deferredSettlement = settleArgs;
       } else {
         paymentResult = await settle(settleArgs);
@@ -248,7 +258,13 @@ export function createExecutionPipeline(
           protocol: request.protocol,
           payment: paymentResult,
           ...(authorization !== undefined
-            ? { authorization: withReceipt(authorization, authorizationReceipt) }
+            ? {
+                authorization: withReceipt(
+                  authorization,
+                  settleArgs?.hold?.receipts !== undefined,
+                  authorizationReceipt,
+                ),
+              }
             : {}),
           metadata: { delivered: false, backendErrorCode: commerceError.code },
           transactionId: flow.transactionId,
@@ -323,7 +339,13 @@ export function createExecutionPipeline(
       protocol: request.protocol,
       ...(paymentResult !== undefined ? { payment: paymentResult } : {}),
       ...(authorization !== undefined
-        ? { authorization: withReceipt(authorization, authorizationReceipt) }
+        ? {
+            authorization: withReceipt(
+              authorization,
+              settleArgs?.hold?.receipts !== undefined,
+              authorizationReceipt,
+            ),
+          }
         : {}),
       transactionId: flow.transactionId,
     };
@@ -404,12 +426,21 @@ export function createExecutionPipeline(
 // Tracks the authorization receipt write. The `receipt` code tracks the commerce receipt
 const RECEIPT_STORE_FAILURE = 'authorization-receipt';
 
-// Store the signed receipt in authorization metadata for redelivery to reuse
+// Reserve `signedReceipt` for the pipeline. With an issuer, use `null` when
+// no receipt was signed so redelivery skips the 2.11.0 `receipt` fallback.
 function withReceipt(
   record: AuthorizationRecord,
+  hasIssuer: boolean,
   receipt: string | undefined,
 ): AuthorizationRecord {
-  return receipt === undefined ? record : { ...record, metadata: { ...record.metadata, receipt } };
+  const { [AUTHORIZATION_RECEIPT_METADATA_KEY]: _, ...metadata } = record.metadata ?? {};
+  if (hasIssuer) {
+    return {
+      ...record,
+      metadata: { ...metadata, [AUTHORIZATION_RECEIPT_METADATA_KEY]: receipt ?? null },
+    };
+  }
+  return record.metadata === undefined ? record : { ...record, metadata };
 }
 
 // Add a scheduling margin to the backend timeout when setting the journal's

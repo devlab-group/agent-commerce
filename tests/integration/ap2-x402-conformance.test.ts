@@ -1353,7 +1353,7 @@ describe('Checkout Receipts through the gateway', () => {
       receipt: delivered.receipt,
     });
     const [stored] = await (store as ReceiptStore).listReceipts({ limit: 1 });
-    expect(stored?.authorization?.metadata).toMatchObject({ receipt: delivered.receipt });
+    expect(stored?.authorization?.metadata).toMatchObject({ signedReceipt: delivered.receipt });
     expect(await holdOf(presentation)).toBe('consumed');
 
     expect(replayed.status).toBe(409);
@@ -1398,7 +1398,7 @@ describe('Checkout Receipts through the gateway', () => {
       receipt: failed.receipt,
     });
     const [stored] = await (store as ReceiptStore).listReceipts({ limit: 1 });
-    expect(stored?.authorization?.metadata).toMatchObject({ receipt: failed.receipt });
+    expect(stored?.authorization?.metadata).toMatchObject({ signedReceipt: failed.receipt });
     expect(await holdOf(presentation)).toBe('consumed');
   });
 

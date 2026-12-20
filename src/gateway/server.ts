@@ -125,6 +125,16 @@ async function recoverPaymentKeys(store: ReceiptStore, logger: Logger): Promise<
   }
 }
 
+function warnLegacyProviders(providers: readonly PaymentProvider[], logger: Logger): void {
+  for (const provider of providers) {
+    if (provider.lifecycle !== undefined) continue;
+    logger.warn(
+      { provider: provider.name },
+      'Payment provider declares no lifecycle: settle() and its metadata conventions are deprecated, and 3.0.0 requires lifecycle and charge()',
+    );
+  }
+}
+
 // Read optional scoring hooks from provider instances outside the frozen PaymentProvider interface
 function providerScorers(providers: readonly PaymentProvider[]): [string, PaymentScorer][] {
   return providers.flatMap((provider) => {
@@ -160,6 +170,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
   const backend = options.backend ?? new HttpBackendExecutor({ logger });
 
   const authorizationProviders = options.authorizationProviders ?? [];
+  warnLegacyProviders(options.paymentProviders, logger);
 
   const resources = createResourceRegistry(
     options.config.resources.map((resource) =>

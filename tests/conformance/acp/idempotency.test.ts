@@ -1,8 +1,9 @@
 /**
- * Idempotency on `completeCheckoutSession`, measured at the merchant.
+ * Count merchant calls to verify idempotency.
  *
- * Completion places the order, so these tests count merchant calls: a gateway
- * can answer a retry correctly and still place a second order.
+ * Most cases use `completeCheckoutSession`, where a second merchant call
+ * can place another order even if the gateway returns the expected retry
+ * response.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   COMPLETE_REQUEST,
   CREATE_REQUEST,
   startAcpStack,
+  UPDATE_REQUEST,
 } from './support/gateway';
 
 let stack: AcpStack;
@@ -255,4 +257,124 @@ describe('completion replay', () => {
     expect(completed.headers.get('idempotent-replayed')).toBeNull();
     expect(stack.calls).toHaveLength(2);
   });
+});
+
+describe('every POST endpoint', () => {
+  // Send raw JSON so `JSON.stringify` cannot turn `1.0` into `1`
+  function createText(key: string, text: string) {
+    return fetch(`${stack.url}/acp/checkout_sessions`, {
+      method: 'POST',
+      headers: acpHeaders({ 'idempotency-key': key }),
+      body: text,
+    });
+  }
+
+  const created = (patch: Record<string, unknown>) =>
+    JSON.stringify({ ...CREATE_REQUEST, ...patch });
+  const units = created({ metadata: { units: 1 } });
+  const twoItems = [{ id: 'item_123' }, { id: 'item_456' }];
+
+  it.each([
+    ['1.0 and 1', units, units.replace('"units":1', '"units":1.0'), 201, 'true'],
+    [
+      'null and an absent value',
+      created({ metadata: { gift_wrap: null } }),
+      created({ metadata: {} }),
+      422,
+      null,
+    ],
+    [
+      'the same array in another order',
+      created({ line_items: twoItems }),
+      created({ line_items: [...twoItems].reverse() }),
+      422,
+      null,
+    ],
+  ])('§6.2: compares %s as the RFC says', async (_label, first, second, status, replayed) => {
+    await createText('idem-equivalence', first);
+    const retry = await createText('idem-equivalence', second);
+
+    expect(retry.status).toBe(status);
+    expect(retry.headers.get('idempotent-replayed')).toBe(replayed);
+    expect(stack.calls).toHaveLength(1);
+  });
+
+  it('§6.3: replays an update with its status and body, without a second merchant call', async () => {
+    const headers = acpHeaders({ 'idempotency-key': 'idem-update' });
+    const path = '/acp/checkout_sessions/cs_abc123';
+    const first = await acpFetch(stack, path, { headers, body: UPDATE_REQUEST });
+    const replay = await acpFetch(stack, path, { headers, body: UPDATE_REQUEST });
+
+    expect([first.status, replay.status]).toEqual([200, 200]);
+    expect(replay.headers.get('idempotent-replayed')).toBe('true');
+    expect(replay.body).toEqual(first.body);
+    expect(stack.calls).toHaveLength(1);
+  });
+
+  // Each case supplies a valid body change to trigger a key conflict.
+  // Completion has separate coverage above.
+  const OTHER_POSTS = [
+    ['create', '/acp/checkout_sessions', CREATE_REQUEST, 201, { order_notes: 'another note' }],
+    [
+      'update',
+      '/acp/checkout_sessions/cs_abc123',
+      UPDATE_REQUEST,
+      200,
+      { order_notes: 'another note' },
+    ],
+    [
+      'cancel',
+      '/acp/checkout_sessions/cs_abc123/cancel',
+      {},
+      200,
+      { intent_trace: { reason_code: 'other' } },
+    ],
+  ] as const;
+
+  it.each(OTHER_POSTS)(
+    '§6.4: answers 422 on %s when the key came with another body',
+    async (_op, path, body, _status, patch) => {
+      const headers = acpHeaders({ 'idempotency-key': 'idem-conflict' });
+      await acpFetch(stack, path, { headers, body });
+      const conflict = await acpFetch(stack, path, {
+        headers,
+        body: { ...body, ...patch },
+      });
+
+      expect(conflict.status).toBe(422);
+      expect(conflict.body).toMatchObject({
+        type: 'invalid_request',
+        code: 'idempotency_conflict',
+      });
+      expect(stack.calls).toHaveLength(1);
+    },
+  );
+
+  it.each(OTHER_POSTS)(
+    '§6.4: answers 409 with Retry-After on %s while the key is in flight',
+    async (operation, path, body, status) => {
+      const headers = acpHeaders({ 'idempotency-key': 'idem-in-flight' });
+      let release = (): void => {};
+      stack.nextReply({
+        status,
+        body: ACP_EXAMPLES[`${operation}_checkout_session_response`],
+        until: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      });
+      const first = acpFetch(stack, path, { headers, body });
+      await vi.waitFor(() => expect(stack.calls).toHaveLength(1));
+      const duplicate = await acpFetch(stack, path, { headers, body });
+      release();
+
+      expect((await first).status).toBe(status);
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.body).toMatchObject({
+        type: 'invalid_request',
+        code: 'idempotency_in_flight',
+      });
+      expect(duplicate.headers.get('retry-after')).toBe('1');
+      expect(stack.calls).toHaveLength(1);
+    },
+  );
 });

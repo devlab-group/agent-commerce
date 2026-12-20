@@ -644,7 +644,11 @@ describe('the authorization receipt on an A2A task', () => {
       ...(delivered as DeliveredOutcome),
       receipt: {
         ...receipt,
-        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+        authorization: {
+          method: 'ap2',
+          reference: 'sha256:R',
+          metadata: { signedReceipt: RECEIPT },
+        },
       },
     };
 

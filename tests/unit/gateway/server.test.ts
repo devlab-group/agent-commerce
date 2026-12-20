@@ -402,7 +402,7 @@ describe('createGateway HTTP surface', () => {
     expect(JSON.stringify([signing, other, plain])).not.toContain('QUOTE_SECRET_KEY');
   });
 
-  it('publishes the AP2 receipt key member by member, and nothing without receipts', async () => {
+  it('publishes AP2 receipt metadata only when the issuer and required key fields are strings, and alg and use only as strings', async () => {
     const publicKey = {
       kty: 'EC',
       crv: 'P-256',
@@ -453,6 +453,30 @@ describe('createGateway HTTP surface', () => {
     });
     expect(JSON.stringify(signing)).not.toContain('PRIVATE-D');
     expect(await wellKnown(ap2())).not.toHaveProperty('authorization');
+    // Discovery still lists authorization providers when receipt metadata is invalid
+    for (const partial of [
+      { issuer: 'https://merchant.example' },
+      { issuer: 7, publicKey },
+      { issuer: 'https://merchant.example', publicKey: {} },
+      { issuer: 'https://merchant.example', publicKey: { ...publicKey, kid: undefined } },
+      ...(['kty', 'crv', 'x', 'y', 'kid'] as const).map((member) => ({
+        issuer: 'https://merchant.example',
+        publicKey: { ...publicKey, [member]: 7 },
+      })),
+    ]) {
+      const document = await wellKnown(ap2(partial));
+      expect(document).toHaveProperty('authorizationProviders');
+      expect(document).not.toHaveProperty('authorization');
+    }
+    // Publish the key even when discovery has to omit malformed `alg` and `use` values
+    const { alg: _alg, use: _use, ...required } = publicKey;
+    const loose = await wellKnown(
+      ap2({
+        issuer: 'https://merchant.example',
+        publicKey: { ...publicKey, alg: { injected: true }, use: 7 },
+      }),
+    );
+    expect(loose.authorization.ap2.receipts.keys).toEqual([required]);
   });
 
   it("publishes each option's offer terms on /.well-known, never its RPC URL", async () => {
@@ -2093,6 +2117,80 @@ describe('a scorer carried by a payment provider', () => {
   });
 });
 
+describe('payment provider lifecycles at startup', () => {
+  const LIFECYCLE = {
+    verification: 'separate',
+    settlement: 'synchronous',
+    committed: 'on-charge',
+    final: 'on-settled',
+    uncertainOutcomes: ['unconfirmed'],
+    retryAfterRejection: false,
+  } as const;
+  const charge = async () => ({ status: 'unconfirmed' }) as const;
+
+  function capturingWarnings() {
+    const warnings: { entry: Record<string, unknown>; message: string | undefined }[] = [];
+    const logger: Logger = {
+      ...NOOP_LOGGER,
+      warn: (entry, message) => warnings.push({ entry, message }),
+    };
+    return { warnings, logger };
+  }
+
+  it('warns once for each provider that declares no lifecycle, naming 3.0.0', async () => {
+    const { warnings, logger } = capturingWarnings();
+    await buildGateway({
+      paymentProviders: [
+        createFakePaymentProvider({ name: 'x402' }),
+        createFakePaymentProvider({ name: 'mpp' }),
+      ],
+      logger,
+    });
+
+    expect(warnings).toEqual([
+      { entry: { provider: 'x402' }, message: expect.stringMatching(/3\.0\.0 requires lifecycle/) },
+      { entry: { provider: 'mpp' }, message: expect.stringMatching(/3\.0\.0 requires lifecycle/) },
+    ]);
+  });
+
+  it('does not warn for a provider that declares a lifecycle', async () => {
+    const { warnings, logger } = capturingWarnings();
+    await buildGateway({
+      paymentProviders: [{ ...createFakePaymentProvider(), lifecycle: LIFECYCLE, charge }],
+      logger,
+    });
+
+    expect(warnings).toEqual([]);
+  });
+
+  it('refuses a provider that declares a lifecycle without charge', async () => {
+    await expect(
+      buildGateway({
+        paymentProviders: [{ ...createFakePaymentProvider(), lifecycle: LIFECYCLE }],
+      }),
+    ).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+
+  it('refuses a scorer carried by a provider that verifies and charges in one step', async () => {
+    const scorer: PaymentScorer = {
+      name: 'test-scorer',
+      score: async () => undefined,
+      observe: () => {},
+      close: async () => {},
+    };
+    const atomic = {
+      ...createFakePaymentProvider(),
+      lifecycle: { ...LIFECYCLE, verification: 'atomic' as const },
+      charge,
+      scorer,
+    };
+
+    await expect(buildGateway({ paymentProviders: [atomic] })).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+    });
+  });
+});
+
 describe('the authorization receipt on an HTTP response', () => {
   const RECEIPT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdGF0dXMiOiJzdWNjZXNzIn0.c2ln';
 
@@ -2111,7 +2209,11 @@ describe('the authorization receipt on an HTTP response', () => {
         resourceId: 'market_report',
         deliveredAt: '2026-01-01T00:00:00.000Z',
         backendStatus: 200,
-        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+        authorization: {
+          method: 'ap2',
+          reference: 'sha256:R',
+          metadata: { signedReceipt: RECEIPT },
+        },
       },
     };
   }

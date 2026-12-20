@@ -1,0 +1,264 @@
+{
+  "http": {
+    "status": 502,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "BACKEND_ERROR",
+        "message": "Backend responded with status 500",
+        "retryable": false,
+        "requestId": "req-2",
+        "resourceId": "mpp_authorization",
+        "details": {
+          "status": 500
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "mpp_authorization",
+          "provider": "mpp",
+          "replayKey": "0xdf0f7700a0bd7e4de20b5de652d4107b5ac533991219069abb5dcf173bdc3309",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "backend_failed",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "backend-failed",
+            "backendErrorCode": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"BACKEND_ERROR\",\"message\":\"Backend responded with status 500\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_authorization\",\"details\":{\"status\":500}}"
+                },
+                {
+                  "type": "text",
+                  "text": "BACKEND_ERROR: Backend responded with status 500"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "BACKEND_ERROR",
+                "message": "Backend responded with status 500",
+                "retryable": false,
+                "requestId": "mcp-2",
+                "resourceId": "mpp_authorization",
+                "details": {
+                  "status": 500
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "mcp-2",
+          "resourceId": "mpp_authorization",
+          "provider": "mpp",
+          "replayKey": "0x6bb8fcc8520436236637d00fa2cfff07a683bb71a75a84ebca0744955dfaf8c7",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "backend_failed",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "backend-failed",
+            "backendErrorCode": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Backend responded with status 500"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "BACKEND_ERROR",
+                      "message": "Backend responded with status 500",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "mpp_authorization",
+                      "details": {
+                        "status": 500
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-2",
+          "resourceId": "mpp_authorization",
+          "provider": "mpp",
+          "replayKey": "0x6bb8fcc8520436236637d00fa2cfff07a683bb71a75a84ebca0744955dfaf8c7",
+          "status": "rejected",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "backend_failed",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "backend-failed",
+            "backendErrorCode": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "backend.failed",
+          "data": {
+            "code": "BACKEND_ERROR"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  }
+}

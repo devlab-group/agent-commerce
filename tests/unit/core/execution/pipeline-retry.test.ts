@@ -4,7 +4,7 @@
  * without a payer.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -68,10 +68,20 @@ const OPTED_IN: Partial<CommerceResource> = {
 };
 
 const stores: SqliteReceiptStore[] = [];
+const dirs: string[] = [];
 
+// Close the stores before removing the directories that hold their files
 afterEach(async () => {
   await Promise.all(stores.splice(0).map((store) => store.close()));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+// A database file in a directory the next `afterEach` removes
+function tempDatabase(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'retry-gate-'));
+  dirs.push(dir);
+  return join(dir, 'receipts.sqlite');
+}
 
 function movableClock(): Clock & { advance(ms: number): void } {
   let at = T0;
@@ -114,6 +124,8 @@ interface Setup {
   readonly authorization?: boolean;
   readonly receipts?: AuthorizationReceiptIssuer;
   readonly verifyBarrier?: Promise<void>;
+  // Override the method returned by verification
+  readonly verifiedMethod?: string;
 }
 
 function setup(options: Setup = {}) {
@@ -126,9 +138,12 @@ function setup(options: Setup = {}) {
   const logger = recordingLogger();
   const auth = createFakeAuthorizationProvider();
   const verifyAndReserve = auth.verifyAndReserve.bind(auth);
-  auth.verifyAndReserve = (ctx) => {
+  auth.verifyAndReserve = async (ctx) => {
     calls.ap2 += 1;
-    return verifyAndReserve(ctx);
+    const verification = await verifyAndReserve(ctx);
+    return options.verifiedMethod === undefined
+      ? verification
+      : { ...verification, method: options.verifiedMethod as 'ap2' };
   };
   const withReceipts =
     options.receipts !== undefined ? Object.assign(auth, { receipts: options.receipts }) : auth;
@@ -405,6 +420,75 @@ describe.each([
     expect(issued).toBe(1);
   });
 
+  const issuer: AuthorizationReceiptIssuer = {
+    issue: async () => ({ receipt: 'jws-1', storeFailed: false }),
+  };
+  const signsNothing: AuthorizationReceiptIssuer = {
+    issue: async () => ({ storeFailed: false }),
+  };
+  // 2.11.0 stored signed receipts at `metadata.receipt`
+  const AS_2_11_0 = `json_remove(json_set(authorization_json, '$.metadata.receipt', 'jws-legacy'), '$.metadata.signedReceipt')`;
+  // Provider metadata beside the pipeline's `signedReceipt` value
+  const PROVIDER_FIELD = `json_set(authorization_json, '$.metadata.receipt', 'jws-legacy')`;
+  // A receipt signed while the provider still had an issuer
+  const SIGNED_BEFORE = `json_set(authorization_json, '$.metadata.receipt', 'jws-legacy', '$.metadata.signedReceipt', 'jws-stored')`;
+  it.each([
+    ['serves a 2.11.0 receipt while the provider has an issuer', issuer, AS_2_11_0, 'jws-legacy'],
+    ['serves no 2.11.0 receipt once the provider has no issuer', undefined, AS_2_11_0, undefined],
+    [
+      'serves no stored receipt once the provider has no issuer',
+      undefined,
+      SIGNED_BEFORE,
+      undefined,
+    ],
+    ["prefers signedReceipt to the provider's receipt field", issuer, PROVIDER_FIELD, 'jws-1'],
+    [
+      "never promotes the provider's receipt field when nothing was signed",
+      signsNothing,
+      PROVIDER_FIELD,
+      undefined,
+    ],
+  ] as const)('on redelivery, %s', async (_name, receipts, rewrite, expected) => {
+    const path = tempDatabase();
+    const { pipeline } = setup({
+      settleAfterBackend,
+      path,
+      authorization: true,
+      ...(receipts !== undefined ? { receipts } : {}),
+      resource: { authorization: { required: ['ap2'] } },
+    });
+    const authorization = { method: 'ap2', payload: 'mandate' } as const;
+    await delivered(pipeline.execute(paid('alice/1', { authorization })));
+    const db = new Database(path);
+    db.prepare(`UPDATE receipts SET authorization_json = ${rewrite}`).run();
+    db.close();
+
+    const again = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    expect(again.redelivered).toBe(true);
+    expect(again.receipt.authorization?.metadata).toMatchObject({ receipt: 'jws-legacy' });
+    expect(authorizationReceiptOf(again)).toBe(expected);
+  });
+
+  // Simulate a provider returning a method outside the `AuthorizationMethodName` type
+  it('redelivers the signed receipt of a provider whose verified method is not its name', async () => {
+    const { pipeline } = setup({
+      settleAfterBackend,
+      authorization: true,
+      receipts: issuer,
+      verifiedMethod: 'ap2-custom',
+      resource: { authorization: { required: ['ap2'] } },
+    });
+    const authorization = { method: 'ap2', payload: 'mandate' } as const;
+    const first = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    const again = await delivered(pipeline.execute(paid('alice/1', { authorization })));
+
+    expect(first.receipt.authorization?.method).toBe('ap2');
+    expect(again.redelivered).toBe(true);
+    expect(authorizationReceiptOf(again)).toBe('jws-1');
+  });
+
   it('serves a fresh proof from the same payer, verifying it with no AP2 or settle', async () => {
     const { pipeline, calls } = setup({
       settleAfterBackend,
@@ -463,7 +547,7 @@ describe.each([
   ])(
     'serves %s nothing once the resource requires a mandate it did not when it paid',
     async (_name, payload, withMandate) => {
-      const path = join(mkdtempSync(join(tmpdir(), 'retry-gate-')), 'receipts.sqlite');
+      const path = tempDatabase();
       const before = setup({ settleAfterBackend, path });
       await delivered(before.pipeline.execute(paid()));
       const after = setup({
@@ -1433,7 +1517,7 @@ describe('retry gate: a stored row it cannot serve', () => {
   });
 
   it('answers STORAGE_ERROR for a corrupt row, calling no provider', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'retry-gate-')), 'receipts.sqlite');
+    const path = tempDatabase();
     const { pipeline, store, calls } = setup({ path });
     await plantRow(store, STORED);
     const db = new Database(path);

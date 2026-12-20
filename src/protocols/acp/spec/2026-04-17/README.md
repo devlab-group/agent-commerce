@@ -4,14 +4,16 @@
 upstream commit below. The adapter validates against this local snapshot, so a
 schema change requires a reviewed code change.
 
-| | |
-|---|---|
-| ACP version | `2026-04-17` (stable snapshot) |
-| Upstream repository | https://github.com/agentic-commerce-protocol/agentic-commerce-protocol |
-| Upstream path | `spec/2026-04-17/json-schema/schema.agentic_checkout.json` |
-| Upstream commit | `6b828681206f1f98a3faba978610ced66770d2ae` (2026-05-01) |
-| Date vendored | 2026-09-07 |
-| License | Apache-2.0, (c) the ACP contributors - see the upstream `LICENSE` and `NOTICE` |
+|                               |                                                                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ACP version                   | `2026-04-17` (stable snapshot)                                                                                                                    |
+| Upstream repository           | https://github.com/agentic-commerce-protocol/agentic-commerce-protocol                                                                            |
+| Upstream path                 | `spec/2026-04-17/json-schema/schema.agentic_checkout.json`                                                                                        |
+| Upstream commit               | `6b828681206f1f98a3faba978610ced66770d2ae` (2026-05-01)                                                                                           |
+| Checkout RFC (reference only) | The conformance tests follow `rfcs/rfc.agentic_checkout.md` at the same commit. Section 3.1 lists `2026-01-16` and section 10 lists `2026-01-15`. |
+| Webhook spec (reference only) | The order webhook docs follow `spec/2026-04-17/openapi/openapi.agentic_checkout_webhook.yaml` at the same commit.                                 |
+| Date vendored                 | 2026-09-07                                                                                                                                        |
+| License                       | Apache-2.0, (c) the ACP contributors - see the upstream `LICENSE` and `NOTICE`                                                                    |
 
 The file is excluded from Biome in `biome.json`: a formatter pass would rewrite
 it and the copy would no longer be verifiable against upstream.

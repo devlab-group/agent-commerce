@@ -135,7 +135,7 @@
         "delegate_payment",
         "delegate_authentication",
         "ACP MCP transport binding",
-        "webhooks",
+        "webhook delivery by the gateway (the merchant backend sends order webhooks)",
         "outbound merchant-to-agent delivery",
         "ACP client role",
         "Signature header verification",

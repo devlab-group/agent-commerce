@@ -26,6 +26,14 @@ import { type AcpDefinition, validateAcpDocument } from './validation';
 // buffers if it is mounted without that guard
 const ACP_MAX_REQUEST_BODY_BYTES = 256 * 1024;
 
+/** Shared ACP 413 for the adapter's body reader and the gateway mount */
+export const ACP_BODY_TOO_LARGE = acpFailure(
+  413,
+  'invalid_request',
+  'request_body_too_large',
+  'The request body is too large.',
+);
+
 // Which released request definition each operation's body is validated against
 const REQUEST_DEFINITIONS: Readonly<Record<AcpRouteMatch['operation'], AcpDefinition | undefined>> =
   {
@@ -180,16 +188,7 @@ export async function guardAcpRequest(
   }
 
   const read = await readCappedBody(req, options.maxBodyBytes ?? ACP_MAX_REQUEST_BODY_BYTES);
-  if (read.kind === 'too-large') {
-    return failed(
-      acpFailure(
-        413,
-        'invalid_request',
-        'request_body_too_large',
-        'The request body is too large.',
-      ),
-    );
-  }
+  if (read.kind === 'too-large') return failed(ACP_BODY_TOO_LARGE);
   if (read.kind === 'unreadable') {
     return failed(
       acpFailure(

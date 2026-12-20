@@ -68,8 +68,96 @@ export interface PaymentRequirement {
   readonly asset?: string;
   readonly expiresAt?: IsoTimestamp;
   readonly challenge: PaymentChallenge;
+  /**
+   * Settlement order for this requirement. Takes precedence over
+   * `metadata.settleAfterBackend`. Atomic rails require `upfront`.
+   */
+  readonly paymentFlow?: PaymentFlow;
+  /**
+   * Provider data. The pipeline interprets only the two deprecated keys
+   * scheduled for removal in 3.0.0. Use `paymentFlow` in place of
+   * `settleAfterBackend: true` and `PaymentLifecycle.retryAfterRejection`
+   * in place of `reuseRejectedAuthorization: true`.
+   */
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
+
+/**
+ * With `upfront`, the pipeline charges before calling the backend. With
+ * `authorization`, it charges only after the backend succeeds.
+ */
+export type PaymentFlow = 'upfront' | 'authorization';
+
+/**
+ * Outcomes of {@link PaymentProvider.charge} that report non-submission,
+ * unknown settlement or pending confirmation
+ */
+export type PaymentUncertainOutcome = 'not-submitted' | 'unconfirmed' | 'pending';
+
+/**
+ * How a rail verifies, charges and settles a payment. `createExecutionPipeline`
+ * validates the declaration, including whether `committed` and `final` agree
+ * with the declared outcomes and available hooks.
+ */
+export interface PaymentLifecycle {
+  /**
+   * With `separate`, `verify` checks the proof and `charge` moves funds.
+   * With `atomic`, `verify` checks the proof locally and `charge` verifies
+   * and pays in one step. Atomic rails require `upfront` and forbid scorers.
+   */
+  readonly verification: 'separate' | 'atomic';
+  /**
+   * A charge can return a verdict or a declared uncertain outcome. Only an
+   * `asynchronous` charge can return `pending`. The pipeline then
+   * withholds the backend response, and reconciliation can resolve the attempt.
+   */
+  readonly settlement: 'synchronous' | 'asynchronous';
+  /**
+   * With `on-charge`, the rail commits funds on submission. With `on-settled`,
+   * the rail commits funds only when it reports settlement and must omit
+   * `unconfirmed` and `pending` from `uncertainOutcomes`.
+   */
+  readonly committed: 'on-charge' | 'on-settled';
+  /**
+   * With `on-settled`, a settled verdict is final. With `external`, the rail
+   * determines finality outside the request and must implement `reconcile`.
+   */
+  readonly final: 'on-settled' | 'external';
+  /**
+   * The uncertain outcomes `charge` may return. List `pending` exactly when
+   * `settlement` is `asynchronous`. The pipeline treats a throw or an
+   * undeclared uncertain outcome as `unconfirmed`.
+   */
+  readonly uncertainOutcomes: readonly PaymentUncertainOutcome[];
+  /**
+   * Allows the pipeline to reserve a rejected attempt again. The rail still
+   * enforces its nonce rules.
+   */
+  readonly retryAfterRejection: boolean;
+}
+
+/**
+ * The outcome of {@link PaymentProvider.charge}. `settled` and `rejected`
+ * carry the matching result. `not-submitted` means the provider sent nothing,
+ * so the pipeline releases the authorization hold. With `unconfirmed`, funds
+ * may have moved. `pending` means an asynchronous rail submitted the payment
+ * and confirmation is still outstanding.
+ *
+ * `cause` on `not-submitted` and `unconfirmed` holds the error behind the
+ * outcome. The pipeline makes it the cause of the error it raises, which
+ * operator logs follow, and never sends it to the buyer or stores it.
+ */
+export type PaymentChargeOutcome =
+  | { readonly status: 'settled'; readonly result: PaymentResult }
+  | { readonly status: 'rejected'; readonly result: PaymentResult }
+  | { readonly status: 'not-submitted'; readonly reason: string; readonly cause?: unknown }
+  | {
+      readonly status: 'unconfirmed';
+      readonly reason?: string;
+      readonly externalReference?: string;
+      readonly cause?: unknown;
+    }
+  | { readonly status: 'pending'; readonly externalReference: string };
 
 /**
  * Opaque payment proof supplied by the buyer's client. For x402 over HTTP it is
@@ -139,7 +227,7 @@ export interface PaymentVerificationContext {
   readonly submission: PaymentSubmission;
 }
 
-/** Input to {@link PaymentProvider.settle} */
+/** Input to {@link PaymentProvider.charge} and the deprecated {@link PaymentProvider.settle} */
 export interface PaymentSettlementContext extends PaymentVerificationContext {
   readonly verification: PaymentResult;
 }
@@ -180,6 +268,13 @@ export interface PaymentProvider {
   readonly descriptor: AdapterDescriptor;
 
   /**
+   * Declare this with `charge`. Pipeline construction rejects a partial
+   * declaration. Providers with neither member use `settle`. The 3.0.0 plan
+   * requires both members.
+   */
+  readonly lifecycle?: PaymentLifecycle;
+
+  /**
    * Build the requirement and its challenge. The pipeline calls it for every
    * paid request, including one that already carries a proof to verify.
    */
@@ -212,11 +307,24 @@ export interface PaymentProvider {
   verify(context: PaymentVerificationContext): Promise<PaymentResult>;
 
   /**
+   * Charge a verified payment after the pipeline reserves its replay key.
+   * The pipeline calls this once per attempt that reaches charging, before
+   * or after the backend according to the requirement's flow. Return an
+   * outcome for expected failures. The pipeline treats a throw or an undeclared
+   * uncertain outcome as `unconfirmed`. The 3.0.0 plan makes this method required.
+   */
+  charge?(context: PaymentSettlementContext): Promise<PaymentChargeOutcome>;
+
+  /**
    * Called only after `verify` returns `verified` and the replay key is reserved.
    * Return a settlement verdict, including rejection. The pipeline records a
    * throw as `settlement-uncertain`, unless a `CommerceError` has
    * `details.settlementNotSubmitted: true`; that records `rejected` and releases
    * the authorization hold.
+   *
+   * @deprecated Declare `lifecycle` and implement `charge` to switch the
+   * pipeline to the new contract. The 3.0.0 plan removes `settle` and
+   * `details.settlementNotSubmitted`.
    */
   settle(context: PaymentSettlementContext): Promise<PaymentResult>;
 

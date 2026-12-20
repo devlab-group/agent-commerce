@@ -4,9 +4,9 @@ import type { Types } from 'mppx/evm';
 import { getAddress, isAddress } from 'viem';
 import type { PaymentRequirement, PaymentSubmission } from '../../core';
 
-// mppx reports a verification failure only as message text. The pinned
-// release's wording maps to stable reasons, and the tests cover every entry;
-// unmapped text becomes `authorization_invalid`.
+// Match the pinned mppx release's `VerificationFailedError.reason` text to
+// stable rejection codes. Provider tests cover each entry. Unmapped text
+// becomes `authorization_invalid`.
 const VERIFICATION_REASONS: readonly (readonly [string, string])[] = [
   ['EVM authorization challenge hash mismatch', 'wrong_nonce'],
   ['EVM authorization signature mismatch', 'invalid_signature'],
@@ -22,7 +22,7 @@ export function verificationReason(error: unknown): string {
   if (error instanceof Errors.InvalidPayloadError) return 'invalid_payload';
   if (error instanceof Errors.InvalidChallengeError) return 'invalid_challenge';
   if (error instanceof Errors.VerificationFailedError) {
-    const match = VERIFICATION_REASONS.find(([text]) => error.message.includes(text));
+    const match = VERIFICATION_REASONS.find(([text]) => error.reason === text);
     if (match) return match[1];
   }
   return 'authorization_invalid';

@@ -30,7 +30,7 @@ import { paymentRetryKey } from './payment-id';
 import { createQuoteIssuer, QUOTE_EXTENSION, QUOTE_REQUEST_SCHEME } from './quote';
 import { createReconcile } from './reconcile';
 import { createRequirementBuilders } from './requirement';
-import { createSettle } from './settle';
+import { createCharge, settleThrough, X402_LIFECYCLE } from './settle';
 import type {
   EvmOffer,
   ProviderContext,
@@ -187,7 +187,7 @@ export function createX402PaymentProvider(
   );
   const bazaar = createBazaarForwarding(ctx, supported);
   const verify = createVerify(ctx, createNearRelayerSource(supported, logger), bazaar);
-  const settle = createSettle(ctx, bazaar);
+  const charge = createCharge(ctx, bazaar);
   const health = createHealthCheck(ctx);
 
   return {
@@ -198,7 +198,9 @@ export function createX402PaymentProvider(
     ...(severalOffers ? { selectRequirement } : {}),
     retryKey: paymentRetryKey,
     verify,
-    settle,
+    lifecycle: X402_LIFECYCLE,
+    charge,
+    settle: settleThrough(charge),
     reconcile: createReconcile(ctx),
     health,
     ...(quotes

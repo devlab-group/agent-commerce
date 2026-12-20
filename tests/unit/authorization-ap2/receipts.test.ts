@@ -5,6 +5,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { createLocalJWKSet, jwtVerify, SignJWT } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AP2_CHECKOUT_PROFILE } from '../../../src/authorization/ap2/constants';
+import { withDetails } from '../../../src/authorization/ap2/errors';
 import { computeInputHash } from '../../../src/authorization/ap2/profile';
 import {
   type Ap2AuthorizationProvider,
@@ -19,7 +20,7 @@ import type { Ap2TrustedKey, EnabledAp2Config } from '../../../src/authorization
 import { createAp2MandateVerifier } from '../../../src/authorization/ap2/verifier';
 import {
   type AuthorizationVerificationContext,
-  type CommerceError,
+  CommerceError,
   isCommerceError,
   type Logger,
   type PaymentRequirement,
@@ -982,5 +983,21 @@ describe('a signing failure', () => {
     });
     expect(await store.getAuthorizationReceipt(receiptReference(presentation))).toBeUndefined();
     expect(logger.lines.filter((line) => line.level === 'error')).toHaveLength(2);
+  });
+});
+
+describe('withDetails', () => {
+  it('merges details while preserving a custom HTTP status and retry flag', () => {
+    const error = new CommerceError('AUTHORIZATION_INVALID', 'Mandate refused', {
+      details: { reason: 'expired' },
+      httpStatus: 409,
+      retryable: true,
+      requestId: 'req-1',
+    });
+
+    expect(withDetails(error, { extra: 1 }).toInfo()).toEqual({
+      ...error.toInfo(),
+      details: { reason: 'expired', extra: 1 },
+    });
   });
 });

@@ -54,6 +54,14 @@ export interface AcpMappedResponse {
   readonly logDetail?: Readonly<Record<string, unknown>>;
 }
 
+/** ACP busy response for concurrency refusals and mapped `GATEWAY_BUSY` errors */
+export const ACP_BUSY = acpFailure(
+  503,
+  'service_unavailable',
+  'service_unavailable',
+  'The gateway is busy; retry shortly.',
+);
+
 const PROCESSING_ERROR = acpFailure(
   500,
   'processing_error',
@@ -179,12 +187,7 @@ export function mapCommerceErrorToAcp(
         'The merchant did not respond in time.',
       );
     case 'GATEWAY_BUSY':
-      return acpFailure(
-        503,
-        'service_unavailable',
-        'service_unavailable',
-        'The gateway is busy; retry shortly.',
-      );
+      return ACP_BUSY;
     case 'BACKEND_ERROR':
       return fromBackendStatus(error, operation);
     default:

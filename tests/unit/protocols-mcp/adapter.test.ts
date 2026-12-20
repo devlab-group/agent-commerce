@@ -54,6 +54,43 @@ describe('buildInputSchema', () => {
     );
     expect(buildToolDescription(UNGATED_RESOURCE)).not.toContain('_authorization');
   });
+
+  it.each([
+    [
+      'x402',
+      'x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta.',
+      '_meta["x402/payment"] or the "_payment" argument',
+    ],
+    [
+      'mpp',
+      'MPP credential (the full "Authorization: Payment ..." value) for the challenge in a previous payment-required response. Omit it when the client sends the proof in _meta.',
+      '_meta["org.paymentauth/credential"] or the "_payment" argument',
+    ],
+  ] as const)(
+    'describes the %s proof in _payment and names its _meta key',
+    (method, description, carriers) => {
+      const resource = { ...UNGATED_RESOURCE, paymentMethods: [method] };
+      const schema = buildInputSchema(resource) as { properties: Record<string, unknown> };
+
+      expect(schema.properties['_payment']).toEqual({ type: 'string', description });
+      expect(buildToolDescription(resource)).toContain(
+        `Requires an ${method} payment proof in ${carriers}`,
+      );
+    },
+  );
+
+  it('describes a generic proof when the paid resource names no payment method', () => {
+    const resource = { ...UNGATED_RESOURCE, paymentMethods: [] };
+    const schema = buildInputSchema(resource) as { properties: Record<string, unknown> };
+
+    expect(schema.properties['_payment']).toEqual({
+      type: 'string',
+      description: 'Payment proof returned from a previous payment-required response.',
+    });
+    expect(buildToolDescription(resource)).toContain(
+      'Requires a payment proof in the "_payment" argument',
+    );
+  });
 });
 
 // The private permit methods, reached directly: the barging they prevent

@@ -19,7 +19,9 @@ import { createPublicClient, getAddress, http, parseAbi } from 'viem';
 import {
   type AdapterHealth,
   CommerceError,
+  type PaymentChargeOutcome,
   type PaymentContext,
+  type PaymentLifecycle,
   type PaymentProvider,
   type PaymentRequirement,
   type PaymentResult,
@@ -57,6 +59,17 @@ import {
 import { CONTENT_DIGEST_METADATA_KEY } from './transport';
 
 const DEFAULT_CHALLENGE_TTL_SECONDS = 300;
+
+// MPP uses x402's EVM path, where uncertain settlements count as `unconfirmed`.
+// Single-use MPP credentials rule out reclaiming rejected attempts.
+const MPP_LIFECYCLE: PaymentLifecycle = Object.freeze({
+  verification: 'separate',
+  settlement: 'synchronous',
+  committed: 'on-charge',
+  final: 'on-settled',
+  uncertainOutcomes: Object.freeze(['unconfirmed'] as const),
+  retryAfterRejection: false,
+});
 
 // The x402 SDK's verify reason for an EIP-3009 nonce already spent on chain
 const NONCE_ALREADY_USED = 'invalid_exact_evm_nonce_already_used';
@@ -233,6 +246,7 @@ export function createMppProviderWithSettlement(
       network,
       asset,
       expiresAt: expires.toISOString(),
+      paymentFlow,
       challenge: {
         provider: 'mpp',
         version: MPP_SPEC_DRAFTS.core,
@@ -371,7 +385,9 @@ export function createMppProviderWithSettlement(
     return x402;
   }
 
-  async function settle(context: PaymentSettlementContext): Promise<PaymentResult> {
+  // Give the facilitator the same signed authorization for its settlement checks
+  // and carry forward the replay key from verification
+  async function x402Settlement(context: PaymentSettlementContext) {
     const { requestId, requirement, resource, submission, verification } = context;
     if (verification.status !== 'verified' || verification.replayKey === undefined) {
       throw new CommerceError(
@@ -379,22 +395,55 @@ export function createMppProviderWithSettlement(
         'MPP settle() called without a successful verify()',
       );
     }
-
-    // verify() already ran the facilitator check, and the facilitator checks
-    // again before broadcasting. A throw may follow a broadcast, so it
-    // propagates and the pipeline marks the payment uncertain.
     const credential = decodeCredential(submission.payload);
     const authorization = credential.payload as Types.AuthorizationPayload;
-    const settled = await settlement.settle({
+    const x402Context: PaymentSettlementContext = {
       ...(await toX402Context({ requestId, requirement, resource, submission }, authorization)),
       verification: { ...verification, provider: 'x402' },
-    });
+    };
+    return { x402Context, credential, replayKey: verification.replayKey };
+  }
+
+  // Keep this hook distinct from the `charge` builder imported from mppx
+  async function chargeCredential(
+    context: PaymentSettlementContext,
+  ): Promise<PaymentChargeOutcome> {
+    const { x402Context, credential, replayKey } = await x402Settlement(context);
+    // Fall back to `settle` for an injected provider that uses the legacy contract
+    const outcome: PaymentChargeOutcome =
+      settlement.lifecycle !== undefined && settlement.charge !== undefined
+        ? await settlement.charge(x402Context)
+        : await settlement.settle(x402Context).then((result) => ({
+            status: result.status === 'settled' ? 'settled' : 'rejected',
+            result,
+          }));
+    // Pass through uncertain outcomes so the pipeline keeps the reference and cause
+    if (outcome.status !== 'settled' && outcome.status !== 'rejected') return outcome;
+    return {
+      status: outcome.status,
+      result: asMpp(outcome.result, context.requirement, credential, replayKey),
+    };
+  }
+
+  async function settle(context: PaymentSettlementContext): Promise<PaymentResult> {
+    const { x402Context, credential, replayKey } = await x402Settlement(context);
+    const settled = await settlement.settle(x402Context);
+    return asMpp(settled, context.requirement, credential, replayKey);
+  }
+
+  // Return the result in MPP terms and add a receipt for a settlement with a reference
+  function asMpp(
+    settled: PaymentResult,
+    requirement: PaymentRequirement,
+    credential: Credential.Credential,
+    replayKey: string,
+  ): PaymentResult {
     const result: PaymentResult = {
       ...settled,
       provider: 'mpp',
       amount: requirement.amount,
       currency: requirement.currency,
-      replayKey: verification.replayKey,
+      replayKey,
     };
     if (settled.status !== 'settled' || settled.externalReference === undefined) return result;
     // Include the EVM method's `challengeId` and `chainId` in the receipt
@@ -423,6 +472,8 @@ export function createMppProviderWithSettlement(
     descriptor: MPP_DESCRIPTOR,
     createRequirement,
     verify,
+    lifecycle: MPP_LIFECYCLE,
+    charge: chargeCredential,
     settle,
     ...(reconcile !== undefined ? { reconcile } : {}),
     health,

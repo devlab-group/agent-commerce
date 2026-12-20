@@ -797,7 +797,7 @@ describe('authorization receipts', () => {
       expect(outcome.receipt.authorization).toEqual({
         method: 'ap2',
         reference: 'sha256:REFERENCE',
-        metadata: { checkoutId: 'checkout-1', receipt: 'jws-delivered' },
+        metadata: { checkoutId: 'checkout-1', signedReceipt: 'jws-delivered' },
       });
       expect(store.receipts).toEqual([outcome.receipt]);
       expect(order).toEqual(
@@ -849,7 +849,11 @@ describe('authorization receipts', () => {
 
       expect(outcome.kind).toBe('delivered');
       expect(authorizationReceiptOf(outcome)).toBeUndefined();
-      expect(store.receipts[0]?.authorization?.metadata).toEqual({ checkoutId: 'checkout-1' });
+      // Writing `null` keeps redelivery from falling back to `metadata.receipt`
+      expect(store.receipts[0]?.authorization?.metadata).toEqual({
+        checkoutId: 'checkout-1',
+        signedReceipt: null,
+      });
       expect(outcome.persistenceFailures).toBeUndefined();
       expect(logger.errors.length).toBe(name === 'throws' ? 1 : 0);
     });
@@ -887,7 +891,7 @@ describe('authorization receipts', () => {
     expect(store.receipts[0]?.metadata).toMatchObject({ delivered: false });
     expect(store.receipts[0]?.authorization?.metadata).toEqual({
       checkoutId: 'checkout-1',
-      receipt: 'jws-undelivered',
+      signedReceipt: 'jws-undelivered',
     });
     const envelope = toErrorEnvelope(error);
     expect(envelope.details).not.toHaveProperty('authorizationReceipt');
@@ -988,6 +992,65 @@ describe('authorization receipts', () => {
     expect(authorizationReceiptOf(outcome)).toBeUndefined();
     expect(outcome.receipt.authorization).toBeUndefined();
     expect(issued).toEqual([]);
+  });
+
+  it.each([
+    [
+      'replaces',
+      signed,
+      { checkoutId: 'checkout-1', receipt: 'own', signedReceipt: 'jws-delivered' },
+    ],
+    [
+      'nulls, with an issuer that signs nothing,',
+      async () => ({ storeFailed: false }),
+      { checkoutId: 'checkout-1', receipt: 'own', signedReceipt: null },
+    ],
+    ['drops, with no issuer,', undefined, { checkoutId: 'checkout-1', receipt: 'own' }],
+  ] as const)(
+    "%s the provider's value at signedReceipt and preserves its receipt field",
+    async (_name, answer, metadata) => {
+      const auth = createFakeAuthorizationProvider({
+        verifyAndReserve: async () => ({
+          status: 'verified',
+          method: 'ap2',
+          reference: 'sha256:REFERENCE',
+          reservationId: 'reservation-1',
+          metadata: { checkoutId: 'checkout-1', receipt: 'own', signedReceipt: 'forged' },
+        }),
+      });
+      const provider =
+        answer !== undefined ? { ...auth, receipts: fakeIssuer(answer).issuer } : auth;
+      const { pipeline } = buildPipeline({ authorizationProviders: [provider] });
+
+      const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+      expect(outcome.receipt.authorization?.metadata).toEqual(metadata);
+      expect(authorizationReceiptOf(outcome)).toBe(answer === signed ? 'jws-delivered' : undefined);
+    },
+  );
+
+  it.each([
+    ['sets signedReceipt as the sole metadata field', true, { signedReceipt: 'jws-delivered' }],
+    ['leaves metadata absent', false, undefined],
+  ] as const)('with no provider metadata, %s', async (_name, withIssuer, metadata) => {
+    const auth = createFakeAuthorizationProvider({
+      verifyAndReserve: async () => ({
+        status: 'verified',
+        method: 'ap2',
+        reference: 'sha256:REFERENCE',
+        reservationId: 'reservation-1',
+      }),
+    });
+    const provider = withIssuer ? { ...auth, receipts: fakeIssuer().issuer } : auth;
+    const { pipeline } = buildPipeline({ authorizationProviders: [provider] });
+
+    const outcome = (await pipeline.execute(makeRequest())) as DeliveredOutcome;
+
+    expect(outcome.receipt.authorization).toStrictEqual({
+      method: 'ap2',
+      reference: 'sha256:REFERENCE',
+      ...(metadata !== undefined ? { metadata } : {}),
+    });
   });
 });
 

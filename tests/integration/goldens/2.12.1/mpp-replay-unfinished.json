@@ -1,0 +1,129 @@
+{
+  "http": {
+    "status": 409,
+    "headers": {
+      "content-length": "537",
+      "content-type": "application/problem+json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "type": "https://paymentauth.org/problems/invalid-challenge",
+        "title": "Invalid Challenge",
+        "status": 409,
+        "detail": "Payment authorization has already been used (replayKey=0x3bca26c5cc771954f364a12f8454a0b8a9c7ade92361dd99678d45c621200a42)",
+        "code": "PAYMENT_REPLAYED",
+        "message": "Payment authorization has already been used (replayKey=0x3bca26c5cc771954f364a12f8454a0b8a9c7ade92361dd99678d45c621200a42)",
+        "retryable": false,
+        "requestId": "req-3",
+        "resourceId": "mpp_report",
+        "details": {
+          "attemptStatus": "settlement-uncertain",
+          "network": "eip155:84532"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e)\",\"retryable\":false,\"requestId\":\"mcp-3\",\"resourceId\":\"mpp_report\",\"details\":{\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_REPLAYED: Payment authorization has already been used (replayKey=0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e)"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "PAYMENT_REPLAYED",
+                "message": "Payment authorization has already been used (replayKey=0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e)",
+                "retryable": false,
+                "requestId": "mcp-3",
+                "resourceId": "mpp_report",
+                "details": {
+                  "attemptStatus": "settlement-uncertain",
+                  "network": "eip155:84532"
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-3",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment authorization has already been used (replayKey=0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e)"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-3",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_REPLAYED",
+                      "message": "Payment authorization has already been used (replayKey=0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e)",
+                      "retryable": false,
+                      "requestId": "a2a-3",
+                      "resourceId": "mpp_report",
+                      "details": {
+                        "attemptStatus": "settlement-uncertain",
+                        "network": "eip155:84532"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

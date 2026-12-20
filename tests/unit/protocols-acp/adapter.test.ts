@@ -375,11 +375,16 @@ describe('ACP request guards', () => {
     },
   );
 
-  it('stops reading a body at the cap instead of buffering the rest', async () => {
+  // Drain smaller oversized bodies to preserve keep-alive. Stop once the
+  // body exceeds twice the cap to bound reads outside the gateway mount.
+  it.each([
+    ['discards a body that ends before twice the cap', 3, 3],
+    ['stops reading at twice the cap', 10, 5],
+  ])('%s, buffering nothing past the cap', async (_label, chunks, expectedPulls) => {
     let pulled = 0;
     const req = Object.assign(
       (async function* () {
-        for (let chunk = 0; chunk < 10; chunk += 1) {
+        for (let chunk = 0; chunk < chunks; chunk += 1) {
           pulled += 1;
           yield Buffer.alloc(16, 0x20);
         }
@@ -397,8 +402,8 @@ describe('ACP request guards', () => {
       expect(guard.status).toBe(413);
       expect(guard.error.code).toBe('request_body_too_large');
     }
-    // The third 16-byte chunk crosses the 32-byte cap; nothing after it is pulled
-    expect(pulled).toBe(3);
+    // The fifth 16-byte chunk takes the body over 64 bytes, twice the 32-byte cap
+    expect(pulled).toBe(expectedPulls);
   });
 
   it('accepts a well-formed request and executes it exactly once', async () => {

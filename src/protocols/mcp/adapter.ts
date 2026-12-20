@@ -48,8 +48,7 @@ import {
 } from '../../core';
 import { toLogInfo } from '../../core/errors';
 import { isRecord } from '../../core/is-record';
-import { MPP_MCP_CREDENTIAL_META_KEY } from '../../payments/mpp/transport';
-import { X402_MCP_PAYMENT_META_KEY, x402McpPaymentSubmission } from '../../payments/x402/transport';
+import { carrierOf } from '../../payments/carriers';
 import { PACKAGE_VERSION } from '../../version';
 import { readCappedBody } from '../http';
 import { MCP_MODERN_PROTOCOL_REVISION, MCP_TOOL_NAME_PATTERN } from './constants';
@@ -259,6 +258,12 @@ class McpProtocolAdapter implements HttpProtocolAdapter {
       this.context?.logger.error({ err: toLogInfo(err) }, 'mcp adapter: request handling failed');
       this.writeJsonRpcError(res, 500, 'Internal server error.');
     }
+  }
+
+  // Return a JSON-RPC error when the mount reaches its concurrency limit
+  refuseBusy(_req: IncomingMessage, res: ServerResponse, retryAfterSeconds: number): void {
+    res.setHeader('retry-after', String(retryAfterSeconds));
+    this.writeJsonRpcError(res, 503, 'Too many requests are in progress; retry shortly.');
   }
 
   async health(): Promise<AdapterHealth> {
@@ -499,16 +504,8 @@ function paymentFromMeta(
   resource: CommerceResource,
 ): PaymentSubmission | undefined {
   const method = resource.paymentMethods[0];
-  if (method === 'x402') {
-    const payload = x402McpPaymentSubmission(meta?.[X402_MCP_PAYMENT_META_KEY]);
-    if (payload !== undefined) return { method, payload };
-  }
-  const credential = meta?.[MPP_MCP_CREDENTIAL_META_KEY];
-  if (method === 'mpp' && isRecord(credential)) {
-    // The MPP provider converts this object to an Authorization value
-    return { method, payload: JSON.stringify(credential) };
-  }
-  return undefined;
+  const payload = carrierOf(method)?.mcp.proof(meta);
+  return payload !== undefined && method !== undefined ? { method, payload } : undefined;
 }
 
 export function createMcpAdapter(options?: McpAdapterOptions): HttpProtocolAdapter {

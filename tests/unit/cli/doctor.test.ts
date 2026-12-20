@@ -426,7 +426,7 @@ describe('runDoctor: degraded scenarios report the failure', () => {
       expect(check?.detail).toContain('TESTNET on Base Sepolia (eip155:84532)');
       expect(check?.detail).toContain('facilitator=remote (auth=bearer)');
       expect(check?.detail).toMatch(/draft-httpauth-payment-01@806fdb8/);
-      expect(check?.detail).toMatch(/mppx 0\.13\.1/);
+      expect(check?.detail).toMatch(/mppx 0\.23\.5/);
       expect(check?.detail).not.toContain(MPP_CONFIG.recipient);
     });
 
@@ -1886,7 +1886,7 @@ describe('runDoctor: ACP', () => {
       'carts service',
       'feed service',
       'delegate_payment',
-      'webhooks',
+      'webhook delivery by the gateway (the merchant backend sends order webhooks)',
       'ACP MCP transport binding',
     ]) {
       expect(unsupported?.detail).toContain(capability);
@@ -2233,19 +2233,25 @@ describe('runDoctor: AP2', () => {
     });
 
     it.each([
-      ['publishes none', wellKnownBody()],
+      ['publishes no receipt key', wellKnownBody()],
       ['is unreachable', undefined],
-    ])(
-      'warns that AP2 requires receipts when none are configured and the gateway %s',
-      async (_label, body) => {
-        expect(await receiptsCheck(undefined, body)).toEqual({
-          name: 'AP2 receipts',
-          status: 'WARN',
-          detail:
-            'AP2 v0.2.0 requires a Checkout Receipt for every accepted or rejected Checkout Mandate; set authorization.ap2.receipts to issue them',
-        });
-      },
-    );
+    ])('reports INFO for disabled receipts when the gateway %s', async (_label, body) => {
+      expect(await receiptsCheck(undefined, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'INFO',
+        detail:
+          'Checkout Receipts are disabled (experimental). AP2 v0.2.0 requires a receipt for each accepted or rejected Checkout Mandate. To sign receipts, configure authorization.ap2.receipts.',
+      });
+    });
+
+    it('warns about unreadable receipt metadata when local signing is disabled', async () => {
+      const body = { ...wellKnownBody(), authorization: { ap2: { receipts: 'on' } } };
+      expect(await receiptsCheck(undefined, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'WARN',
+        detail: `Doctor could not read the Checkout Receipt metadata from the gateway at ${GATEWAY}. Local config has authorization.ap2.receipts disabled. If the gateway is running an older config, restart it.`,
+      });
+    });
 
     it('reports the local key as undetermined when the gateway is unreachable', async () => {
       expect(await receiptsCheck(receipts)).toEqual({
@@ -2285,11 +2291,12 @@ describe('runDoctor: AP2', () => {
         'no keys',
         { ...wellKnownBody(), authorization: { ap2: { receipts: { issuer: ISSUER, keys: [] } } } },
       ],
-    ])('reports %s as unreadable, without blaming reachability', async (_label, body) => {
-      const check = await receiptsCheck(receipts, body);
-      expect(check?.status).toBe('INFO');
-      expect(check?.detail).toContain("the gateway's receipt key could not be read");
-      expect(check).not.toHaveProperty('undetermined');
+    ])('warns about %s, without blaming reachability', async (_label, body) => {
+      expect(await receiptsCheck(receipts, body)).toEqual({
+        name: 'AP2 receipts',
+        status: 'WARN',
+        detail: `Doctor could not read the Checkout Receipt metadata from the gateway at ${GATEWAY}. Local config enables Checkout Receipts (experimental), iss=${ISSUER}, kid=${kid}.`,
+      });
     });
 
     it('never prints the private key', async () => {

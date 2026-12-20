@@ -56,16 +56,26 @@ This table is for navigation, not enumeration.
    authorization, including payer, nonce, asset, and network. It must not use the
    request ID; replaying one authorization under another request must still
    collide.
-4. `PaymentProvider.verify` does not move funds. `settle` runs only after
-   verification returns `verified` with a non-empty `replayKey`, any required
-   authorization is verified and reserved, and `reservePaymentAttempt` succeeds.
-   A provider that sets `PaymentRequirement.metadata.settleAfterBackend` to
-   `true` has `settle` run after a successful backend call instead of before
-   it; the `authorization` flow of x402 and MPP does. A backend failure then
-   settles nothing. A rejected or unconfirmed settlement withholds the response.
-   `metadata.reuseRejectedAuthorization: true` lets the pipeline reserve a
-   rejected attempt's authorization again with `reclaimRejected`. x402 sets
-   it; MPP's single-use credentials cannot be reused.
+4. `PaymentProvider.verify` must leave funds untouched. Before charging, the
+   pipeline requires a `verified` result with a non-empty `replayKey`, verifies
+   and reserves any required authorization, and calls `reservePaymentAttempt`
+   successfully. Providers that declare `lifecycle` use `charge`. Legacy
+   providers use the deprecated `settle` method.
+   - The `upfront` flow charges before calling the backend. The `authorization`
+     flow charges only after a successful backend call. The pipeline uses
+     `PaymentRequirement.paymentFlow` when set. Otherwise it uses
+     `authorization` if `metadata.settleAfterBackend` is `true`, and `upfront`
+     in all other cases. The built-in x402 and MPP providers set `paymentFlow`
+     and retain the legacy key for 2.x callers.
+     For an atomic rail, the pipeline rejects an `authorization` requirement
+     with `CONFIG_INVALID` before issuing a challenge and checks the selected
+     requirement again after verifying a submitted proof.
+   - The pipeline returns an error for `rejected`, `not-submitted`,
+     `unconfirmed` and `pending` outcomes and withholds the backend response.
+   - With `lifecycle.retryAfterRejection: true` or the deprecated
+     `metadata.reuseRejectedAuthorization: true`, the pipeline can reserve a
+     rejected attempt again with `reclaimRejected`. x402 enables both flags.
+     MPP uses single-use credentials.
 5. `EventSink.emit` and event persistence must not fail a commerce flow.
 6. `HttpBackendExecutor` is the only built-in outbound HTTP path to merchant
    backends and always applies a timeout. A custom `GatewayOptions.backend`
@@ -351,6 +361,46 @@ persistence must not fail the commerce flow.
     `reason` carries the provider's refusal reason, and `transactionId`
     links the receipt to a transaction.
   - The methods and record type may change in a minor release.
+- 2.13.0 adds optional `PaymentProvider.lifecycle: PaymentLifecycle` and
+  `charge(context: PaymentSettlementContext): Promise<PaymentChargeOutcome>`.
+  Existing 2.12 providers can keep using `settle`.
+  - `createGateway` validates declarations through `createExecutionPipeline`.
+    A provider that supplies just one of the two members, an unknown lifecycle
+    value, or an inconsistent declaration fails with `CONFIG_INVALID`.
+    `pending` must appear in `uncertainOutcomes` exactly when `settlement` is
+    `asynchronous`. Asynchronous settlement and `final: 'external'` each
+    require `reconcile`. With
+    `committed: 'on-settled'`, the provider must omit `unconfirmed` and
+    `pending` from `uncertainOutcomes`.
+  - `settled` and `rejected` charge outcomes use the same records as the
+    corresponding `settle` results. `not-submitted` matches a legacy
+    `CommerceError` with `details.settlementNotSubmitted: true`, and
+    `unconfirmed` matches other legacy throws. With `charge`, every throw and
+    any undeclared uncertain outcome count as `unconfirmed`.
+  - A `not-submitted` or `unconfirmed` outcome can carry `cause`, the error
+    behind it. The pipeline makes it the cause of the error it raises, which
+    operator logs follow, and never sends it to the buyer or stores it.
+  - A `pending` charge records the attempt as `settlement-uncertain` with its
+    external reference. `PAYMENT_SETTLEMENT_FAILED` includes both
+    `details.settlementPending: true` and `details.settlementUncertain: true`.
+    A later reconciliation can resolve the attempt when the provider returns
+    a conclusive result from `reconcile`.
+  - `PaymentRequirement` gains optional `paymentFlow: PaymentFlow`. Replacing
+    the legacy metadata with `paymentFlow` preserves `Transaction.configDigest`
+    when the effective settlement order stays the same.
+  - A rail with `verification: 'atomic'` charges upfront and cannot use a
+    payment scorer. Its `payment.verified` event carries
+    `data.verification: 'atomic'`.
+  - The built-in x402 and MPP providers declare `lifecycle` and implement
+    `charge`. Their deprecated `settle` methods keep the 2.12 behavior. They
+    return a verdict's result or throw the legacy error that `charge` carries
+    in `cause` for an uncertain outcome.
+  - During construction, `createGateway` calls `logger.warn` once for each
+    supplied provider that omits `lifecycle`. The warning names the provider.
+  - The deprecated `settle` method, `details.settlementNotSubmitted` flag and
+    requirement metadata keys `settleAfterBackend` and
+    `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
+    [Upgrading to 3.0](migration-3.0.md#payment-providers).
 
 ### Protocols and gateway
 
@@ -584,6 +634,56 @@ persistence must not fail the commerce flow.
     writes are unchanged.
 - Since 2.10.0, the main entry also exports the types `CustomNetworks`,
   `MppNetwork` and `SharpLabsOptions`, which `GatewayConfig` references.
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseBusy(req, res, retryAfterSeconds)` to answer excess requests in
+  its own error format. The adapter's mount and fixed routes share a limit
+  of 20 in-flight requests. The gateway calls the method before reading the
+  request body and passes `1` as `retryAfterSeconds`.
+  - The gateway logs exceptions from `refuseBusy` at `error`. If the adapter
+    has no `refuseBusy` method or sends no headers, the gateway returns its
+    standard 503 `GATEWAY_BUSY` envelope with `Retry-After: 1`.
+  - ACP sends a flat 503 `service_unavailable` error with `Retry-After: 1`.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key` (checkout RFC §3.1).
+- In 2.12.0, an `HttpProtocolAdapter` can implement
+  `refuseTooLarge(req, res, maxBytes)` to return a 413 in its own error
+  format. The gateway counts socket bytes for the mount and fixed routes.
+  If the count exceeds 256 KiB while the HTTP parser is still receiving the
+  request and response headers are unsent, the gateway calls the method with
+  the limit in `maxBytes`. A request that is already complete at the check
+  goes through the adapter's body limit, since the socket count includes
+  chunk framing.
+  - The gateway logs exceptions from `refuseTooLarge` at `error`. It sends a
+    413 JSON-RPC error if the method is absent or leaves response headers
+    unsent. MCP and A2A use this default.
+  - The gateway detaches the HTTP parser and discards further upload bytes.
+    When the socket closes, it destroys the request so a pending body read
+    can exit.
+  - The refusal uses `Connection: close`. After flushing the response, the
+    gateway closes its write side and waits for the client's FIN or for a
+    two-second grace period to expire. It closes immediately if the
+    response is unfinished. See [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6).
+  - ACP uses the same flat 413 `request_body_too_large` for both size limits.
+    It echoes a usable `Request-Id` and, on POST requests, a valid
+    `Idempotency-Key`.
+- In 2.12.1:
+  - MCP and A2A implement `refuseBusy` and return 503 with `Retry-After: 1`
+    when all request slots are in use. MCP uses a JSON-RPC error with code
+    `-32603` and id `null`. A2A uses the same error for POST and the Agent
+    Card's `{ "error": "..." }` response for other methods.
+  - If `refuseBusy` sends headers and leaves the response open, the gateway
+    ends the response on return. If the method throws, the gateway destroys
+    the unfinished response.
+  - A busy refusal defaults to `Connection: close`. The gateway detaches
+    the HTTP parser and discards bytes that keep arriving. Once the response
+    finishes, the gateway uses the same staged close as for a 413, even if
+    an adapter set `Connection: keep-alive`. In 2.12.0, Node drained unread
+    bodies on connections that stayed open.
+  - MCP, A2A and ACP cap the request body buffer at 256 KiB. They discard
+    excess bytes so they can finish reading the body and keep the connection
+    usable. The reader stops when a chunk takes the body over twice the cap.
+    If an upload crosses the socket byte limit before the request is complete,
+    the mount attempts to send a 413 and then closes the connection.
 
 ### Authorization and AP2
 
@@ -733,6 +833,51 @@ persistence must not fail the commerce flow.
     origins. MCP puts the receipt in `_meta` and A2A puts it in artifact
     metadata, both under `agent-commerce/authorization-receipt`. The header
     and metadata key are internal constants in `src/core/domain/wire.ts`.
+- In 2.11.1, `/.well-known/agent-commerce` omits `authorization.ap2.receipts`
+  unless the provider named `ap2` supplies a string `receipts.issuer` and a
+  `receipts.publicKey` object with string `kty`, `crv`, `x`, `y` and `kid`
+  fields. In 2.11.0, the discovery handler threw if that provider supplied
+  `receipts` without a `publicKey`.
+- In 2.12.0, read the signed receipt at
+  `receipt.authorization.metadata.signedReceipt` in library outcomes and
+  `authorization.metadata.signedReceipt` on receipt objects returned by
+  `/api/receipts` and `/api/transactions/:id`.
+  - The pipeline reserves `signedReceipt` for all authorization providers.
+    It discards provider-supplied values at that key and preserves the
+    provider's `metadata.receipt` field.
+  - When the provider has a receipt issuer, the pipeline sets `signedReceipt`
+    on delivered and undelivered commerce receipts. The value is the compact
+    JWS if the issuer returns one, or `null` otherwise.
+  - On redelivery, the pipeline checks for a receipt issuer on the provider
+    for the stored authorization method. With an issuer, it uses
+    `signedReceipt` and falls back to a string at `metadata.receipt` when
+    `signedReceipt` is absent, as in records made by 2.11.0. Without an
+    issuer, it strips `signedReceipt` from the response.
+- In 2.12.0, config loading and `createAp2AuthorizationProvider` still accept
+  issuers that pass the 2.11.0 checks and fail the RFC 3986 syntax check, such
+  as a URL with a Unicode hostname. They use `console.warn` once per issuer
+  value. See the planned 3.0.0 changes in
+  [Upgrading from 2.x to 3.0](migration-3.0.md#ap2-checkout-receipt-issuers).
+- In 2.12.1:
+  - The pipeline stores the selected provider's `name` in
+    `AuthorizationRecord.method` so redelivery and `reconcile` can find it
+    again. Earlier releases stored the `method` returned by
+    `verifyAndReserve`. If a provider returned a different value outside the
+    `AuthorizationMethodName` type, redelivery could omit the signed receipt
+    and `reconcile` could report `provider_not_enabled` when aligning the
+    hold.
+  - Discovery includes each optional receipt key field (`alg` and `use`)
+    when its value is a string.
+  - The issuer syntax check parses the authority as `[userinfo@]host[:port]`
+    and requires an IPv6 address or IPvFuture literal inside brackets
+    (RFC 3986 §3.2 and §3.2.2). A second raw `@` in the authority fails the
+    syntax check. For example, `https://a@b@merchant.example` passes the
+    compatibility check with a warning.
+  - Issuers that pass the syntax check skip the WHATWG URL parser. This
+    accepts URIs such as `https://merchant.example:99999` and
+    `https://[v1.fe80]/`, which 2.11.0 and 2.12.0 rejected. As in 2.12.0,
+    the checker rejects malformed IP literals such as `https://[1]/` that
+    also fail the WHATWG parser.
 
 ### MPP
 
@@ -1010,10 +1155,13 @@ export interface MppProviderOptions {
 export function createMppPaymentProvider(options: MppProviderOptions): PaymentProvider;
 ```
 
-Construction fails with `CONFIG_INVALID` for a recipient or asset that is not
-an address, an empty EIP-712 domain name or version, an empty or multi-line
-realm, a challenge secret with length below 32, a TTL that is not a
-positive whole number, or an unsupported `network`. The supported networks are
+Construction fails with `CONFIG_INVALID` for an invalid recipient or asset
+address, an empty EIP-712 domain name or version, a challenge secret with
+length below 32, a TTL that is not a positive whole number, or an unsupported
+`network`. The realm must be nonempty. It may contain horizontal tabs or
+characters from either range, U+0020 to U+007E or U+0080 to U+00FF. `mppx`
+enforces these character ranges when serializing a challenge header. In 2.12,
+the realm character check covered CR and LF alone. The supported networks are
 `eip155:31337` (local), `eip155:84532` and `eip155:8453`. The provider then builds an internal x402
 provider from the same network, asset, recipient and facilitator options, so
 every x402 construction check applies, including the mainnet guardrails.
@@ -1023,14 +1171,17 @@ every x402 construction check applies, including the mainnet guardrails.
 fractional digits (`PAYMENT_INVALID`). Each challenge binds the resource id in
 its HMAC-covered `opaque` field.
 
-`verify` performs local checks, then the facilitator's read-only check through
-the internal x402 provider, and confirms that both derived the same replay key.
-The shared key makes an authorization collide across both rails. `settle`
-rewraps the credential and hands it to x402 settlement. Negative
-settlement results remain rejections; thrown settlement errors propagate, so
-the pipeline records `settlement-uncertain` and returns
-`PAYMENT_SETTLEMENT_FAILED`. Returned results name `mpp`; `health` returns the
-internal x402 provider's health unchanged.
+`verify` checks the credential locally, then calls the internal x402
+provider for read-only facilitator verification. MPP checks that both paths
+derive the same replay key, so the same authorization collides across rails.
+
+`charge` repackages the credential for the internal x402 provider and calls
+its `charge` hook. MPP labels settled and rejected results with `mpp` and adds
+the `Payment-Receipt` value to a settled result that has a transaction reference.
+MPP passes `unconfirmed` through unchanged. The pipeline records the attempt
+as `settlement-uncertain` and returns `PAYMENT_SETTLEMENT_FAILED`. The
+deprecated `settle` method preserves the 2.12 result and error behavior.
+`health` returns the internal x402 provider's health result.
 
 `PaymentSubmission.payload` accepts either the full
 `Authorization: Payment ...` value, including its scheme, or a JSON string

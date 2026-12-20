@@ -262,7 +262,11 @@ describe('resumePayment authorization receipts', () => {
         resourceId: 'report',
         deliveredAt: '2026-11-07T00:00:00.000Z',
         backendStatus: 200,
-        authorization: { method: 'ap2', reference: 'sha256:R', metadata: { receipt: RECEIPT } },
+        authorization: {
+          method: 'ap2',
+          reference: 'sha256:R',
+          metadata: { signedReceipt: RECEIPT },
+        },
       },
     });
 

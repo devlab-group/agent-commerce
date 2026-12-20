@@ -6,6 +6,7 @@ import {
   type JsonWebKey,
   type KeyObject,
 } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { CommerceError } from '../../core';
 import { AP2_JWK_CURVE, AP2_KEY_TYPE } from './constants';
 import type { EnabledAp2Config } from './types';
@@ -104,17 +105,48 @@ export function parseReceiptSigningKey(
   return { privateKey, publicJwk, kid };
 }
 
+// RFC 3986 unreserved characters and sub-delims
+const SUB = String.raw`A-Za-z0-9\-._~!$&'()*+,;=`;
+const PCT = '%[0-9A-Fa-f]{2}';
+const PCHAR = `(?:[${SUB}:@]|${PCT})`;
+// RFC 3986 §3 uses `//` after the scheme to introduce the authority
+// (`[userinfo@]host[:port]`). A bracketed host must be IPv6 or IPvFuture.
+// Check the URI as written because `URL.canParse` accepts some invalid
+// input, such as a raw `<` in a path, and rejects valid URIs with ports above 65535.
+const URI = new RegExp(
+  `^[A-Za-z][A-Za-z0-9+.-]*:` +
+    `(?://(?:(?:[${SUB}:]|${PCT})*@)?(?:\\[(?:[vV][0-9A-Fa-f]+\\.[${SUB}:]+|(?<ipv6>[0-9A-Fa-f:.]+))\\]|(?:[${SUB}]|${PCT})*)(?::[0-9]*)?(?:/${PCHAR}*)*` +
+    `|(?!//)(?:${PCHAR}|/)*)` +
+    `(?:\\?(?:${PCHAR}|[/?])*)?(?:#(?:${PCHAR}|[/?])*)?$`,
+);
+// The pattern captures a possible IPv6 host for `isIPv6` to validate
+function isUri(value: string): boolean {
+  const match = URI.exec(value);
+  if (match === null) return false;
+  const ipv6 = match.groups?.ipv6;
+  return ipv6 === undefined || isIPv6(ipv6);
+}
+// Use the 2.11.0 scheme and whitespace check for compatibility
+const LENIENT_URI = /^[A-Za-z][A-Za-z0-9+.-]*:\S*$/;
+// Deduplicate warnings by issuer across config loading and provider construction
+const warnedIssuers = new Set<string>();
+
 /**
- * Require a nonblank receipt `iss`. RFC 7519's StringOrURI rule requires
- * a URI when the value contains `:`.
+ * Require a nonblank receipt `iss`. RFC 7519 requires a URI if it contains `:`.
+ * If the URI syntax check fails and the 2.11.0 checks still pass, warn and
+ * return the issuer as provided.
  */
 export function checkReceiptIssuer(issuer: string, at: string): string {
   if (issuer.trim() === '') throw invalid(at, 'is blank');
-  if (
-    issuer.includes(':') &&
-    !(/^[A-Za-z][A-Za-z0-9+.-]*:\S*$/.test(issuer) && URL.canParse(issuer))
-  ) {
+  if (!issuer.includes(':') || isUri(issuer)) return issuer;
+  if (!(LENIENT_URI.test(issuer) && URL.canParse(issuer))) {
     throw invalid(at, `"${issuer}" contains ":" but is not a URI, which RFC 7519 requires`);
+  }
+  if (!warnedIssuers.has(issuer)) {
+    warnedIssuers.add(issuer);
+    console.warn(
+      `[agent-commerce] ${at} "${issuer}" is not an RFC 3986 URI, which RFC 7519 requires of a receipt issuer that contains ":". Checkout Receipts carry it unchanged as iss, and 3.0.0 refuses it. Percent-encode the other characters and write an international host in punycode.`,
+    );
   }
   return issuer;
 }

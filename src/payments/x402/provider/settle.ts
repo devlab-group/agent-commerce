@@ -1,7 +1,11 @@
-// Settles a verified proof and classifies the facilitator's answer
 import type { PaymentRequired, PaymentRequirements, SettleResponse } from '@x402/core/types';
-import type { PaymentResult, PaymentSettlementContext } from '../../../core';
-import { CommerceError } from '../../../core';
+import type {
+  PaymentChargeOutcome,
+  PaymentLifecycle,
+  PaymentResult,
+  PaymentSettlementContext,
+} from '../../../core';
+import { CommerceError, isCommerceError } from '../../../core';
 import { redactedErrorText } from '../../../core/errors';
 import { isTransactionReference } from '../addresses';
 import { decodePaymentSubmission, forFacilitator } from '../payload';
@@ -22,14 +26,56 @@ import { offerIndexOf } from './requirement';
 import { readTransfer } from './transfer';
 import type { ProviderContext } from './types';
 
-/** Builds the provider's `settle`, which throws unless handed a successful verification */
-export function createSettle(
-  ctx: ProviderContext,
-  bazaar: BazaarForwarding,
-): (context: PaymentSettlementContext) => Promise<PaymentResult> {
+type Charge = (context: PaymentSettlementContext) => Promise<PaymentChargeOutcome>;
+
+/**
+ * x402 verifies without moving funds, then charges in a separate facilitator
+ * call. It reports `not-submitted` only for recognized NEAR pre-submission
+ * failures and for a Nano node that could not be read (a Nano buyer already
+ * sent the block, so nothing is submitted). Each chain still enforces its
+ * replay rules on reclaimed attempts.
+ */
+export const X402_LIFECYCLE: PaymentLifecycle = Object.freeze({
+  verification: 'separate',
+  settlement: 'synchronous',
+  committed: 'on-charge',
+  final: 'on-settled',
+  uncertainOutcomes: Object.freeze(['not-submitted', 'unconfirmed'] as const),
+  retryAfterRejection: true,
+});
+
+const NOT_SUBMITTED_MESSAGE =
+  'x402 provider: the facilitator could not check the payment before submitting it';
+const UNCLASSIFIED_MESSAGE =
+  'x402 provider: settlement failed with an unclassified error; outcome unknown';
+
+// Build the error that legacy `settle` throws, with any facilitator exception
+// nested in its cause chain for logging
+function unconfirmed(
+  message: string,
+  transactionHash?: string,
+  cause?: unknown,
+): PaymentChargeOutcome {
+  return {
+    status: 'unconfirmed',
+    reason: message,
+    ...(transactionHash ? { externalReference: transactionHash } : {}),
+    cause: new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', message, {
+      ...(transactionHash ? { details: { transactionHash } } : {}),
+      ...(cause !== undefined ? { cause } : {}),
+    }),
+  };
+}
+
+/**
+ * Submit a verified proof and classify the facilitator's response. A call
+ * with invalid input can throw before reaching the facilitator. The pipeline
+ * treats throws as `unconfirmed`.
+ */
+export function createCharge(ctx: ProviderContext, bazaar: BazaarForwarding): Charge {
   const { offersFor, clock, logger, nano } = ctx;
 
-  async function settle(context: PaymentSettlementContext): Promise<PaymentResult> {
+  async function charge(context: PaymentSettlementContext): Promise<PaymentChargeOutcome> {
     const { requirement, submission, verification } = context;
 
     if (verification.status !== 'verified') {
@@ -78,7 +124,9 @@ export function createSettle(
     if (offer.family === 'nano') {
       const nanoModule = await nano();
       const inspected = nanoModule.inspectNanoPayload(payload.payload, offer.network);
-      if (typeof inspected === 'string') return rejectedSettlement(inspected);
+      if (typeof inspected === 'string') {
+        return { status: 'rejected', result: rejectedSettlement(inspected) };
+      }
       let sent: Awaited<ReturnType<typeof nanoModule.checkNanoSend>>;
       try {
         sent = await nanoModule.checkNanoSend(
@@ -91,17 +139,21 @@ export function createSettle(
         );
       } catch (err) {
         // Nothing was submitted, so the attempt is released for a retry
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          'x402 provider: the Nano node could not be read during settle()',
-          {
-            cause: err,
-            details: { settlementNotSubmitted: true, reason: 'nano_rpc_unavailable' },
-          },
-        );
+        return {
+          status: 'not-submitted',
+          reason: 'nano_rpc_unavailable',
+          cause: new CommerceError(
+            'PAYMENT_PROVIDER_UNAVAILABLE',
+            'x402 provider: the Nano node could not be read during settle()',
+            {
+              cause: err,
+              details: { settlementNotSubmitted: true, reason: 'nano_rpc_unavailable' },
+            },
+          ),
+        };
       }
-      if (typeof sent === 'string') return rejectedSettlement(sent);
-      return {
+      if (typeof sent === 'string') return { status: 'rejected', result: rejectedSettlement(sent) };
+      const settledNano: PaymentResult = {
         status: 'settled',
         provider: 'x402',
         externalReference: inspected.blockHash,
@@ -121,6 +173,7 @@ export function createSettle(
             : {}),
         },
       };
+      return { status: 'settled', result: settledNano };
     }
 
     const issued = await bazaar.issuedFor(
@@ -132,34 +185,27 @@ export function createSettle(
       sdkResult = await scope.settle(forFacilitator(payload, issued), requirements);
     } catch (err) {
       if (isProviderUnavailableError(err) || scope.transportFailed()) {
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
+        return unconfirmed(
           `x402 provider: ${offer.binding.kind} facilitator unreachable during settle()`,
-          { cause: err },
+          undefined,
+          err,
         );
       }
-      // The pinned SDK returns a result for every failure from gas estimation
-      // on, so a throw comes from its checks before anything is sent. A revert
-      // there is a real rejection, which releases any mandate the pipeline
-      // holds for the purchase. Any other throw goes back as an unavailable
-      // provider, which the pipeline records as `settlement-uncertain`, never
-      // as a rejection blamed on the buyer.
+      // The local SDK reports broadcast failures as results, so a thrown
+      // revert here indicates a failed check before submission. Treat other
+      // exceptions as `unconfirmed`.
       if (!isOnChainRevertError(err)) {
         logger.warn(
           { err: redactedErrorText(err) },
           'x402 settle(): settlement failed with an unclassified error; outcome unknown',
         );
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          'x402 provider: settlement failed with an unclassified error; outcome unknown',
-          { cause: err },
-        );
+        return unconfirmed(UNCLASSIFIED_MESSAGE, undefined, err);
       }
       logger.warn(
         { err: redactedErrorText(err), rejectionReason: 'transaction_reverted' },
         'x402 settle(): settlement transaction reverted on chain',
       );
-      return rejectedSettlement('transaction_reverted');
+      return { status: 'rejected', result: rejectedSettlement('transaction_reverted') };
     }
 
     bazaar.report(requirement.resourceId, sdkResult.extensionResponses);
@@ -169,44 +215,34 @@ export function createSettle(
     const payer = verification.payer ?? sdkResult.payer;
 
     if (!sdkResult.success) {
-      // "Broadcast, never confirmed" is not "did not happen": the transfer may
-      // be on-chain, so it throws as an unavailable provider carrying the hash,
-      // and the pipeline records the attempt `settlement-uncertain`, not
-      // `rejected`. The SDK's catch-all without a hash is treated the same way,
-      // because its throw may have followed a broadcast and viem reports an
-      // RPC error on the send as a revert.
+      // A broadcast failure without a valid reference may follow a transfer.
+      // viem can report an RPC error while sending as a revert.
       if (isTransactionFailedReason(sdkResult.errorReason) && !reference(sdkResult.transaction)) {
         // The appended message can carry an RPC URL
         logger.warn(
           { reportedReason: redactedErrorText(sdkResult.errorReason) },
           'x402 settle(): the broadcast failed without a transaction hash; outcome unknown',
         );
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          'x402 provider: settlement failed with an unclassified error; outcome unknown',
-        );
+        return unconfirmed(UNCLASSIFIED_MESSAGE);
       }
-      // These NEAR SDK checks fail before submission. Release the attempt so
-      // a retry using the same access-key nonce can reserve it again.
+      // These NEAR SDK checks fail before submission, so the pipeline can
+      // release the hold and let a retry reclaim the same replay key
       if (
         offer.family === 'near' &&
         NO_VERDICT_REASONS.has(sdkResult.errorReason ?? '') &&
         !sdkResult.transaction
       ) {
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          'x402 provider: the facilitator could not check the payment before submitting it',
-          {
-            details: {
-              settlementNotSubmitted: true,
-              reason: sanitizeReason(sdkResult.errorReason, 'facilitator_unavailable'),
-            },
-          },
-        );
+        const reason = sanitizeReason(sdkResult.errorReason, 'facilitator_unavailable');
+        return {
+          status: 'not-submitted',
+          reason,
+          cause: new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', NOT_SUBMITTED_MESSAGE, {
+            details: { settlementNotSubmitted: true, reason },
+          }),
+        };
       }
-      // A broadcast the SDK could not confirm nor record for a retry comes
-      // back as its catch-all with the transaction, and a message starting
-      // `settlement_pending`
+      // The SDK can return a generic failure with a `settlement_pending` message
+      // after broadcast. Keep any reference so reconciliation has it.
       if (
         sdkResult.errorReason === SETTLEMENT_PENDING_REASON ||
         sdkResult.errorMessage?.startsWith(SETTLEMENT_PENDING_REASON) === true ||
@@ -218,18 +254,13 @@ export function createSettle(
           { reportedReason: redactedErrorText(sdkResult.errorReason ?? '') },
           'x402 settle(): settlement was broadcast but could not be confirmed; outcome unknown',
         );
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
+        return unconfirmed(
           'x402 provider: settlement was broadcast but could not be confirmed',
-          {
-            ...(sdkResult.transaction
-              ? { details: { transactionHash: sdkResult.transaction } }
-              : {}),
-          },
+          sdkResult.transaction,
         );
       }
-      // Only the family's on-chain failure proves a named transaction moved
-      // nothing. Any other reason may follow a transfer that landed.
+      // For a failure with a reference, require a chain-specific failure reason
+      // before treating the payment as rejected
       if (
         sdkResult.transaction &&
         sdkResult.errorReason !== ON_CHAIN_FAILURE_REASONS[offer.family]
@@ -238,10 +269,9 @@ export function createSettle(
           { reportedReason: redactedErrorText(sdkResult.errorReason ?? '') },
           'x402 settle(): the facilitator reported a failure with a transaction; outcome unknown',
         );
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
+        return unconfirmed(
           'x402 provider: the facilitator reported a failed settlement with a transaction; outcome unknown',
-          { details: { transactionHash: sdkResult.transaction } },
+          sdkResult.transaction,
         );
       }
       // A `settlement_failed` that reaches here carries its hash
@@ -250,10 +280,7 @@ export function createSettle(
           { reportedReason: redactedErrorText(sdkResult.errorReason ?? '') },
           'x402 settle(): NEAR facilitator failure reason is not a verdict; outcome unknown',
         );
-        throw new CommerceError(
-          'PAYMENT_PROVIDER_UNAVAILABLE',
-          'x402 provider: settlement failed with an unclassified error; outcome unknown',
-        );
+        return unconfirmed(UNCLASSIFIED_MESSAGE);
       }
       if (sdkResult.errorReason !== undefined) {
         logger.debug(
@@ -262,28 +289,30 @@ export function createSettle(
         );
       }
       return {
-        ...rejectedSettlement(sanitizeReason(sdkResult.errorReason, 'settlement_failed')),
-        network: sdkResult.network,
-        ...(payer !== undefined ? { payer } : {}),
-        // The failed transaction, which the facilitator paid for
-        ...(sdkResult.transaction ? { externalReference: sdkResult.transaction } : {}),
+        status: 'rejected',
+        result: {
+          ...rejectedSettlement(sanitizeReason(sdkResult.errorReason, 'settlement_failed')),
+          network: sdkResult.network,
+          ...(payer !== undefined ? { payer } : {}),
+          // Keep the failed transaction's reference for the attempt record
+          ...(sdkResult.transaction ? { externalReference: sdkResult.transaction } : {}),
+        },
       };
     }
 
-    // A success names the offer's network and a transaction in its family's
-    // form; anything else unlocks nothing, and the outcome stays unknown
+    // Confirm settlement only when the reference matches the chain's format
+    // and the facilitator reports the offer's network
     if (!reference(sdkResult.transaction) || sdkResult.network !== offer.network) {
       logger.warn(
         { network: sdkResult.network },
         'x402 settle(): the facilitator reported a success it did not identify; outcome unknown',
       );
-      throw new CommerceError(
-        'PAYMENT_PROVIDER_UNAVAILABLE',
+      return unconfirmed(
         'x402 provider: the facilitator reported a settlement without a valid transaction; outcome unknown',
       );
     }
 
-    return {
+    const settled: PaymentResult = {
       status: 'settled',
       provider: 'x402',
       externalReference: sdkResult.transaction,
@@ -305,7 +334,22 @@ export function createSettle(
           : {}),
       },
     };
+    return { status: 'settled', result: settled };
   }
 
-  return settle;
+  return charge;
+}
+
+/** Return the result for a verdict and throw the legacy error for an uncertain outcome */
+export function settleThrough(
+  charge: Charge,
+): (context: PaymentSettlementContext) => Promise<PaymentResult> {
+  return async (context) => {
+    const outcome = await charge(context);
+    if (outcome.status === 'settled' || outcome.status === 'rejected') return outcome.result;
+    const cause = 'cause' in outcome ? outcome.cause : undefined;
+    throw isCommerceError(cause)
+      ? cause
+      : new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', UNCLASSIFIED_MESSAGE);
+  };
 }

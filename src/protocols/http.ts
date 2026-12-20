@@ -30,8 +30,13 @@ export type BodyRead =
   | { readonly kind: 'unreadable' };
 
 /**
- * Reads the unconsumed request stream the gateway hands an adapter, stopping
- * at the cap rather than buffering whatever arrives
+ * Reads the request stream the gateway leaves for the adapter and buffers
+ * up to the cap.
+ *
+ * Discard excess bytes so Node can finish reading the body. Returning
+ * mid-body destroys the request and can leave the keep-alive socket paused.
+ * The reader stops when a chunk takes the body over twice the cap, which
+ * bounds reads on servers without the gateway mount's socket byte limit.
  */
 export async function readCappedBody(req: IncomingMessage, maxBytes: number): Promise<BodyRead> {
   const chunks: Buffer[] = [];
@@ -40,12 +45,13 @@ export async function readCappedBody(req: IncomingMessage, maxBytes: number): Pr
     for await (const chunk of req) {
       const buffer = chunk as Buffer;
       total += buffer.length;
-      if (total > maxBytes) return { kind: 'too-large' };
-      chunks.push(buffer);
+      if (total <= maxBytes) chunks.push(buffer);
+      else if (total > 2 * maxBytes) return { kind: 'too-large' };
     }
   } catch {
     return { kind: 'unreadable' };
   }
+  if (total > maxBytes) return { kind: 'too-large' };
   return { kind: 'ok', text: Buffer.concat(chunks).toString('utf8') };
 }
 

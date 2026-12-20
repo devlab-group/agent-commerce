@@ -2389,6 +2389,12 @@ describe('payments.mpp', () => {
 
   it.each([
     ['a multi-line realm', { realm: 'api.example.com\nX-Evil: 1' }, 'payments.mpp.realm'],
+    ['a realm with a control character', { realm: 'api.example.com\x7f' }, 'payments.mpp.realm'],
+    [
+      'a realm with a character above U+00FF',
+      { realm: `api.example.com${String.fromCodePoint(0x2014)}` },
+      'payments.mpp.realm',
+    ],
     ['a recipient that is not an address', { recipient: '0x1234' }, 'payments.mpp.recipient'],
     ['a zero TTL', { challengeTtlSeconds: 0 }, 'payments.mpp.challengeTtlSeconds'],
     [
@@ -2403,6 +2409,12 @@ describe('payments.mpp', () => {
     ],
   ])('refuses %s, naming the MPP field', (_label, mpp, path) => {
     expectConfigInvalid(() => parseConfig(mppConfig(mpp), {}), path);
+  });
+
+  it('accepts a realm with a tab and Latin-1 text', () => {
+    const realm = `caf${String.fromCodePoint(0xe9)}\tapi.example.com${String.fromCodePoint(0xff)}`;
+
+    expect(parseConfig(mppConfig({ realm }), {}).payments.mpp).toMatchObject({ realm });
   });
 
   // MPP charges its own 6-decimal USDC, whatever token x402 offers

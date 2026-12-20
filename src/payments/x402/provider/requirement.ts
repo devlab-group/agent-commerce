@@ -205,6 +205,7 @@ export function createRequirementBuilders(
         ? { destination: single.payTo, network: single.network, asset: single.asset }
         : {}),
       expiresAt,
+      paymentFlow,
       challenge: {
         provider: 'x402',
         version: X402_PROTOCOL_VERSION,
