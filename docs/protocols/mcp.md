@@ -63,11 +63,14 @@ above. In the envelope, `payment` holds the first offer and `offers` lists both.
   returns the available challenges with `reason: payment_method_not_offered`.
   The same applies if the only proof is in `_meta` for an unoffered rail.
 
-The MPP draft uses JSON-RPC errors `-32042` for challenges and `-32043` for
-refusals. This gateway puts both in tool-result `_meta`, which `mppx` accepts
-but the draft does not define. MCP `2026-07-28` reserves `-32042` for protocol
-use. The gateway reads payment `_meta` only inside `params` and does not
-advertise payment support in its capabilities.
+The MPP draft uses JSON-RPC `-32042` for challenges and `-32043` for refusals.
+The gateway puts both in tool-result `_meta`, a format that `mppx` accepts
+outside the draft's error mapping. MCP `2026-07-28` reserves `-32020` through
+`-32099` for its own codes. It explicitly bars `-32042` and leaves `-32043`
+undefined. See [MCP error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes).
+
+The gateway reads payment `_meta` only inside `params` and omits payment support
+from its capabilities.
 
 Without a proof, the tool returns `isError: true` and the gateway's payment-required
 envelope in `structuredContent`. For x402, the v2 `PaymentRequired` fields appear

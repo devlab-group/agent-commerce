@@ -425,10 +425,11 @@ persistence must not fail the commerce flow.
     fills in `details.provider` on `PAYMENT_*` errors from admission and delivery
     if the field is missing. When a challenge has several offers, its
     `payment.required` event lists those rails in `data.paymentProviders`.
-  - Earlier releases of `createGateway` moved methods without a provider to the
-    end of the list. The filtered list changes `Transaction.configDigest` for
-    resources where methods were removed. The gateway records this digest for
-    inspection.
+  - If at least one method has a provider, `createGateway` keeps only those
+    methods in declared order. If none has a provider, it keeps the full list
+    for `PAYMENT_PROVIDER_UNAVAILABLE`. Earlier releases put methods without a
+    provider at the end. Removing a method changes the list used to compute
+    `Transaction.configDigest`, which the gateway records for inspection.
 
 ### Protocols and gateway
 
@@ -595,10 +596,12 @@ persistence must not fail the commerce flow.
   - `createRequirement` reads the surface from `PaymentContext.protocol`. A
     context without one, an ACP request, or a surface without an entry keeps
     the `resource://` form.
-  - With `payments.x402.publicResourceUrl: true`, config normalization fills
-    `GatewayConfig.payments.x402.resourceUrls` for resources whose first
-    enabled rail is x402, with each URL in the URL parser's form. MPP's
-    internal x402 provider does not receive this map.
+  - With x402 enabled and `payments.x402.publicResourceUrl: true`, config
+    normalization fills `GatewayConfig.payments.x402.resourceUrls` for resources
+    that list x402. It uses the URL parser's normalized form. Before 2.14.0,
+    URLs and Bazaar metadata were limited to resources that listed x402 as
+    their first enabled rail. The gateway supplies the map to the x402 rail
+    provider, leaving it out of MPP's internal settlement provider options.
   - A provider given the map lists `public-resource-url` in its descriptor's
     `capabilities`.
   - Without the option, challenges are unchanged.

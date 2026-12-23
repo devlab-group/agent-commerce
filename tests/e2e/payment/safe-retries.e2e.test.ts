@@ -653,6 +653,31 @@ describe('one retry key across rails', () => {
     ['x402', 'mpp'],
     ['mpp', 'x402'],
   ] as const)(
+    'the key of a purchase over %s redelivers it over %s, charging once',
+    async (first, second) => {
+      const env = await stack('both');
+      const gateway = await startGateway(env);
+      const headers = await paidHeaders(gateway, 'upfront', first, ID);
+      const before = await balances();
+
+      await loseResponse(gateway, 'upfront', headers);
+      const txHash = await expectOneCharge(before, gateway.store);
+      const response = await gateway.invoke(
+        'upfront',
+        await paidHeaders(gateway, 'upfront', second, ID),
+      );
+
+      expectRedelivered(response, txHash);
+      expect(merchant.keys).toHaveLength(1);
+      expect(settleCalls(env)).toBe(1);
+      assertBalanceDelta(before, await balances(), ONE_USDC);
+    },
+  );
+
+  it.each([
+    ['x402', 'mpp'],
+    ['mpp', 'x402'],
+  ] as const)(
     'an uncertain %s purchase cannot be paid again over %s with the same key',
     async (first, second) => {
       const env = await stack('both');

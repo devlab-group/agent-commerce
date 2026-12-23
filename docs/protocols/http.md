@@ -29,6 +29,12 @@ To choose a rail, send its proof in the header shown above. Payment responses
 use that rail's headers and format. Any retry challenge in a refusal comes
 from the selected rail.
 
+In one measured 402 with one offer per rail, `PAYMENT-REQUIRED` and
+`WWW-Authenticate` took about 0.6 KB each. The full response headers took about
+1.5 KB. Extra x402 offers, quotes, and Bazaar metadata can grow
+`PAYMENT-REQUIRED`. Size the reverse proxy's response header buffer for the
+largest challenge it will serve. See [quote header sizing](../configuration.md#erc-8409-quotes).
+
 The error body carries `details.challenge` when the pipeline supplies a
 retry challenge. Other outcomes:
 

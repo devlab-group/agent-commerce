@@ -72,7 +72,8 @@ resources:
   `USD`.
 - **expose**: any of `http`, `mcp`, `a2a`, `acp`; each must be enabled under
   `protocols`.
-- **payments**: required on a paid resource, for example `[x402]`.
+- **`payments`** is required for a paid resource. List `[x402]` for x402 alone
+  or `[x402, mpp]` to let buyers choose when both rails are enabled.
 - **mimeType**: what the backend returns, declared in x402 challenges before
   payment; `application/json` by default. The HTTP response itself carries the
   API's own `Content-Type` when it is text. Set it, as in `mimeType: text/html`,

@@ -65,7 +65,7 @@
       "tests": ["tests/unit/payments-mpp/provider.test.ts"]
     },
     {
-      "summary": "Over MCP, payment errors are tool results with `isError` and the challenges in `_meta`, not the JSON-RPC errors the draft maps them to (-32042, -32043, -32602 and -32603).",
+      "summary": "The MPP draft maps payment errors to JSON-RPC codes `-32042`, `-32043`, `-32602`, and `-32603`. The gateway returns MCP tool results with `isError` and puts challenges in `_meta`. MCP `2026-07-28` reserves `-32020` through `-32099` for its own codes, explicitly bars `-32042`, and leaves `-32043` undefined. See [MCP error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes).",
       "spec": "draft-payment-transport-mcp-00",
       "tests": ["tests/integration/mcp-payment-bindings.test.ts"]
     },

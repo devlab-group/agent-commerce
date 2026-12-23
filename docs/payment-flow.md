@@ -90,6 +90,38 @@ MPP uses the same verification and replay checks, with these differences:
 Over HTTP, MPP uses `WWW-Authenticate`, `Authorization: Payment ...` and
 `Payment-Receipt`. See the complete [HTTP header table](protocols/http.md).
 
+## Choosing a rail
+
+Experimental. A resource can list several rails, as in `payments: [x402, mpp]`.
+The gateway tries to build an offer for each listed rail with a provider. When
+several rails are available, it logs offer failures at `warn` and includes the
+successful offers in the challenge.
+
+The buyer selects a rail by sending its proof. After selection, a refusal ends
+the request and any retry challenge covers only the selected rail. See
+[HTTP](protocols/http.md), [MCP](protocols/mcp.md#payment-over-mcp), and
+[A2A](protocols/a2a.md) for where to send the proof.
+
+- By default, x402 settles after a successful backend call, while MPP settles
+  before the call. Set `paymentFlow` to change the order on either rail. See
+  [x402 payment flows](protocols/x402.md).
+- `redelivery.required` applies to x402, and Sharp Labs scores eligible x402
+  EIP-3009 payments. List only `x402` if the resource must require retry keys
+  or use Sharp Labs scoring for its purchases. See
+  [Sharp Labs](integrations/sharp-labs.md).
+- Pick the rail before requesting AP2 approval. The mandate's `payment_method`
+  must match the rail used for the proof.
+
+After an uncertain settlement, keep the original retry key. Starting a new
+purchase on the other rail can charge the buyer again. Over HTTP, the rails
+share `idempotency.redelivery` keys. Choose a value in the x402 `id` format and
+send it as the x402 `payment-identifier` `id` or the MPP `Idempotency-Key` header.
+
+Before the key expires, a fresh, valid proof can retrieve the stored response
+for the same payer and input. If the resource requires authorization, send the
+original submission. The gateway returns 409 if the first purchase is in flight
+or unresolved. See [Retry after a lost response](#retry-after-a-lost-response).
+
 ## Why the money cannot be redirected
 
 The buyer signs an EIP-3009 `TransferWithAuthorization` whose `to` field is the
@@ -184,9 +216,9 @@ the flow above.
 
 A key identifies one purchase of one resource with one input. Its row is
 scoped by `merchant.publicBaseUrl`, the resource and the key's hash. The
-fingerprint covers only the input digest. A fresh proof from the same payer
-can retrieve the response even if the network, asset or amount has changed,
-provided it verifies against a current offer.
+fingerprint covers only the input digest. The same payer can retrieve the
+response with a fresh proof that verifies against a current offer. Its rail,
+network, asset, and amount can differ from the original purchase.
 
 For a request with a proof and a key:
 

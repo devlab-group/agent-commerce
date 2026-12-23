@@ -96,8 +96,10 @@ CanonicalRequest
   │
   ├─ free ───────────────────────────────────────────────────┐
   └─ paid                                                    │
-       ├─ create requirement                                 │
-       ├─ no proof ─────────────► PaymentRequiredOutcome     │
+       ├─ missing proof or proof for                         │
+       │  an unoffered rail ─────► PaymentRequiredOutcome    │
+       │                           with available offers     │
+       ├─ build requirement for the selected rail            │
        ├─ verify rejected ────────────► PAYMENT_INVALID      │
        ├─ replayKey missing ──────────► PAYMENT_INVALID      │
        ├─ authorize + reserve ────────► AUTHORIZATION_*      │
