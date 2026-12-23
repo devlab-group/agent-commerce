@@ -5,12 +5,15 @@
  */
 
 import type { IncomingHttpHeaders } from 'node:http';
-import type {
-  CommerceError,
-  DeliveredOutcome,
-  PaymentMethodName,
-  PaymentRequiredEnvelope,
-  PaymentResult,
+import {
+  type CommerceError,
+  type DeliveredOutcome,
+  type PaymentMethodName,
+  type PaymentRequiredEnvelope,
+  type PaymentRequiredOutcome,
+  type PaymentResult,
+  type PaymentSubmission,
+  toPaymentRequiredEnvelope,
 } from '../core';
 import { MPP_CARRIER } from './mpp/transport';
 import { X402_CARRIER } from './x402/transport';
@@ -22,6 +25,12 @@ export interface HttpAnswer {
   readonly body: unknown;
 }
 
+/** Headers for proof extraction. Injected requests provide only `headers` */
+export interface HttpProofSource {
+  readonly headers: IncomingHttpHeaders;
+  readonly headersDistinct?: NodeJS.Dict<string[]>;
+}
+
 /** Structured content and payment `_meta` entries for an MCP tool result */
 export interface McpAnswer {
   readonly structured: object;
@@ -30,8 +39,10 @@ export interface McpAnswer {
 
 export interface RailCarrier {
   readonly http: {
-    /** Read the rail's payment proof from the request headers */
-    proof(headers: IncomingHttpHeaders): string | undefined;
+    /** Extract the proofs this carrier recognizes in the request */
+    proofs(request: HttpProofSource): readonly string[];
+    /** Whether the request asks for this rail first in a multi-offer challenge */
+    preferred?(headers: IncomingHttpHeaders): boolean;
     /**
      * Read a retry key sent separately from the proof. Throw `INPUT_INVALID`
      * if the supplied key is unusable.
@@ -67,4 +78,49 @@ const CARRIERS: Readonly<Record<PaymentMethodName, RailCarrier>> = {
 /** Look up the carrier for a registered payment method */
 export function carrierOf(method: PaymentMethodName | undefined): RailCarrier | undefined {
   return method !== undefined && Object.hasOwn(CARRIERS, method) ? CARRIERS[method] : undefined;
+}
+
+/** Collect payment proofs from the request using the registered carriers */
+export function httpProofs(request: HttpProofSource): PaymentSubmission[] {
+  return Object.entries(CARRIERS).flatMap(([method, carrier]) =>
+    carrier.http
+      .proofs(request)
+      .map((payload) => ({ method: method as PaymentMethodName, payload })),
+  );
+}
+
+/**
+ * Build the HTTP 402 with a challenge header for each offer. Move a preferred
+ * offer to the front when the request headers ask for one. The first offer
+ * determines the response body and content type.
+ */
+export function httpChallenge(
+  outcome: PaymentRequiredOutcome,
+  headers: IncomingHttpHeaders,
+): HttpAnswer {
+  const preferred = outcome.offers?.find(
+    (offer) => carrierOf(offer.provider)?.http.preferred?.(headers) === true,
+  );
+  const envelope = toPaymentRequiredEnvelope(
+    outcome.offers !== undefined && preferred !== undefined
+      ? {
+          ...outcome,
+          requirement: preferred,
+          offers: [preferred, ...outcome.offers.filter((offer) => offer !== preferred)],
+        }
+      : outcome,
+  );
+  const answerFor = (payment: PaymentRequiredEnvelope['payment']): HttpAnswer =>
+    carrierOf(payment.provider)?.http.challenge({ ...envelope, payment }, headers) ?? {
+      status: 402,
+      headers: {},
+      body: envelope,
+    };
+  const first = answerFor(envelope.payment);
+  const others = (envelope.offers ?? []).slice(1).map((offer) => {
+    // Keep the content type that matches the body from the first carrier
+    const { 'content-type': _bodyType, ...challenge } = answerFor(offer).headers;
+    return challenge;
+  });
+  return { ...first, headers: Object.assign({}, ...others, first.headers) };
 }

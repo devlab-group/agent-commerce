@@ -27,6 +27,7 @@ const CORS_METHODS = 'GET,POST,OPTIONS';
 const CORS_HEADERS = [
   'content-type',
   PAYMENT_HEADER,
+  'accept-payment',
   AUTHORIZATION_HEADER,
   'x-request-id',
   'authorization',

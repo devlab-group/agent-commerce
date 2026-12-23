@@ -294,7 +294,7 @@ describe('x402 Bazaar metadata through the gateway', () => {
     ]);
   });
 
-  it('answers a resource whose first rail is MPP with an MPP challenge and no metadata', async () => {
+  it('sends an x402 offer without metadata for a resource whose first rail is MPP', async () => {
     expect(config.payments.x402?.resourceUrls).not.toHaveProperty('mpp_first');
     expect(config.payments.x402?.resourceBazaar).not.toHaveProperty('mpp_first');
     expect(warn).toHaveBeenCalledWith(
@@ -306,6 +306,10 @@ describe('x402 Bazaar metadata through the gateway', () => {
 
     expect(res.statusCode).toBe(402);
     expect(res.headers['www-authenticate']).toMatch(/^Payment /);
-    expect(res.headers['payment-required']).toBeUndefined();
+    const offer = JSON.parse(
+      Buffer.from(String(res.headers['payment-required']), 'base64').toString('utf8'),
+    ) as PaymentRequired;
+    expect(offer.accepts).toHaveLength(1);
+    expect(offer.extensions).toBeUndefined();
   });
 });

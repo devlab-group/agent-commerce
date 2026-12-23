@@ -20,9 +20,26 @@ The invoke route uses the selected rail's headers:
 | x402 | `PAYMENT-SIGNATURE`          | `PAYMENT-REQUIRED`              | a fresh `PAYMENT-REQUIRED` with `error`    | `PAYMENT-RESPONSE` with `success: false`                                | `PAYMENT-RESPONSE`                       | `PAYMENT-RESPONSE`             |
 | MPP  | `Authorization: Payment ...` | `WWW-Authenticate: Payment ...` | a fresh `WWW-Authenticate`                 | a fresh `WWW-Authenticate` and `PAYMENT-RESPONSE` with `success: false` | `Payment-Receipt` and `PAYMENT-RESPONSE` | `PAYMENT-RESPONSE`             |
 
+When the gateway builds several offers, the 402 lists them in `offers` and
+includes each rail's challenge header. Offers follow the resource's `payments`
+order by default. The first offer determines the body format and content type.
+An [`Accept-Payment`](mpp.md#accept-payment) header can move MPP to the front.
+
+To choose a rail, send its proof in the header shown above. Payment responses
+use that rail's headers and format. Any retry challenge in a refusal comes
+from the selected rail.
+
 The error body carries `details.challenge` when the pipeline supplies a
 retry challenge. Other outcomes:
 
+- If a paid resource receives only a proof for an unoffered rail, the route
+  returns the available challenges in a 402 with
+  `reason: payment_method_not_offered`. The pipeline skips verification. If the
+  request also includes a single proof for an offered rail, the gateway uses
+  that proof.
+- If the route recognizes more than one proof for offered rails, it returns
+  400 `INPUT_INVALID` with `details.reason: multiple_payment_credentials`
+  before verification. This includes two MPP `Payment` credentials.
 - A replay returns 409 without a challenge if the first attempt is unfinished,
   has the legacy `failed` status, or its status is unavailable. Issuing another
   challenge could lead to a second payment for the same request.

@@ -89,9 +89,11 @@ function refusalChallenge(error: CommerceError): Record<string, unknown> | undef
 /** Handle x402's HTTP payment headers and MCP payment metadata */
 export const X402_CARRIER: RailCarrier = {
   http: {
-    proof(headers) {
+    // Pass Node's combined header value to the provider for validation
+    proofs({ headers }) {
       const value = headers[PAYMENT_HEADER];
-      return Array.isArray(value) ? value[0] : value;
+      const proof = Array.isArray(value) ? value[0] : value;
+      return proof !== undefined ? [proof] : [];
     },
     challenge(envelope, headers) {
       const document = envelope.payment.envelope;

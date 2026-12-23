@@ -35,7 +35,8 @@
     { "name": "authorization-flow", "status": "experimental" },
     { "name": "upfront-flow", "status": "experimental" },
     { "name": "payment-receipt", "status": "experimental" },
-    { "name": "challenge-digest-binding", "status": "experimental" }
+    { "name": "challenge-digest-binding", "status": "experimental" },
+    { "name": "accept-payment", "status": "experimental" }
   ],
   "exclusions": [
     { "name": "methods other than evm" },
@@ -67,6 +68,11 @@
       "summary": "Over MCP, payment errors are tool results with `isError` and the challenges in `_meta`, not the JSON-RPC errors the draft maps them to (-32042, -32043, -32602 and -32603).",
       "spec": "draft-payment-transport-mcp-00",
       "tests": ["tests/integration/mcp-payment-bindings.test.ts"]
+    },
+    {
+      "summary": "When x402 comes first in a two-rail HTTP challenge, the 402 uses the gateway's JSON envelope. The MPP challenge is in `WWW-Authenticate`. A matching `Accept-Payment` preference for `evm/charge` with positive `q` moves MPP first and selects a Problem Details body.",
+      "spec": "draft-httpauth-payment-01 §8.1",
+      "tests": ["tests/unit/gateway/rail-selection.test.ts"]
     },
     {
       "summary": "An unpaid request that gets a 402 also stores a `resource.requested` event beside the challenge.",

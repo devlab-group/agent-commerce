@@ -777,7 +777,8 @@
             "authorization-flow",
             "upfront-flow",
             "payment-receipt",
-            "challenge-digest-binding"
+            "challenge-digest-binding",
+            "accept-payment"
           ],
           "status": "experimental",
           "unsupported": [

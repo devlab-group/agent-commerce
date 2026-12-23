@@ -9,6 +9,7 @@ import { CommerceError, toErrorEnvelope } from '../../core';
 import { isUsableIdempotencyKey } from '../../core/idempotency-key';
 import { isRecord } from '../../core/is-record';
 import type { RailCarrier } from '../carriers';
+import { MPP_PROFILE } from './constants';
 import { mppProblem, mppProblemDetail } from './problems';
 
 /**
@@ -86,6 +87,31 @@ const PROBLEM_JSON = { 'content-type': 'application/problem+json' };
 // RFC 9651 section 4.2.5 allows quoted printable ASCII with escapes for `"` and `\`
 const SF_STRING = /^"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"$/;
 
+// An `Accept-Payment` method/intent range with an optional RFC 9110 weight
+const PAYMENT_RANGE =
+  /^(\*|[a-z0-9-]+)\/(\*|[a-z0-9-]+)(?:\s*;\s*[qQ]=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/;
+
+// Use the most specific `Accept-Payment` match, breaking ties by weight as
+// `mppx` does. A malformed header gives MPP no preference. See
+// draft-httpauth-payment-01 §7.4.
+function acceptsCharge(header: string | string[] | undefined): boolean {
+  let best = { specificity: -1, q: 0 };
+  for (const element of [header ?? []].flat().join(',').split(',')) {
+    const range = element.trim();
+    if (range === '') continue;
+    const [, method, intent, weight = '1'] = PAYMENT_RANGE.exec(range) ?? [];
+    if (method === undefined) return false;
+    if (method !== '*' && method !== MPP_PROFILE.method) continue;
+    if (intent !== '*' && intent !== MPP_PROFILE.intent) continue;
+    const specificity = Number(method !== '*') + Number(intent !== '*');
+    const q = Number(weight);
+    if (specificity > best.specificity || (specificity === best.specificity && q > best.q)) {
+      best = { specificity, q };
+    }
+  }
+  return best.q > 0;
+}
+
 /**
  * Read MPP credentials and retry keys over HTTP. Derive the body digest the
  * provider binds into the challenge. Format challenges, receipts and refusals
@@ -93,11 +119,16 @@ const SF_STRING = /^"((?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\["\\])*)"$/;
  */
 export const MPP_CARRIER: RailCarrier = {
   http: {
-    // Recognize the `Payment` scheme in `Authorization`
-    proof(headers) {
-      const value = headers.authorization;
-      return value !== undefined && /^Payment\s+\S/i.test(value) ? value : undefined;
+    // Use `headersDistinct` to keep repeated `Authorization` fields visible.
+    // Split comma-joined `Payment` credentials because their base64url
+    // payloads contain no commas.
+    proofs({ headers, headersDistinct }) {
+      return [headersDistinct?.authorization ?? headers.authorization ?? []]
+        .flat()
+        .filter((value) => /^Payment\s+\S/i.test(value))
+        .flatMap((value) => value.split(/,\s*(?=Payment\s+\S)/i));
     },
+    preferred: (headers) => acceptsCharge(headers['accept-payment']),
     // Accept a quoted Structured Field String or a bare key from ACP or Stripe
     // clients. Both forms identify the same key. Keep it out of validation
     // errors because the gateway uses it to retrieve a stored response.

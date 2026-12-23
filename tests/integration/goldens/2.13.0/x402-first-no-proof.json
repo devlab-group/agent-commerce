@@ -3,9 +3,10 @@
     "status": 402,
     "headers": {
       "cache-control": "no-store",
-      "content-length": "4261",
+      "content-length": "4460",
       "content-type": "application/json; charset=utf-8",
-      "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoicmVzb3VyY2U6Ly9hZ2VudC1jb21tZXJjZS9laXAxNTUlM0E4NDUzMi8weDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEvcmVzb3VyY2VzL3g0MDJfdGhlbl9tcHAiLCJkZXNjcmlwdGlvbiI6IlJlcG9ydCBwYWlkIHdpdGggeDQwMiBvciBtcHAiLCJtaW1lVHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwibWF4VGltZW91dFNlY29uZHMiOjEyMCwiZXh0cmEiOnsibmFtZSI6IlVTREMiLCJ2ZXJzaW9uIjoiMiIsImFzc2V0VHJhbnNmZXJNZXRob2QiOiJlaXAzMDA5In19XX0="
+      "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoicmVzb3VyY2U6Ly9hZ2VudC1jb21tZXJjZS9laXAxNTUlM0E4NDUzMi8weDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEvcmVzb3VyY2VzL3g0MDJfdGhlbl9tcHAiLCJkZXNjcmlwdGlvbiI6IlJlcG9ydCBwYWlkIHdpdGggeDQwMiBvciBtcHAiLCJtaW1lVHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwibWF4VGltZW91dFNlY29uZHMiOjEyMCwiZXh0cmEiOnsibmFtZSI6IlVTREMiLCJ2ZXJzaW9uIjoiMiIsImFzc2V0VHJhbnNmZXJNZXRob2QiOiJlaXAzMDA5In19XX0=",
+      "www-authenticate": "Payment id=\"kXzQV6ESVQn_mMnUotszTEXgdHp6e72Smfwsn8X-xFs\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ\""
     },
     "decodedHeaders": {
       "payment-required": {
@@ -147,8 +148,9 @@
             "expiresAt": "2026-12-18T00:05:00.000Z",
             "accepts": [
               {
+                "digest": "sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:",
                 "expires": "2026-12-18T00:05:00.000Z",
-                "id": "ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ",
+                "id": "kXzQV6ESVQn_mMnUotszTEXgdHp6e72Smfwsn8X-xFs",
                 "intent": "charge",
                 "method": "evm",
                 "meta": {
@@ -172,11 +174,12 @@
               }
             ],
             "envelope": {
-              "wwwAuthenticate": "Payment id=\"ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ\"",
+              "wwwAuthenticate": "Payment id=\"kXzQV6ESVQn_mMnUotszTEXgdHp6e72Smfwsn8X-xFs\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ\"",
               "challenges": [
                 {
+                  "digest": "sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:",
                   "expires": "2026-12-18T00:05:00.000Z",
-                  "id": "ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ",
+                  "id": "kXzQV6ESVQn_mMnUotszTEXgdHp6e72Smfwsn8X-xFs",
                   "intent": "charge",
                   "method": "evm",
                   "meta": {

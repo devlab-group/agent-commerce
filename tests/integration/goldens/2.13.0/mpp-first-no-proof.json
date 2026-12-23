@@ -5,7 +5,33 @@
       "cache-control": "no-store",
       "content-length": "5796",
       "content-type": "application/problem+json; charset=utf-8",
+      "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoicmVzb3VyY2U6Ly9hZ2VudC1jb21tZXJjZS9laXAxNTUlM0E4NDUzMi8weDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEvcmVzb3VyY2VzL21wcF90aGVuX3g0MDIiLCJkZXNjcmlwdGlvbiI6IlJlcG9ydCBwYWlkIHdpdGggbXBwIG9yIHg0MDIiLCJtaW1lVHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwibWF4VGltZW91dFNlY29uZHMiOjEyMCwiZXh0cmEiOnsibmFtZSI6IlVTREMiLCJ2ZXJzaW9uIjoiMiIsImFzc2V0VHJhbnNmZXJNZXRob2QiOiJlaXAzMDA5In19XX0=",
       "www-authenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\""
+    },
+    "decodedHeaders": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/mpp_then_x402",
+          "description": "Report paid with mpp or x402",
+          "mimeType": "application/json"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:84532",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "amount": "10000",
+            "payTo": "0x1111111111111111111111111111111111111111",
+            "maxTimeoutSeconds": 120,
+            "extra": {
+              "name": "USDC",
+              "version": "2",
+              "assetTransferMethod": "eip3009"
+            }
+          }
+        ]
+      }
     },
     "body": {
       "json": {

@@ -87,7 +87,7 @@ function rawConfig(facilitatorUrl: string, bazaar: boolean): Record<string, unkn
     protocols: { http: { enabled: true }, mcp: { enabled: true, mountPath: '/mcp' } },
     resources: {
       forecast: resource(['http', 'mcp'], ['x402']),
-      // MPP serves this resource because it is listed first; Bazaar metadata is omitted
+      // The MPP test pays on a resource that offers both rails
       forecast_mpp: resource(['http'], ['mpp', 'x402']),
     },
     payments: {
@@ -361,7 +361,7 @@ describe('x402 Bazaar metadata - real local chain', () => {
   });
 
   it('MPP beside Bazaar: settles with only x402Version, accepted and payload sent', async () => {
-    // Config omits the x402 URL and metadata because MPP serves this resource
+    // MPP is the first enabled rail, so config leaves this resource out of the x402 URL and Bazaar maps
     expect(withBazaar.config.payments.x402?.resourceBazaar).not.toHaveProperty('forecast_mpp');
     expect(withBazaar.config.payments.x402?.resourceUrls).not.toHaveProperty('forecast_mpp');
     const bodies = await purchase(
@@ -369,7 +369,7 @@ describe('x402 Bazaar metadata - real local chain', () => {
       async () => {
         const unpaid = await invoke(withBazaar, 'forecast_mpp');
         expect(unpaid.statusCode).toBe(402);
-        expect(unpaid.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+        expect(unpaid.headers[PAYMENT_REQUIRED_HEADER]).toBeDefined();
         const challenge = Challenge.deserialize(String(unpaid.headers['www-authenticate']));
         const credential = await clientCharge({
           account: privateKeyToAccount(deployment.buyer.privateKey),
