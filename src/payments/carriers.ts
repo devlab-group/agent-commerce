@@ -6,7 +6,8 @@
 
 import type { IncomingHttpHeaders } from 'node:http';
 import {
-  type CommerceError,
+  CommerceError,
+  type CommerceResource,
   type DeliveredOutcome,
   type PaymentMethodName,
   type PaymentRequiredEnvelope,
@@ -38,6 +39,11 @@ export interface McpAnswer {
 }
 
 export interface RailCarrier {
+  /**
+   * Whether a `_payment` string has this rail's proof format. Keep the formats
+   * disjoint. If several listed rails claim a proof, selection yields no match.
+   */
+  claims(proof: string): boolean;
   readonly http: {
     /** Extract the proofs this carrier recognizes in the request */
     proofs(request: HttpProofSource): readonly string[];
@@ -80,13 +86,61 @@ export function carrierOf(method: PaymentMethodName | undefined): RailCarrier | 
   return method !== undefined && Object.hasOwn(CARRIERS, method) ? CARRIERS[method] : undefined;
 }
 
+const RAILS = Object.entries(CARRIERS) as [PaymentMethodName, RailCarrier][];
+
 /** Collect payment proofs from the request using the registered carriers */
 export function httpProofs(request: HttpProofSource): PaymentSubmission[] {
-  return Object.entries(CARRIERS).flatMap(([method, carrier]) =>
-    carrier.http
-      .proofs(request)
-      .map((payload) => ({ method: method as PaymentMethodName, payload })),
+  return RAILS.flatMap(([method, carrier]) =>
+    carrier.http.proofs(request).map((payload) => ({ method, payload })),
   );
+}
+
+/** Collect payment proofs from an MCP tool call's `_meta` */
+export function mcpProofs(
+  meta: Readonly<Record<string, unknown>> | undefined,
+): PaymentSubmission[] {
+  return RAILS.flatMap(([method, carrier]) => {
+    const payload = carrier.mcp.proof(meta);
+    return payload !== undefined ? [{ method, payload }] : [];
+  });
+}
+
+/**
+ * Use a proof for a listed rail. Throw `INPUT_INVALID` if more than one proof
+ * qualifies. If none qualifies, pass through the first extracted proof so the
+ * pipeline can return a challenge with a reason. An empty rail list yields
+ * no proof.
+ */
+export function selectProof(
+  proofs: readonly PaymentSubmission[],
+  { id: resourceId, paymentMethods }: CommerceResource,
+  requestId: string,
+): PaymentSubmission | undefined {
+  if (paymentMethods.length === 0) return undefined;
+  const offered = proofs.filter(({ method }) => paymentMethods.includes(method));
+  if (offered.length > 1) {
+    throw new CommerceError('INPUT_INVALID', 'Send one payment proof per request', {
+      requestId,
+      resourceId,
+      details: { reason: 'multiple_payment_credentials' },
+    });
+  }
+  return offered[0] ?? proofs[0];
+}
+
+/**
+ * For several listed rails, label `_payment` with the sole rail that recognizes
+ * its format. With one rail, keep the label and let its provider check the proof.
+ */
+export function labelFieldProof(
+  payment: PaymentSubmission | undefined,
+  { paymentMethods }: CommerceResource,
+): PaymentSubmission | undefined {
+  if (payment === undefined || paymentMethods.length < 2) return payment;
+  const claiming = paymentMethods.filter((name) => carrierOf(name)?.claims(payment.payload));
+  // An unrecognized method tells the pipeline to return a challenge with a reason
+  const method = claiming.length === 1 ? claiming[0] : undefined;
+  return { ...payment, method: method ?? ('unrecognized' as PaymentMethodName) };
 }
 
 /**
@@ -123,4 +177,22 @@ export function httpChallenge(
     return challenge;
   });
   return { ...first, headers: Object.assign({}, ...others, first.headers) };
+}
+
+/**
+ * Merge each offer's MCP challenge into the tool result. The canonical envelope
+ * supplies the first offer in `structuredContent.payment`.
+ */
+export function mcpChallenge(envelope: PaymentRequiredEnvelope): McpAnswer {
+  const answers = (envelope.offers ?? [envelope.payment]).map(
+    (payment): McpAnswer =>
+      carrierOf(payment.provider)?.mcp.challenge({ ...envelope, payment }) ?? {
+        structured: envelope,
+      },
+  );
+  const metas = answers.flatMap(({ meta }) => (meta !== undefined ? [meta] : []));
+  return {
+    structured: Object.assign({}, ...answers.map(({ structured }) => structured), envelope),
+    ...(metas.length > 0 ? { meta: Object.assign({}, ...metas) } : {}),
+  };
 }

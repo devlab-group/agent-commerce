@@ -93,9 +93,9 @@ export function buildAgentCard(options: AgentCardOptions): A2aAgentCard {
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
-      // Only a skill whose rail is x402 can be paid through the extension.
-      // Not required: `_payment` keeps working for clients without it.
-      ...(options.resources.some((resource) => resource.paymentMethods[0] === 'x402')
+      // Advertise the optional extension when a skill lists x402. Clients can
+      // also use `_payment` without activating it.
+      ...(options.resources.some((resource) => resource.paymentMethods.includes('x402'))
         ? {
             extensions: [
               {

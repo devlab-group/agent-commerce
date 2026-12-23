@@ -59,8 +59,10 @@ A paid retry adds the same reserved field used by MCP:
 }
 ```
 
-`_payment` is this gateway's carrier, not part of A2A or of either rail. MPP
-defines no A2A binding, so `_payment` is the only way to pay an MPP skill.
+MPP has no A2A binding, so send MPP credentials in the gateway's `_payment`
+field. If the skill offers both x402 and MPP, the adapter uses the string's
+format to choose a rail. The same formats work in
+[MCP's `_payment` argument](mcp.md#payment-over-mcp).
 
 For a new purchase, the adapter refuses text, file, inline-byte and URL
 parts, multipart messages, non-user roles, and task or context continuation.
@@ -112,9 +114,8 @@ URI lists and repeated headers. Activation lets the client pay without
 [x402 A2A transport](https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/a2a.md).
 The transport's examples use lowercase task states and roles, with `kind` on
 parts. This gateway uses the A2A 1.0 forms: `TASK_STATE_INPUT_REQUIRED`,
-`ROLE_AGENT` and parts without `kind`. The Agent Card advertises the extension
-as optional, with `params: { "x402Version": 2 }`, when x402 is a skill's selected
-payment rail.
+`ROLE_AGENT` and parts without `kind`. If any skill lists x402, the Agent Card
+advertises the extension as optional with `params: { "x402Version": 2 }`.
 
 Every result to a request that activates the extension echoes its URI under
 both header names, whatever rail the task uses. A task whose status message
@@ -187,8 +188,10 @@ reports `retryable: false` without `retryAfterSeconds`, because the task has
 been consumed. Start a new task with the same payment `id`. For the same refusal,
 a `_payment` call reports `retryable: true` and `retryAfterSeconds: 1`.
 
-The extension applies only to x402. An MPP resource still returns a terminal
-task.
+When the extension is active and x402 supplies a challenge document, the task
+waits for an x402 payment. The artifact includes any MPP offer alongside x402.
+To pay with MPP, start a new task with `_payment`. If the challenge has no
+x402 offer, payment required ends the task.
 
 ## Results
 

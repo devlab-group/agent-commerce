@@ -31,6 +31,7 @@ import {
 import { toLogInfo } from '../../core/errors';
 import { isRecord } from '../../core/is-record';
 import { hasMethodGroup } from '../../core/store-method-groups';
+import { labelFieldProof } from '../../payments/carriers';
 import { PACKAGE_VERSION } from '../../version';
 import { readCappedBody } from '../http';
 import { buildAgentCard } from './agent-card';
@@ -681,11 +682,9 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
     // Reserved-field extraction sits inside the try: a malformed
     // `_authorization` envelope becomes a failed task like any other outcome
     try {
-      const { input, payment, authorization } = extractReservedInputFields(
-        invocation.input,
-        resource,
-        requestId,
-      );
+      const fields = extractReservedInputFields(invocation.input, resource, requestId);
+      const { input, authorization } = fields;
+      const payment = labelFieldProof(fields.payment, resource);
       proofSent = payment !== undefined;
       const request: CanonicalRequest = {
         requestId,
@@ -703,10 +702,14 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
         evictable = outcome.payment === undefined;
       } else {
         task = paymentRequiredTask(outcome, identity);
-        const envelope = outcome.requirement.challenge.envelope;
-        // The extension carries x402 only; any other rail keeps the terminal task
-        if (x402Extension && outcome.requirement.provider === 'x402' && isRecord(envelope)) {
-          const network = outcome.requirement.network;
+        // Keep the task open for the extension when x402 supplies a challenge
+        // document, regardless of the offer order
+        const offer = (outcome.offers ?? [outcome.requirement]).find(
+          ({ provider }) => provider === 'x402',
+        );
+        const envelope = offer?.challenge.envelope;
+        if (x402Extension && offer !== undefined && isRecord(envelope)) {
+          const network = offer.network;
           return await this.awaitPayment(
             ops,
             identity,
@@ -718,7 +721,7 @@ export class A2aProtocolAdapter implements HttpProtocolAdapter {
               ...(authorization !== undefined ? { authorization } : {}),
               ...(network !== undefined ? { network } : {}),
             },
-            pendingExpiresAt(context.clock.now().getTime(), outcome.requirement.expiresAt),
+            pendingExpiresAt(context.clock.now().getTime(), offer.expiresAt),
           );
         }
       }

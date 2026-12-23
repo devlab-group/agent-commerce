@@ -380,7 +380,7 @@
       "feature": "x402-extension"
     },
     {
-      "requirement": "A2A x402 extension §3: declare the extension in the Agent Card's capabilities.extensions, which the card does when a skill selects x402",
+      "requirement": "A2A x402 extension §3: the Agent Card declares the extension in capabilities.extensions when any skill lists x402",
       "state": "closed",
       "feature": "x402-extension"
     },

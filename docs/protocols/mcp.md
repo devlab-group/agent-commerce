@@ -28,9 +28,9 @@ without that header. `tools/list` is not paginated, so a `cursor` gets
 
 ## Payment over MCP
 
-A paid tool accepts a proof in the gateway's `_payment` argument or the
-selected rail's MCP `_meta` carrier. The latter lets x402 and MPP clients
-use their native payment format:
+A paid tool accepts a proof in the gateway's `_payment` argument or in the
+`_meta` field for an offered rail. Use `_meta` to send the proof in the rail's
+native MCP format.
 
 | Rail | Challenge                                                                                | Proof                                                                        | Delivered result                   |
 | ---- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- |
@@ -43,9 +43,25 @@ client; that client has not been tested here. An undecodable string gets `PAYMEN
 and a fresh challenge. The MPP credential and receipt carriers follow
 `draft-payment-transport-mcp-00`.
 
-If both carriers are present, the rail's `_meta` proof wins. A placeholder
-in `_payment` therefore cannot break a client wrapper's paid retry. Tool
-descriptions and payment-required messages name both carriers.
+Tool descriptions and payment-required messages name both places to send a
+proof. A `_meta` proof for an offered rail takes precedence over `_payment`.
+This lets client wrappers supply a proof even when the arguments contain a
+placeholder.
+
+When both rails build an offer, the tool returns both challenges in the fields
+above. In the envelope, `payment` holds the first offer and `offers` lists both.
+
+- Each `_meta` key identifies its rail. If the adapter receives proofs for both
+  offered rails in `_meta`, it returns `INPUT_INVALID` with
+  `details.reason: multiple_payment_credentials` before verification.
+- With several rails, the adapter uses the format of `_payment` to choose a
+  provider. It checks for base64 or base64url characters for x402. For MPP, it
+  matches an opening `{` or a case-insensitive `Payment` prefix followed by
+  whitespace. The format check ignores leading whitespace for both rails.
+  With one rail, the adapter forwards `_payment` without matching its format.
+- If `_payment` has no unique match on a resource with several rails, the tool
+  returns the available challenges with `reason: payment_method_not_offered`.
+  The same applies if the only proof is in `_meta` for an unoffered rail.
 
 The MPP draft uses JSON-RPC errors `-32042` for challenges and `-32043` for
 refusals. This gateway puts both in tool-result `_meta`, which `mppx` accepts
@@ -90,9 +106,9 @@ and `envelope.challenges` holds the challenge objects. A `_payment` retry
 carries the complete `Authorization: Payment ...` credential.
 
 When the pipeline supplies a retry challenge, a 402 refusal includes it in
-the rail's format. The x402 challenge carries the reason in `error`, in both
-`structuredContent` and `_meta["x402/error"]`. MPP adds a `problem` with its
-problem type, a `detail` sentence and the reason token in `reason`. An x402
+the selected rail's format. The x402 challenge carries the reason in `error`
+in both `structuredContent` and `_meta["x402/error"]`. MPP adds a `problem` with
+its problem type, a `detail` sentence and the reason token in `reason`. An x402
 settlement failure or a backend failure after settlement also includes
 `_meta["x402/payment-response"]`. Every failure retains the gateway's error
 envelope in `structuredContent`.

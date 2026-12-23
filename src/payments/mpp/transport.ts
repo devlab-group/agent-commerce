@@ -118,6 +118,8 @@ function acceptsCharge(header: string | string[] | undefined): boolean {
  * for HTTP and MCP.
  */
 export const MPP_CARRIER: RailCarrier = {
+  // Recognize a JSON credential object or a `Payment` authorization value
+  claims: (proof) => /^\s*(?:\{|Payment\s)/i.test(proof),
   http: {
     // Use `headersDistinct` to keep repeated `Authorization` fields visible.
     // Split comma-joined `Payment` credentials because their base64url

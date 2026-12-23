@@ -29,7 +29,13 @@ import { AUTHORIZATION_RECEIPT_HEADER, authorizationReceiptOf } from '../core/do
 import { toLogInfo } from '../core/errors';
 import { journalOf, resolveManually } from '../core/execution/reconcile';
 import { isRecord } from '../core/is-record';
-import { carrierOf, type HttpAnswer, httpChallenge, httpProofs } from '../payments/carriers';
+import {
+  carrierOf,
+  type HttpAnswer,
+  httpChallenge,
+  httpProofs,
+  selectProof,
+} from '../payments/carriers';
 import {
   encodeHeaderDocument,
   settlementFailure,
@@ -345,21 +351,11 @@ async function handleInvoke(
       });
     }
 
-    // A resource without rails needs no proof. Otherwise prefer an offered
-    // proof and pass through an unoffered one if it is the only kind supplied,
-    // so the pipeline can explain why it issued another challenge.
-    const proofs = resource.paymentMethods.length > 0 ? httpProofs(request.raw) : [];
-    const offered = proofs.filter(({ method }) => resource.paymentMethods.includes(method));
-    const payment = offered[0] ?? proofs[0];
-    // Use the first listed rail for errors and retry keys until a proof selects a rail
-    paymentMethod = offered[0]?.method ?? resource.paymentMethods[0];
-    if (offered.length > 1) {
-      throw new CommerceError('INPUT_INVALID', 'Send one payment proof per request', {
-        requestId: request.id,
-        resourceId,
-        details: { reason: 'multiple_payment_credentials' },
-      });
-    }
+    const payment = selectProof(httpProofs(request.raw), resource, request.id);
+    // Use the first listed rail for errors and retry keys when the proof selects none
+    paymentMethod =
+      resource.paymentMethods.find((method) => method === payment?.method) ??
+      resource.paymentMethods[0];
     // Read a separate retry key, such as MPP's `Idempotency-Key`, when redelivery is enabled
     const retryKey =
       resource.idempotency?.redelivery !== undefined

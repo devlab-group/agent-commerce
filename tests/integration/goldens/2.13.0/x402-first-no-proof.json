@@ -245,6 +245,35 @@
                       }
                     }
                   ]
+                },
+                "org.paymentauth/payment-required": {
+                  "httpStatus": 402,
+                  "challenges": [
+                    {
+                      "expires": "2026-12-18T00:05:00.000Z",
+                      "id": "ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ",
+                      "intent": "charge",
+                      "method": "evm",
+                      "meta": {
+                        "resource": "x402_then_mpp"
+                      },
+                      "opaque": "eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ",
+                      "realm": "gateway.example",
+                      "request": {
+                        "amount": "10000",
+                        "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "methodDetails": {
+                          "chainId": 84532,
+                          "credentialTypes": [
+                            "authorization"
+                          ],
+                          "decimals": 6,
+                          "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                        },
+                        "recipient": "0x1111111111111111111111111111111111111111"
+                      }
+                    }
+                  ]
                 }
               },
               "content": [
@@ -254,7 +283,7 @@
                 },
                 {
                   "type": "text",
-                  "text": "Payment required: 0.01 USDC to 0x1111111111111111111111111111111111111111 for resource \"x402_then_mpp\". Retry with an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument."
+                  "text": "Payment required: 0.01 USDC for resource \"x402_then_mpp\". Retry with one payment proof, x402 in _meta[\"x402/payment\"] or mpp in _meta[\"org.paymentauth/credential\"], or either in the \"_payment\" argument."
                 }
               ],
               "structuredContent": {

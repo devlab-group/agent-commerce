@@ -613,16 +613,24 @@ describe('2.13.0 goldens: a resource that lists both rails', () => {
     }
   }
 
-  it.each(BOTH)('HTTP: a buyer pays with %s when it is listed second', async (rail) => {
+  it.each([
+    ['http', 'x402'],
+    ['http', 'mpp'],
+    ['mcp', 'x402'],
+    ['mcp', 'mpp'],
+    ['a2a', 'x402'],
+    ['a2a', 'mpp'],
+    ['a2aExtension', 'x402'],
+  ] as const)('%s: a buyer pays with %s when it is listed second', async (surface, rail) => {
     Object.assign(state, { verify: 'ok', settle: 'ok', backend: 'ok' });
     const { gw, store } = await startGateway();
     try {
       const resource = TWO_RAIL_RESOURCES[rail === 'x402' ? 'mpp' : 'x402'];
 
-      const paid = await pay(gw, rail, 'http', resource);
+      const paid = await pay(gw, rail, surface, resource);
 
       expect(paid.status).toBe(200);
-      expect(paid.body).toEqual({ json: { report: 'paid' } });
+      expect(JSON.stringify(paid.body)).toContain('{"report":"paid"}');
       expect(await store.listPaymentAttempts()).toMatchObject([
         { provider: rail, resourceId: resource, status: 'settled', externalReference: TX },
       ]);

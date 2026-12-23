@@ -88,6 +88,8 @@ function refusalChallenge(error: CommerceError): Record<string, unknown> | undef
 
 /** Handle x402's HTTP payment headers and MCP payment metadata */
 export const X402_CARRIER: RailCarrier = {
+  // Match base64 or base64url characters after trimming whitespace
+  claims: (proof) => /^[\w+/=-]+$/.test(proof.trim()),
   http: {
     // Pass Node's combined header value to the provider for validation
     proofs({ headers }) {
