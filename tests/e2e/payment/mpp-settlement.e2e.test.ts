@@ -14,12 +14,13 @@ import { Challenge, Credential, Receipt } from 'mppx';
 import { charge as clientCharge } from 'mppx/evm/client';
 import { createTestClient, http, type LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseConfig } from '../../../src/config';
 import {
   type BackendExecutor,
   NOOP_LOGGER,
   PAYMENT_HEADER,
+  PAYMENT_REQUIRED_HEADER,
   type ReceiptStore,
 } from '../../../src/core';
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
@@ -73,8 +74,8 @@ const failingBackend: BackendExecutor = {
   },
 };
 
-// One resource, one price, both rails named. The enabled rail serves it, or the
-// first-listed one when both are enabled; the buyer never chooses.
+// The resource lists both rails at the same price. MPP is always enabled.
+// Enable x402 as well to let the buyer choose a rail.
 function rawConfig(options: GatewayOptions): Record<string, unknown> {
   const facilitator = { mode: 'local', signerPrivateKey: deployment.facilitator.privateKey };
   return {
@@ -181,6 +182,41 @@ async function mppCredential(
   );
 }
 
+// Read the first x402 requirement from `PAYMENT-REQUIRED`
+function x402Offer(challenged: Invocation): Record<string, unknown> {
+  const document = JSON.parse(
+    Buffer.from(String(challenged.headers[PAYMENT_REQUIRED_HEADER]), 'base64').toString('utf8'),
+  ) as { accepts: Record<string, unknown>[] };
+  return document.accepts[0] as Record<string, unknown>;
+}
+
+// Build both proof headers for the same EIP-3009 authorization. The x402 proof
+// uses the nonce and validity window from the MPP credential.
+async function sharedAuthorization(
+  gateway: GatewayInstance,
+): Promise<Record<'x402' | 'mpp', Record<string, string>>> {
+  const credential = await mppCredential(gateway);
+  const signed = Credential.deserialize(credential).payload as {
+    signature: string;
+    nonce: `0x${string}`;
+    validAfter: string;
+    validBefore: string;
+  };
+  const proof = await createPaymentProof({
+    buyerPrivateKey: deployment.buyer.privateKey,
+    accepts: x402Offer(await invoke(gateway)),
+    overrides: {
+      nonce: signed.nonce,
+      validAfter: Number(signed.validAfter),
+      validBefore: Number(signed.validBefore),
+    },
+  });
+  const { payload } = JSON.parse(Buffer.from(proof, 'base64').toString('utf8'));
+  // Check that both proofs carry the same signature
+  expect(payload.signature).toBe(signed.signature);
+  return { x402: { [PAYMENT_HEADER]: proof }, mpp: { authorization: credential } };
+}
+
 interface MutableCredential {
   challenge: { request: Record<string, unknown> & { methodDetails: Record<string, unknown> } };
   payload: Record<string, unknown>;
@@ -274,42 +310,52 @@ describe('MPP settlement - real local chain', () => {
     });
   });
 
-  it('2. the same resource and price settle over x402 on a gateway that enables x402 too', async () => {
-    const mppOnly = await startGateway();
-    const mppChallenge = Challenge.deserialize(
-      String((await invoke(mppOnly.gateway)).headers['www-authenticate']),
-    );
+  it('2. one resource sells over x402 and over MPP, with one settlement and one backend call each', async () => {
     const { gateway, store } = await startGateway({ x402: true });
     const challenged = await invoke(gateway);
-    const payment = challenged.body['payment'] as {
-      provider: string;
-      accepts: Record<string, unknown>[];
-    };
-
-    // Each rail prices the one canonical amount in its own challenge
-    expect(payment.provider).toBe('x402');
-    expect(payment.accepts[0]?.['amount']).toBe(ONE_USDC.toString());
-    expect((mppChallenge.request as { amount: string }).amount).toBe(ONE_USDC.toString());
-
+    const offer = x402Offer(challenged);
+    const mppRequest = Challenge.deserialize(String(challenged.headers['www-authenticate']))
+      .request as { amount: string };
+    // Both challenges quote the configured price in base units
+    expect(offer['amount']).toBe(ONE_USDC.toString());
+    expect(mppRequest.amount).toBe(ONE_USDC.toString());
     const proof = await createPaymentProof({
       buyerPrivateKey: deployment.buyer.privateKey,
-      accepts: payment.accepts[0] as Record<string, unknown>,
+      accepts: offer,
     });
-    const before = await balances();
-    expect((await invoke(gateway, { [PAYMENT_HEADER]: proof })).statusCode).toBe(200);
+    const purchases = [
+      { rail: 'x402', headers: { [PAYMENT_HEADER]: proof } },
+      { rail: 'mpp', headers: { authorization: await mppCredential(gateway) } },
+    ] as const;
 
-    const [receipt] = await store.listReceipts({ limit: 1 });
-    expect(receipt?.payment?.provider).toBe('x402');
-    await expectRealSettlement({
-      rpcUrl: anvil.rpcUrl,
-      asset: deployment.asset,
-      buyer: deployment.buyer.address,
-      merchant: deployment.merchant.address,
-      before,
-      after: await balances(),
-      amountBaseUnits: ONE_USDC,
-      txHash: receipt?.payment?.externalReference as string,
-    });
+    for (const { rail, headers } of purchases) {
+      const before = await balances();
+      const callsBefore = backendCalls;
+
+      const paid = await invoke(gateway, headers);
+
+      expect(paid.statusCode).toBe(200);
+      expect(paid.body).toEqual({ report: 'ok' });
+      expect(backendCalls).toBe(callsBefore + 1);
+      const receipt = (await store.listReceipts()).find((r) => r.payment?.provider === rail);
+      await expectRealSettlement({
+        rpcUrl: anvil.rpcUrl,
+        asset: deployment.asset,
+        buyer: deployment.buyer.address,
+        merchant: deployment.merchant.address,
+        before,
+        after: await balances(),
+        amountBaseUnits: ONE_USDC,
+        txHash: receipt?.payment?.externalReference as string,
+      });
+    }
+
+    const attempts = await store.listPaymentAttempts();
+    expect(attempts.map(({ provider, status }) => `${provider} ${status}`).sort()).toEqual([
+      'mpp settled',
+      'x402 settled',
+    ]);
+    expect(new Set(attempts.map(({ externalReference }) => externalReference)).size).toBe(2);
   });
 
   describe('3. refused before settlement, with nothing moved', () => {
@@ -571,4 +617,51 @@ describe('MPP settlement - real local chain', () => {
       txHash: attempt?.externalReference as string,
     });
   });
+
+  it.each([
+    ['x402', 'mpp'],
+    ['mpp', 'x402'],
+  ] as const)(
+    '11. one authorization paying over %s cannot pay again over %s, while it settles or after',
+    async (first, second) => {
+      const { gateway, store } = await startGateway({ x402: true });
+      const headers = await sharedAuthorization(gateway);
+      const chain = createTestClient({ mode: 'anvil', transport: http(anvil.rpcUrl) });
+      const before = await balances();
+      const callsBefore = backendCalls;
+
+      await chain.setAutomine(false);
+      let paying: Promise<Invocation>;
+      let concurrent: Invocation;
+      try {
+        paying = invoke(gateway, headers[first]);
+        await vi.waitFor(async () => expect(await store.listPaymentAttempts()).toHaveLength(1), {
+          timeout: 10_000,
+        });
+        concurrent = await invoke(gateway, headers[second]);
+        // Check balances before mining, while the replay reservation protects
+        // the pending payment
+        expect(await balances()).toEqual(before);
+      } finally {
+        await chain.setAutomine(true);
+        await chain.mine({ blocks: 1 });
+      }
+
+      expect(concurrent.statusCode).toBe(409);
+      expect(concurrent.body['code']).toBe('PAYMENT_REPLAYED');
+      expect(concurrent.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+      expect(concurrent.headers['www-authenticate']).toBeUndefined();
+      expect((await paying).statusCode).toBe(200);
+
+      const later = await invoke(gateway, headers[second]);
+
+      expect(later.statusCode).toBe(402);
+      expect(later.body['code']).toBe('PAYMENT_INVALID');
+      assertBalanceDelta(before, await balances(), ONE_USDC);
+      expect(backendCalls).toBe(callsBefore + 1);
+      expect(await store.listPaymentAttempts()).toMatchObject([
+        { provider: first, status: 'settled' },
+      ]);
+    },
+  );
 });
