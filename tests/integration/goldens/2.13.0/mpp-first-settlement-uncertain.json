@@ -2,7 +2,7 @@
   "http": {
     "status": 502,
     "headers": {
-      "content-length": "422",
+      "content-length": "439",
       "content-type": "application/problem+json; charset=utf-8",
       "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJ1bmV4cGVjdGVkX3NldHRsZV9lcnJvciIsInRyYW5zYWN0aW9uIjoiIiwibmV0d29yayI6ImVpcDE1NTo4NDUzMiIsInBheWVyIjoiMHgzQzQ0Q2REZEI2YTkwMGZhMmI1ODVkZDI5OWUwM2QxMkZBNDI5M0JDIn0="
     },
@@ -27,6 +27,7 @@
         "requestId": "req-2",
         "resourceId": "mpp_then_x402",
         "details": {
+          "provider": "mpp",
           "settlementUncertain": true,
           "network": "eip155:84532",
           "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -66,7 +67,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -91,7 +98,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"Settlement could not be confirmed\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"settlementUncertain\":true,\"network\":\"eip155:84532\",\"payer\":\"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\"}}"
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"Settlement could not be confirmed\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"settlementUncertain\":true,\"network\":\"eip155:84532\",\"payer\":\"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\"}}"
                 },
                 {
                   "type": "text",
@@ -106,6 +113,7 @@
                 "requestId": "mcp-2",
                 "resourceId": "mpp_then_x402",
                 "details": {
+                  "provider": "mpp",
                   "settlementUncertain": true,
                   "network": "eip155:84532",
                   "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -154,7 +162,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -204,6 +218,7 @@
                       "requestId": "a2a-2",
                       "resourceId": "mpp_then_x402",
                       "details": {
+                        "provider": "mpp",
                         "settlementUncertain": true,
                         "network": "eip155:84532",
                         "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -251,7 +266,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"

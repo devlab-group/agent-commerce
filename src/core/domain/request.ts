@@ -67,13 +67,24 @@ export interface DeliveredOutcome {
   readonly redelivered?: boolean;
 }
 
-/** The resource costs money and the request carried no payment proof */
+/**
+ * A challenge for a paid resource when the request has no proof or names a
+ * rail the resource does not offer
+ */
 export interface PaymentRequiredOutcome {
   readonly kind: 'payment-required';
   readonly requestId: string;
   readonly transactionId?: string;
   readonly resourceId: string;
+  /** The first successful offer in the resource's payment-method order */
   readonly requirement: PaymentRequirement;
+  /**
+   * Present when the pipeline builds at least two offers, with `requirement`
+   * first. The buyer chooses an offer by submitting a proof for its rail.
+   */
+  readonly offers?: readonly PaymentRequirement[];
+  /** Why the submitted proof did not match an offer. Set only for requests with a proof */
+  readonly reason?: string;
   /** Authorization the buyer must also present on the retry, when the resource requires one */
   readonly authorization?: readonly AuthorizationRequirement[];
 }

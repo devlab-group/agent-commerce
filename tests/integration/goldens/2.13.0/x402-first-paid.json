@@ -64,7 +64,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -169,7 +175,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -267,7 +279,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -397,13 +415,25 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"

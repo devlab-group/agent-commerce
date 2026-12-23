@@ -2,7 +2,7 @@
   "http": {
     "status": 409,
     "headers": {
-      "content-length": "322",
+      "content-length": "340",
       "content-type": "application/json; charset=utf-8"
     },
     "body": {
@@ -14,6 +14,7 @@
         "requestId": "req-3",
         "resourceId": "x402_then_mpp",
         "details": {
+          "provider": "x402",
           "attemptStatus": "settlement-uncertain",
           "network": "eip155:84532"
         }
@@ -37,7 +38,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"provider\":\"x402\",\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
                 },
                 {
                   "type": "text",
@@ -52,6 +53,7 @@
                 "requestId": "mcp-2",
                 "resourceId": "x402_then_mpp",
                 "details": {
+                  "provider": "x402",
                   "attemptStatus": "settlement-uncertain",
                   "network": "eip155:84532"
                 }
@@ -109,6 +111,7 @@
                       "requestId": "a2a-2",
                       "resourceId": "x402_then_mpp",
                       "details": {
+                        "provider": "x402",
                         "attemptStatus": "settlement-uncertain",
                         "network": "eip155:84532"
                       }
@@ -182,6 +185,7 @@
                       "requestId": "a2a-4",
                       "resourceId": "x402_then_mpp",
                       "details": {
+                        "provider": "x402",
                         "attemptStatus": "settlement-uncertain",
                         "network": "eip155:84532"
                       }

@@ -3,7 +3,7 @@
     "status": 402,
     "headers": {
       "cache-control": "no-store",
-      "content-length": "690",
+      "content-length": "708",
       "content-type": "application/json; charset=utf-8",
       "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoicmVzb3VyY2U6Ly9hZ2VudC1jb21tZXJjZS9laXAxNTUlM0E4NDUzMi8weDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEvcmVzb3VyY2VzL3g0MDJfdGhlbl9tcHAiLCJkZXNjcmlwdGlvbiI6IlJlcG9ydCBwYWlkIHdpdGggeDQwMiBvciBtcHAiLCJtaW1lVHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwibWF4VGltZW91dFNlY29uZHMiOjEyMCwiZXh0cmEiOnsibmFtZSI6IlVTREMiLCJ2ZXJzaW9uIjoiMiIsImFzc2V0VHJhbnNmZXJNZXRob2QiOiJlaXAzMDA5In19XSwiZXJyb3IiOiJpbnN1ZmZpY2llbnRfZnVuZHMifQ=="
     },
@@ -42,6 +42,7 @@
         "requestId": "req-2",
         "resourceId": "x402_then_mpp",
         "details": {
+          "provider": "x402",
           "challenge": {
             "x402Version": 2,
             "resource": {
@@ -82,7 +83,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -133,7 +140,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}],\"error\":\"insufficient_funds\",\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"insufficient_funds\",\"retryable\":false,\"requestId\":\"mcp-1\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"challenge\":{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}]},\"reason\":\"insufficient_funds\"}}"
+                  "text": "{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}],\"error\":\"insufficient_funds\",\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"insufficient_funds\",\"retryable\":false,\"requestId\":\"mcp-1\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"provider\":\"x402\",\"challenge\":{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}]},\"reason\":\"insufficient_funds\"}}"
                 },
                 {
                   "type": "text",
@@ -170,6 +177,7 @@
                 "requestId": "mcp-1",
                 "resourceId": "x402_then_mpp",
                 "details": {
+                  "provider": "x402",
                   "challenge": {
                     "x402Version": 2,
                     "resource": {
@@ -219,7 +227,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -269,6 +283,7 @@
                       "requestId": "a2a-1",
                       "resourceId": "x402_then_mpp",
                       "details": {
+                        "provider": "x402",
                         "challenge": {
                           "x402Version": 2,
                           "resource": {
@@ -317,7 +332,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -384,6 +405,7 @@
                       "requestId": "a2a-2",
                       "resourceId": "x402_then_mpp",
                       "details": {
+                        "provider": "x402",
                         "challenge": {
                           "x402Version": 2,
                           "resource": {
@@ -432,13 +454,25 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "x402",
+              "mpp"
+            ]
+          }
         },
         {
           "type": "resource.requested"

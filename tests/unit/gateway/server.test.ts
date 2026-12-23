@@ -876,9 +876,8 @@ describe('createGateway HTTP surface', () => {
     expect(captured[0]?.payment).toEqual({ method: 'x402', payload: 'proof-payload' });
   });
 
-  it('labels the proof with the rail the pipeline charges through, not the first one declared', async () => {
-    // MPP is declared first but has no provider, so both ingress and the
-    // pipeline must select x402
+  it('offers only the listed rails that have a provider, on every surface', async () => {
+    // The config lists MPP first, but the gateway has a provider for x402 alone
     const base = makeGatewayConfig();
     const gateway = await buildGateway({
       config: {
@@ -902,12 +901,28 @@ describe('createGateway HTTP surface', () => {
 
     expect(res.statusCode).toBe(200);
     expect(captured[0]?.payment).toEqual({ method: 'x402', payload: 'proof-payload' });
-    // MCP and A2A read the same ordered registry
-    expect(gateway.resources.get('market_report')?.paymentMethods).toEqual(['x402', 'mpp']);
+    // MCP and A2A use this registry for resource payment methods
+    expect(gateway.resources.get('market_report')?.paymentMethods).toEqual(['x402']);
     // The public listing names only rails a provider backs
     const listed = (await gateway.server.inject({ method: 'GET', url: '/api/resources' })).json();
     const report = listed.resources.find((r: { id: string }) => r.id === 'market_report');
     expect(report.paymentMethods).toEqual(['x402']);
+  });
+
+  it('names the listed rails in the error when none of them has a provider', async () => {
+    const gateway = await buildGateway();
+
+    const res = await gateway.server.inject({
+      method: 'POST',
+      url: '/api/resources/market_report/invoke',
+      payload: {},
+    });
+
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({
+      code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+      details: { paymentMethods: ['x402'] },
+    });
   });
 
   it('drops a proof when no payment rail is configured', async () => {

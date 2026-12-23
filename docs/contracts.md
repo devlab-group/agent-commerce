@@ -94,12 +94,16 @@ This table is for navigation, not enumeration.
     boundary itself. A 402 invites payment and retry, which cannot repair a
     missing or rejected mandate.
 
-`CommerceResource.paymentMethods` is ordered. The pipeline charges through the
-first method with an enabled provider and does not retry another method after
-a rejection. `createGateway` lists each resource's provider-backed methods
-first, keeping declared order, so every ingress path labels a proof with the
-method the pipeline selects. `GET /api/resources` lists only those
-provider-backed methods, so its first entry is the rail a challenge offers.
+For a paid resource, the pipeline builds a challenge when a request arrives
+without a proof or names a rail the resource does not offer. It tries each
+distinct provider-backed method in `CommerceResource.paymentMethods` and
+returns the offers it can build in declared order. For a proof that names an
+offered rail, `payment.method` selects the provider for verification and
+charging. A refusal ends the request.
+
+`createGateway` filters out methods without a provider when at least one method
+has a provider. Adapters read the resulting registry, and `GET /api/resources`
+lists provider-backed methods.
 
 ## Store no secrets
 
@@ -401,6 +405,30 @@ persistence must not fail the commerce flow.
     requirement metadata keys `settleAfterBackend` and
     `reuseRejectedAuthorization` are scheduled for removal in 3.0.0. See
     [Upgrading to 3.0](migration-3.0.md#payment-providers).
+- 2.14.0 adds optional `offers` and `reason` to `PaymentRequiredOutcome` and
+  `PaymentRequiredEnvelope`.
+  - `offers` appears when the pipeline builds at least two offers. The outcome
+    lists `PaymentRequirement` objects, and the envelope lists objects shaped
+    like `payment`. `requirement` and `payment` each hold the first offer. With
+    one offer and no submitted proof, the challenge has the same shape as before.
+  - When a resource has several provider-backed methods, the pipeline omits any
+    rail whose requirement fails to build and logs the error at `warn`. If all
+    attempts fail, the pipeline throws the error from the first rail in declared
+    order.
+  - If a submitted proof names a rail the resource does not offer, the pipeline
+    returns a challenge without verifying the proof and sets `reason` to
+    `payment_method_not_offered`.
+  - The pipeline selects the provider from `payment.method`. Earlier releases
+    selected the first provider-backed method regardless of the proof's label.
+    Custom adapters must label each proof with the offered method it uses.
+  - When a proof selects one of several provider-backed methods, the pipeline
+    fills in `details.provider` on `PAYMENT_*` errors from admission and delivery
+    if the field is missing. When a challenge has several offers, its
+    `payment.required` event lists those rails in `data.paymentProviders`.
+  - Earlier releases of `createGateway` moved methods without a provider to the
+    end of the list. The filtered list changes `Transaction.configDigest` for
+    resources where methods were removed. The gateway records this digest for
+    inspection.
 
 ### Protocols and gateway
 

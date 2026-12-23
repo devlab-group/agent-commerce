@@ -73,7 +73,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -175,7 +181,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"
@@ -273,7 +285,13 @@
           "type": "resource.requested"
         },
         {
-          "type": "payment.required"
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
         },
         {
           "type": "resource.requested"

@@ -107,10 +107,12 @@ validation, authorization, payment, backend execution and receipts.
   defaults to a `GATEWAY_BUSY` envelope and a JSON-RPC 413, respectively.
   Never expose stack traces or internal errors.
 - For input-object protocols, call
-  `extractReservedInputFields(rawInput, resource, requestId)`. It removes and
-  parses `_payment` and `_authorization`, and labels a payment proof with the
-  resource's first payment method. The canonical HTTP invoke route parses both
-  carriers from headers.
+  `extractReservedInputFields(rawInput, resource, requestId)` to separate
+  `_payment` and `_authorization` from the resource input. The helper labels
+  a payment proof with the first method in `resource.paymentMethods`. If your
+  adapter accepts proofs for multiple rails, identify the rail from the proof
+  or its carrier and set `payment.method` before calling the pipeline. The
+  canonical HTTP invoke route reads payment and authorization proofs from headers.
 - Keep handler failures inside the adapter and report health through
   `health()`.
 - Pin `descriptor.supportedSpec` and list implemented `capabilities`. Derive

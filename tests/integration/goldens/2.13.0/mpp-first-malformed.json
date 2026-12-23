@@ -3,7 +3,7 @@
     "status": 402,
     "headers": {
       "cache-control": "no-store",
-      "content-length": "1621",
+      "content-length": "1638",
       "content-type": "application/problem+json; charset=utf-8",
       "www-authenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\""
     },
@@ -19,6 +19,7 @@
         "requestId": "req-1",
         "resourceId": "mpp_then_x402",
         "details": {
+          "provider": "mpp",
           "challenge": {
             "wwwAuthenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
             "challenges": [
@@ -109,7 +110,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"malformed_credential\",\"retryable\":false,\"requestId\":\"mcp-1\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"challenge\":{\"wwwAuthenticate\":\"Payment id=\\\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\\\", realm=\\\"gateway.example\\\", method=\\\"evm\\\", intent=\\\"charge\\\", request=\\\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\\\", expires=\\\"2026-12-18T00:05:00.000Z\\\", opaque=\\\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\\\"\",\"challenges\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\"},\"opaque\":\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}]},\"reason\":\"malformed_credential\"}}"
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"malformed_credential\",\"retryable\":false,\"requestId\":\"mcp-1\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"challenge\":{\"wwwAuthenticate\":\"Payment id=\\\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\\\", realm=\\\"gateway.example\\\", method=\\\"evm\\\", intent=\\\"charge\\\", request=\\\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\\\", expires=\\\"2026-12-18T00:05:00.000Z\\\", opaque=\\\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\\\"\",\"challenges\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\"},\"opaque\":\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}]},\"reason\":\"malformed_credential\"}}"
                 },
                 {
                   "type": "text",
@@ -124,6 +125,7 @@
                 "requestId": "mcp-1",
                 "resourceId": "mpp_then_x402",
                 "details": {
+                  "provider": "mpp",
                   "challenge": {
                     "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
                     "challenges": [
@@ -209,6 +211,7 @@
                       "requestId": "a2a-1",
                       "resourceId": "mpp_then_x402",
                       "details": {
+                        "provider": "mpp",
                         "challenge": {
                           "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
                           "challenges": [
