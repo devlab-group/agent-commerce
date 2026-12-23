@@ -843,6 +843,12 @@ uses `payTo` for the MPP recipient in those messages. While
 `payments.mpp.enabled` is true, every paid resource that lists `mpp` must use
 the `USDC` currency label with at most 6 fractional digits.
 
+For a paid resource that lists both enabled rails, the x402 and MPP networks
+must both be local, both be testnets, or both be mainnets. Config loading
+rejects mismatches so a testnet offer cannot satisfy a mainnet price. MPP
+defaults to Base Sepolia. Set `payments.mpp.network` if x402 uses a local or
+mainnet network.
+
 On `eip155:8453`, `payments.mpp` uses the same
 [mainnet guardrails](#mainnet-guardrails) as x402. It requires
 `allowMainnet: true`, a remote facilitator over HTTPS, canonical USDC with
@@ -1046,10 +1052,11 @@ told you is ignored.
 `agent-commerce validate` fails on: unknown keys · missing required fields ·
 unsupported `version` · unresolved `${VAR}` · duplicate resource ids ·
 `pricing.type: dynamic` · a paid resource with no `payments` · a paid resource
-none of whose listed rails is enabled · `expose` values outside
-`[http, mcp, a2a, acp]` (UCP is planned, not supported) · `expose: [mcp]` while
-`protocols.mcp.enabled` is false (likewise `a2a` and `acp`) ·
-enabled A2A with no resource exposed through `a2a` · two enabled
+none of whose listed rails is enabled · a paid resource whose enabled x402 and
+MPP rails use different network kinds (local, testnet, or mainnet) · `expose`
+values outside `[http, mcp, a2a, acp]` (UCP is planned, not supported) ·
+`expose: [mcp]` while `protocols.mcp.enabled` is false (likewise `a2a` and
+`acp`) · enabled A2A with no resource exposed through `a2a` · two enabled
 protocol mounts that overlap · a mount that claims a route the gateway already
 serves, including the A2A Agent Card and ACP discovery paths · a
 `protocols.mcp.registry` value that breaks the field rules above · an ACP checkout

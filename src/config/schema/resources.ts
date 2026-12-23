@@ -10,6 +10,7 @@ import {
 } from '../../core';
 import { MAX_REDELIVERY_RETENTION_HOURS } from '../../core/execution/pipeline/retry';
 import { MPP_PROFILE } from '../../payments/mpp/constants';
+import { requireX402Network, resolveDeploymentMode } from '../../payments/x402/networks';
 import { MCP_TOOL_NAME_PATTERN } from '../../protocols/mcp/constants';
 import { normalizeResourceAuthorization } from './ap2';
 import {
@@ -182,6 +183,27 @@ export function normalizeResource(
         `Resource "${id}" names payment method(s) "${paymentMethods.join(', ')}", none of which is configured and enabled under "payments"`,
         { details: { path: `resources.${id}.payments`, resourceId: id, paymentMethods } },
       );
+    }
+    // Keep testnet offers out of mainnet-priced resources. The x402 provider
+    // requires all its offers to match the default network's deployment mode.
+    if (
+      x402?.config.enabled &&
+      mpp?.enabled &&
+      paymentMethods.includes('x402') &&
+      paymentMethods.includes('mpp')
+    ) {
+      const path = `resources.${id}.payments`;
+      const modeOf = (network: string) =>
+        resolveDeploymentMode(requireX402Network(network, path, x402.config.networks));
+      const x402Mode = modeOf(x402.config.network);
+      const mppMode = modeOf(mpp.network);
+      if (x402Mode !== mppMode) {
+        throw new CommerceError(
+          'CONFIG_INVALID',
+          `Resource "${id}" lists x402 on a ${x402Mode} network (${x402.config.network}) and MPP on a ${mppMode} one (${mpp.network}). Put both rails on the same kind of network, or list one of them.`,
+          { details: { path, resourceId: id, x402: x402Mode, mpp: mppMode } },
+        );
+      }
     }
     // An offer in the network's default stablecoin, named or not, charges the
     // price in that token, so the price must name that token or USD

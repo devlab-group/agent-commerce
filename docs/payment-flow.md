@@ -97,6 +97,11 @@ The gateway tries to build an offer for each listed rail with a provider. When
 several rails are available, it logs offer failures at `warn` and includes the
 successful offers in the challenge.
 
+Both rails charge the resource's price. If a resource lists both enabled
+rails, config loading requires matching network kinds (local, testnet, or
+mainnet). This keeps testnet offers out of mainnet-priced purchases. See
+[MPP configuration](configuration.md#paymentsmpp).
+
 The buyer selects a rail by sending its proof. After selection, a refusal ends
 the request and any retry challenge covers only the selected rail. See
 [HTTP](protocols/http.md), [MCP](protocols/mcp.md#payment-over-mcp), and
