@@ -1,0 +1,203 @@
+{
+  "http": {
+    "status": 409,
+    "headers": {
+      "content-length": "340",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "PAYMENT_REPLAYED",
+        "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+        "retryable": false,
+        "requestId": "req-3",
+        "resourceId": "x402_then_mpp",
+        "details": {
+          "provider": "x402",
+          "attemptStatus": "settlement-uncertain",
+          "network": "eip155:84532"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"provider\":\"x402\",\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_REPLAYED: Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "PAYMENT_REPLAYED",
+                "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                "retryable": false,
+                "requestId": "mcp-2",
+                "resourceId": "x402_then_mpp",
+                "details": {
+                  "provider": "x402",
+                  "attemptStatus": "settlement-uncertain",
+                  "network": "eip155:84532"
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_REPLAYED",
+                      "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "x402_then_mpp",
+                      "details": {
+                        "provider": "x402",
+                        "attemptStatus": "settlement-uncertain",
+                        "network": "eip155:84532"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "a2aExtension": {
+    "status": 200,
+    "headers": {
+      "a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1",
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+      "x-a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-5",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment failed: invalid_exact_evm_nonce_already_used."
+                  }
+                ],
+                "metadata": {
+                  "x402.payment.status": "payment-failed",
+                  "x402.payment.error": "invalid_exact_evm_nonce_already_used",
+                  "x402.payment.receipts": [
+                    {
+                      "success": false,
+                      "errorReason": "invalid_exact_evm_nonce_already_used",
+                      "transaction": "",
+                      "network": "eip155:84532"
+                    }
+                  ]
+                },
+                "extensions": [
+                  "https://github.com/google-a2a/a2a-x402/v0.1"
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-4",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_REPLAYED",
+                      "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                      "retryable": false,
+                      "requestId": "a2a-4",
+                      "resourceId": "x402_then_mpp",
+                      "details": {
+                        "provider": "x402",
+                        "attemptStatus": "settlement-uncertain",
+                        "network": "eip155:84532"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

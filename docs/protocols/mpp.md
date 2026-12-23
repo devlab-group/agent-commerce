@@ -72,6 +72,20 @@ issuing challenges over plain HTTP.
 Base mainnet deployments must satisfy the
 [mainnet guardrails](../configuration.md#mainnet-guardrails).
 
+## Accept-Payment
+
+On HTTP, `Accept-Payment` can move MPP to the front of a 402 with several
+offers. With MPP first, the gateway returns a Problem Details body. The `mppx`
+fetch client can send the header automatically. See `draft-httpauth-payment-01`
+§7.4.
+
+- MPP uses `evm/charge`. The ranges `evm/*`, `*/charge`, and `*/*` also match.
+  The most specific match wins. Among equally specific matches, the highest
+  `q` wins.
+- A winning range with `q > 0` puts MPP first and keeps every offer. The gateway
+  uses the resource's order if the winning range has `q=0`, no range matches,
+  or any range is malformed.
+
 ## Idempotency-Key
 
 Experimental and disabled by default. On a resource with
@@ -80,7 +94,8 @@ route reads the buyer's `Idempotency-Key` header. Quoted values follow RFC 9651
 String syntax: `"abc"` and `abc` are the same key, and `\"` and `\\` are
 unescaped. Bare keys, as sent by ACP clients, are also accepted. The decoded
 key must contain 1 to 255 printable ASCII characters, as in ACP; invalid keys
-return HTTP 400 `bad-request` with reason `payment_identifier_invalid`.
+return HTTP 400 `bad-request` with reason `payment_identifier_invalid`. When
+paying with x402, send the retry key in the payment proof.
 
 After delivery, reuse the key and input to retrieve the stored response without
 another charge. An exact resend of `Authorization` skips verification, so an
@@ -140,7 +155,9 @@ and the tests that hold the behavior.
 <!-- support-record:begin deviations -->
 
 - **draft-evm-charge-00**: The gateway follows the pinned `mppx` release and hashes `JSON.stringify([id, realm])` with keccak256 to get the EIP-3009 nonce. A credential using the draft's `abi.encodePacked(id, realm)` hash input fails with `wrong_nonce`. Tests: `tests/unit/payments-mpp/provider.test.ts`.
-- **draft-payment-transport-mcp-00**: Over MCP, payment errors are tool results with `isError` and the challenges in `_meta`, not the JSON-RPC errors the draft maps them to (-32042, -32043, -32602 and -32603). Tests: `tests/integration/mcp-payment-bindings.test.ts`.
+- **draft-payment-transport-mcp-00**: The MPP draft maps payment errors to JSON-RPC codes `-32042`, `-32043`, `-32602`, and `-32603`. The gateway returns MCP tool results with `isError` and puts challenges in `_meta`. MCP `2026-07-28` reserves `-32020` through `-32099` for its own codes, explicitly bars `-32042`, and leaves `-32043` undefined. See [MCP error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes). Tests: `tests/integration/mcp-payment-bindings.test.ts`.
+- **draft-httpauth-payment-01 §8.1**: When x402 comes first in a two-rail HTTP challenge, the 402 uses the gateway's JSON envelope. The MPP challenge is in `WWW-Authenticate`. A matching `Accept-Payment` preference for `evm/charge` with positive `q` moves MPP first and selects a Problem Details body. Tests: `tests/unit/gateway/rail-selection.test.ts`.
+- **draft-httpauth-payment-01 §4.2; §4.4.2**: The draft requires a `WWW-Authenticate: Payment` challenge on a 402. On a resource with both rails, a 402 refusing an x402 proof uses only x402 payment headers. To get each available rail's challenge, send the request without a proof. Tests: `tests/unit/gateway/rail-selection.test.ts`.
 - **draft-httpauth-payment-01 §11.4**: An unpaid request that gets a 402 also stores a `resource.requested` event beside the challenge. Tests: `tests/unit/core/execution/pipeline.test.ts`.
 - **draft-httpauth-payment-01 §4.2; draft-evm-charge-00**: A credential whose attempt is reserved or settlement-uncertain gets 409 without a fresh challenge, because a second challenge could lead to a second payment. Tests: `tests/integration/mpp-carriers.test.ts`.
 - **draft-payment-intent-charge-00**: With `paymentFlow: authorization`, the backend runs before the transfer, which the charge intent counts as partial access before payment. The default, `upfront`, settles first. Tests: `tests/e2e/payment/mpp-settlement.e2e.test.ts`.

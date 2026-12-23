@@ -1,0 +1,856 @@
+{
+  "tools": {
+    "sse": [
+      "event: message",
+      {
+        "data": {
+          "result": {
+            "tools": [
+              {
+                "name": "x402_report",
+                "description": "Report paid with x402 Costs 0.01 USDC per call. Requires an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "x402_upfront",
+                "description": "Report paid with x402 Costs 0.01 USDC per call. Requires an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "x402_redelivery",
+                "description": "Report paid with x402 Costs 0.01 USDC per call. Requires an x402 payment proof in _meta[\"x402/payment\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "mpp_report",
+                "description": "Report paid with mpp Costs 0.01 USDC per call. Requires an mpp payment proof in _meta[\"org.paymentauth/credential\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "MPP credential (the full \"Authorization: Payment ...\" value) for the challenge in a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "mpp_authorization",
+                "description": "Report paid with mpp Costs 0.01 USDC per call. Requires an mpp payment proof in _meta[\"org.paymentauth/credential\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "MPP credential (the full \"Authorization: Payment ...\" value) for the challenge in a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "mpp_redelivery",
+                "description": "Report paid with mpp Costs 0.01 USDC per call. Requires an mpp payment proof in _meta[\"org.paymentauth/credential\"] or the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "MPP credential (the full \"Authorization: Payment ...\" value) for the challenge in a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "x402_then_mpp",
+                "description": "Report paid with x402 or mpp Costs 0.01 USDC per call. Requires one payment proof, x402 in _meta[\"x402/payment\"] or mpp in _meta[\"org.paymentauth/credential\"], or either in the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Or: MPP credential (the full \"Authorization: Payment ...\" value) for the challenge in a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              },
+              {
+                "name": "mpp_then_x402",
+                "description": "Report paid with mpp or x402 Costs 0.01 USDC per call. Requires one payment proof, mpp in _meta[\"org.paymentauth/credential\"] or x402 in _meta[\"x402/payment\"], or either in the \"_payment\" argument, built from the payment-required response.",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "type": "string"
+                    },
+                    "_payment": {
+                      "type": "string",
+                      "description": "MPP credential (the full \"Authorization: Payment ...\" value) for the challenge in a previous payment-required response. Or: x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta."
+                    }
+                  },
+                  "required": [
+                    "symbol"
+                  ]
+                }
+              }
+            ]
+          },
+          "jsonrpc": "2.0",
+          "id": 1
+        }
+      },
+      "",
+      ""
+    ]
+  },
+  "agentCard": {
+    "json": {
+      "name": "Golden Store",
+      "description": "Agent Commerce Gateway: canonical commerce resources exposed as A2A skills. Call a skill by sending one data part {\"resource\": \"<skill id>\", \"input\": {...}} with media type application/json. Each skill has an example; input schemas are at https://gateway.example/api/resources. For paid skills, retry with a payment proof in \"input._payment\".",
+      "version": "<package-version>",
+      "supportedInterfaces": [
+        {
+          "url": "https://gateway.example/a2a",
+          "protocolBinding": "JSONRPC",
+          "protocolVersion": "1.0"
+        }
+      ],
+      "capabilities": {
+        "streaming": false,
+        "pushNotifications": false,
+        "extendedAgentCard": false,
+        "extensions": [
+          {
+            "uri": "https://github.com/google-a2a/a2a-x402/v0.1",
+            "description": "x402 payments: input-required tasks carrying x402 v2 documents.",
+            "required": false,
+            "params": {
+              "x402Version": 2
+            }
+          }
+        ]
+      },
+      "defaultInputModes": [
+        "application/json"
+      ],
+      "defaultOutputModes": [
+        "application/json"
+      ],
+      "skills": [
+        {
+          "id": "x402_report",
+          "name": "Report paid with x402",
+          "description": "Report paid with x402 Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"x402_report\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "x402_upfront",
+          "name": "Report paid with x402",
+          "description": "Report paid with x402 Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"x402_upfront\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "x402_redelivery",
+          "name": "Report paid with x402",
+          "description": "Report paid with x402 Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"x402_redelivery\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "mpp_report",
+          "name": "Report paid with mpp",
+          "description": "Report paid with mpp Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"mpp_report\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "mpp_authorization",
+          "name": "Report paid with mpp",
+          "description": "Report paid with mpp Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"mpp_authorization\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "mpp_redelivery",
+          "name": "Report paid with mpp",
+          "description": "Report paid with mpp Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"mpp_redelivery\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "x402_then_mpp",
+          "name": "Report paid with x402 or mpp",
+          "description": "Report paid with x402 or mpp Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"x402_then_mpp\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        },
+        {
+          "id": "mpp_then_x402",
+          "name": "Report paid with mpp or x402",
+          "description": "Report paid with mpp or x402 Costs 0.01 USDC per call.",
+          "tags": [
+            "agent-commerce",
+            "paid"
+          ],
+          "examples": [
+            "{\"resource\":\"mpp_then_x402\",\"input\":{\"symbol\":\"<symbol>\"}}"
+          ],
+          "inputModes": [
+            "application/json"
+          ],
+          "outputModes": [
+            "application/json"
+          ]
+        }
+      ]
+    }
+  },
+  "resources": {
+    "json": {
+      "resources": [
+        {
+          "id": "x402_report",
+          "name": "Report paid with x402",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "x402"
+          ]
+        },
+        {
+          "id": "x402_upfront",
+          "name": "Report paid with x402",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "x402"
+          ]
+        },
+        {
+          "id": "x402_redelivery",
+          "name": "Report paid with x402",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "x402"
+          ]
+        },
+        {
+          "id": "mpp_report",
+          "name": "Report paid with mpp",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "mpp"
+          ]
+        },
+        {
+          "id": "mpp_authorization",
+          "name": "Report paid with mpp",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "mpp"
+          ]
+        },
+        {
+          "id": "mpp_redelivery",
+          "name": "Report paid with mpp",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "mpp"
+          ]
+        },
+        {
+          "id": "x402_then_mpp",
+          "name": "Report paid with x402 or mpp",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "x402",
+            "mpp"
+          ]
+        },
+        {
+          "id": "mpp_then_x402",
+          "name": "Report paid with mpp or x402",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "symbol"
+            ],
+            "additionalProperties": false
+          },
+          "method": "GET",
+          "pricing": {
+            "type": "fixed",
+            "amount": "0.01",
+            "currency": "USDC"
+          },
+          "exposedVia": [
+            "http",
+            "mcp",
+            "a2a"
+          ],
+          "paymentMethods": [
+            "mpp",
+            "x402"
+          ]
+        }
+      ]
+    }
+  },
+  "wellKnown": {
+    "json": {
+      "gateway": {
+        "implementationVersion": "<package-version>",
+        "supportedSpec": "agent-commerce/v1.0.0"
+      },
+      "merchant": {
+        "id": "golden-store",
+        "name": "Golden Store",
+        "publicBaseUrl": "https://gateway.example"
+      },
+      "protocols": {
+        "http": {
+          "enabled": true
+        },
+        "mcp": {
+          "enabled": true,
+          "mountPath": "/mcp"
+        },
+        "a2a": {
+          "enabled": true,
+          "mountPath": "/a2a"
+        },
+        "acp": {
+          "enabled": false,
+          "mountPath": "/acp"
+        }
+      },
+      "adapters": [
+        {
+          "name": "mcp",
+          "kind": "protocol",
+          "implementationVersion": "<package-version>",
+          "supportedSpec": "2026-07-28, 2025-11-25",
+          "capabilities": [
+            "tools/list",
+            "tools/call"
+          ],
+          "status": "stable",
+          "unsupported": [
+            "resources",
+            "prompts",
+            "sampling",
+            "completions",
+            "elicitation",
+            "roots",
+            "logging",
+            "notifications/tools/list_changed",
+            "tasks",
+            "dns-rebinding-protection",
+            "authorization",
+            "sessions",
+            "subscriptions",
+            "pagination",
+            "HTTP+SSE transport",
+            "MPP payment-required as JSON-RPC error -32042",
+            "MPP verification failure as JSON-RPC error -32043"
+          ],
+          "health": {
+            "status": "pass",
+            "checkedAt": "2026-12-18T00:00:00.000Z"
+          }
+        },
+        {
+          "name": "a2a",
+          "kind": "protocol",
+          "implementationVersion": "<package-version>",
+          "supportedSpec": "1.0.1",
+          "capabilities": [
+            "agent-card",
+            "jsonrpc",
+            "SendMessage",
+            "GetTask",
+            "ListTasks",
+            "CancelTask",
+            "returnImmediately",
+            "x402-extension"
+          ],
+          "status": "stable",
+          "unsupported": [
+            "SendStreamingMessage",
+            "SubscribeToTask",
+            "CreateTaskPushNotificationConfig",
+            "GetTaskPushNotificationConfig",
+            "ListTaskPushNotificationConfigs",
+            "DeleteTaskPushNotificationConfig",
+            "GetExtendedAgentCard",
+            "HTTP+JSON/REST binding",
+            "gRPC binding",
+            "SSE",
+            "resuming a background task after a restart",
+            "task resumption other than an x402 extension payment",
+            "push notifications",
+            "multi-turn conversational continuation",
+            "client-chosen contextId",
+            "listing tasks across contexts",
+            "task history",
+            "non-empty tenant",
+            "text parts",
+            "file and URL parts (including inline bytes)",
+            "multi-part messages",
+            "message roles other than ROLE_USER",
+            "authenticated extended agent cards",
+            "A2A authentication schemes",
+            "artifact types beyond Agent Commerce outcome data",
+            "tasks across gateway instances"
+          ],
+          "health": {
+            "status": "pass",
+            "checkedAt": "2026-12-18T00:00:00.000Z"
+          }
+        }
+      ],
+      "paymentProviders": [
+        {
+          "name": "x402",
+          "kind": "payment",
+          "implementationVersion": "<package-version>",
+          "supportedSpec": "x402/v2 scheme=exact family=eip155",
+          "capabilities": [
+            "exact-evm",
+            "remote-facilitator",
+            "eip-3009",
+            "caip-2",
+            "mode=testnet",
+            "authorization-flow",
+            "upfront-flow"
+          ],
+          "status": "stable",
+          "unsupported": [
+            "permit2 gas sponsoring extensions",
+            "upto scheme",
+            "batch-settlement scheme",
+            "auth-capture scheme",
+            "x402 v1",
+            "payer-bound quotes",
+            "contract quote issuers (ERC-1271, ERC-6492, EIP-7702 delegates)",
+            "quote consumption, single-use enforcement or revocation",
+            "quote client nonces",
+            "quotes for MPP, Solana or NEAR",
+            "signed receipts and the x402 offer-receipt extension",
+            "remote quote signers and KMS",
+            "per-resource quote toggles",
+            "blocking or holding a payment on its Sharp Labs score",
+            "Sharp Labs scoring of Permit2, Solana, NEAR or MPP payments",
+            "Sharp Labs scoring on mainnet",
+            "other scoring vendors and per-resource scoring",
+            "Sharp Labs score retries",
+            "Sharp Labs outcome reports for reconcile or a manual resolve",
+            "Sharp Labs fulfilment, refund and dispute outcome reports",
+            "durable Sharp Labs outcome delivery",
+            "Sharp Labs scoring of ACP checkouts"
+          ]
+        },
+        {
+          "name": "mpp",
+          "kind": "payment",
+          "implementationVersion": "<package-version>",
+          "supportedSpec": "mpp/draft-httpauth-payment-01 intent=charge method=evm",
+          "capabilities": [
+            "intent=charge",
+            "method=evm",
+            "credential=authorization",
+            "eip-3009",
+            "network=eip155:31337",
+            "network=eip155:84532",
+            "network=eip155:8453",
+            "asset=USDC",
+            "verify-before-settle",
+            "authorization-flow",
+            "upfront-flow",
+            "payment-receipt",
+            "challenge-digest-binding",
+            "accept-payment"
+          ],
+          "status": "experimental",
+          "unsupported": [
+            "methods other than evm",
+            "credential=permit2",
+            "credential=transaction",
+            "credential=hash",
+            "splits",
+            "intent=subscription",
+            "evm sessions",
+            "discovery extension"
+          ]
+        }
+      ],
+      "authorizationProviders": [],
+      "store": {
+        "name": "sqlite-receipt-store",
+        "kind": "storage",
+        "implementationVersion": "<package-version>",
+        "supportedSpec": "sqlite-schema-v7",
+        "capabilities": [
+          "receipts",
+          "events",
+          "payment-attempts",
+          "transactions",
+          "idempotency-keys",
+          "authorization-holds",
+          "pending-tasks",
+          "task-records",
+          "authorization-receipts"
+        ],
+        "status": "stable"
+      },
+      "payments": {
+        "x402": {
+          "enabled": true,
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "assetName": "USDC",
+          "assetVersion": "2",
+          "assetDecimals": 6,
+          "payTo": "0x1111111111111111111111111111111111111111",
+          "maxTimeoutSeconds": 120,
+          "facilitator": {
+            "mode": "remote"
+          },
+          "mode": "testnet",
+          "paymentFlow": "authorization",
+          "resourcePaymentFlows": {
+            "x402_upfront": "upfront"
+          },
+          "status": "fail"
+        },
+        "mpp": {
+          "enabled": true,
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "assetName": "USDC",
+          "assetVersion": "2",
+          "assetDecimals": 6,
+          "recipient": "0x1111111111111111111111111111111111111111",
+          "facilitator": {
+            "mode": "remote"
+          },
+          "mode": "testnet",
+          "paymentFlow": "upfront",
+          "resourcePaymentFlows": {
+            "mpp_authorization": "authorization"
+          },
+          "status": "fail"
+        }
+      }
+    }
+  }
+}

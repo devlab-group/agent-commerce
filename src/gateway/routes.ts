@@ -24,13 +24,18 @@ import {
   type Transaction,
   toCommerceError,
   toErrorEnvelope,
-  toPaymentRequiredEnvelope,
 } from '../core';
 import { AUTHORIZATION_RECEIPT_HEADER, authorizationReceiptOf } from '../core/domain/wire';
 import { toLogInfo } from '../core/errors';
 import { journalOf, resolveManually } from '../core/execution/reconcile';
 import { isRecord } from '../core/is-record';
-import { carrierOf, type HttpAnswer } from '../payments/carriers';
+import {
+  carrierOf,
+  type HttpAnswer,
+  httpChallenge,
+  httpProofs,
+  selectProof,
+} from '../payments/carriers';
 import {
   encodeHeaderDocument,
   settlementFailure,
@@ -117,8 +122,11 @@ export function registerRoutes(options: RegisterRoutesOptions): void {
     {
       preParsing: async (request, _reply, payload) => {
         const resource = options.resources.get((request.params as { id: string }).id);
-        const derive = carrierOf(resource?.paymentMethods[0])?.http.requestMetadata;
-        // Let the carrier read the original bytes when it needs request metadata
+        // Capture the original body for MPP challenge binding whenever the
+        // resource lists MPP, regardless of rail order
+        const derive = resource?.paymentMethods
+          .map((method) => carrierOf(method)?.http.requestMetadata)
+          .find((candidate) => candidate !== undefined);
         return derive !== undefined ? payload.pipe(bodyMetadataStream(request, derive)) : payload;
       },
     },
@@ -343,20 +351,18 @@ async function handleInvoke(
       });
     }
 
-    // createGateway puts provider-backed methods first, so this label matches
-    // the rail selected by the pipeline. Without a method, drop the proof
-    // instead of inventing a rail; the pipeline receives an unpaid request.
-    paymentMethod = resource.paymentMethods[0];
-    const carrier = carrierOf(paymentMethod);
-    const paymentValue = carrier?.http.proof(request.headers);
-    const payment =
-      paymentValue !== undefined && paymentMethod !== undefined
-        ? { method: paymentMethod, payload: paymentValue }
-        : undefined;
+    const payment = selectProof(httpProofs(request.raw), resource, request.id);
+    // Use the first listed rail for errors and retry keys when the proof selects none
+    paymentMethod =
+      resource.paymentMethods.find((method) => method === payment?.method) ??
+      resource.paymentMethods[0];
     // Read a separate retry key, such as MPP's `Idempotency-Key`, when redelivery is enabled
     const retryKey =
       resource.idempotency?.redelivery !== undefined
-        ? carrier?.http.retryKey?.(request.headers, { requestId: request.id, resourceId })
+        ? carrierOf(paymentMethod)?.http.retryKey?.(request.headers, {
+            requestId: request.id,
+            resourceId,
+          })
         : undefined;
 
     // Its own header rather than a reserved body field: HTTP already carries
@@ -383,18 +389,10 @@ async function handleInvoke(
     const outcome = await options.pipeline.execute(canonicalRequest);
 
     if (outcome.kind === 'payment-required') {
-      const envelope = toPaymentRequiredEnvelope(outcome);
       // A challenge is per-request (fresh nonce window, fresh expiry). Caching
       // one would hand a later buyer an expired offer.
       reply.header('cache-control', 'no-store');
-      sendAnswer(
-        reply,
-        carrierOf(envelope.payment.provider)?.http.challenge(envelope, request.headers) ?? {
-          status: 402,
-          headers: {},
-          body: envelope,
-        },
-      );
+      sendAnswer(reply, httpChallenge(outcome, request.headers));
       return;
     }
 

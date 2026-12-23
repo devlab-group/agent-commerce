@@ -434,7 +434,9 @@ interface PaymentRequiredEnvelope {
     readonly authorization?: { readonly required: readonly AuthorizationRequirement[]; };
     readonly code: "PAYMENT_REQUIRED";
     readonly message: string;
+    readonly offers?: ReadonlyArray<{ readonly provider: PaymentMethodName; readonly version: string; readonly amount: DecimalAmount; readonly currency: string; readonly destination?: string; readonly network?: string; readonly asset?: string; readonly expiresAt?: IsoTimestamp; readonly accepts: readonly Readonly<Record<string, unknown>>[]; readonly envelope?: Readonly<Record<string, unknown>>; }>;
     readonly payment: { readonly provider: PaymentMethodName; readonly version: string; readonly amount: DecimalAmount; readonly currency: string; readonly destination?: string; readonly network?: string; readonly asset?: string; readonly expiresAt?: IsoTimestamp; readonly accepts: readonly Readonly<Record<string, unknown>>[]; readonly envelope?: Readonly<Record<string, unknown>>; };
+    readonly reason?: string;
     readonly requestId: string;
     readonly resourceId: string;
     readonly status: "payment-required";
@@ -443,6 +445,8 @@ interface PaymentRequiredEnvelope {
 interface PaymentRequiredOutcome {
     readonly authorization?: ReadonlyArray<AuthorizationRequirement>;
     readonly kind: "payment-required";
+    readonly offers?: ReadonlyArray<PaymentRequirement>;
+    readonly reason?: string;
     readonly requestId: string;
     readonly requirement: PaymentRequirement;
     readonly resourceId: string;

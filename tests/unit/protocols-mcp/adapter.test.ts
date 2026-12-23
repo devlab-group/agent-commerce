@@ -79,6 +79,20 @@ describe('buildInputSchema', () => {
     },
   );
 
+  it('describes each rail and its _meta key when the resource lists several', () => {
+    const resource = { ...UNGATED_RESOURCE, paymentMethods: ['mpp', 'x402'] as const };
+    const schema = buildInputSchema(resource) as { properties: Record<string, unknown> };
+
+    expect(schema.properties['_payment']).toEqual({
+      type: 'string',
+      description:
+        'MPP credential (the full "Authorization: Payment ..." value) for the challenge in a previous payment-required response. Or: x402 payment proof (base64 PAYMENT-SIGNATURE value) for a previous payment-required response. Omit it when the client sends the proof in _meta.',
+    });
+    expect(buildToolDescription(resource)).toContain(
+      'Requires one payment proof, mpp in _meta["org.paymentauth/credential"] or x402 in _meta["x402/payment"], or either in the "_payment" argument, built from',
+    );
+  });
+
   it('describes a generic proof when the paid resource names no payment method', () => {
     const resource = { ...UNGATED_RESOURCE, paymentMethods: [] };
     const schema = buildInputSchema(resource) as { properties: Record<string, unknown> };

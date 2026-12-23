@@ -3,6 +3,7 @@
  * buyer client. Pays once, checks chain evidence, response and receipt, then
  * verifies that replay does not deliver twice.
  */
+import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import type { KeyPairString } from '@near-js/crypto';
 import { x402Client, x402HTTPClient } from '@x402/core/client';
@@ -32,16 +33,25 @@ import { planSmoke, type SmokeKind, type SmokeSettings, type SmokeTarget } from 
 
 const RESOURCE_ID = 'smoke_report';
 const SETTLE_TIMEOUT_MS = 600_000;
+const MPP_CHALLENGE_SECRET = randomBytes(32).toString('hex');
+
+// Base Sepolia resources offer MPP first, which shows that the buyer's proof
+// selects x402 rather than the order of the list
+const railsOf = (target: SmokeTarget): readonly string[] =>
+  target.network === 'eip155:84532' ? ['mpp', 'x402'] : ['x402'];
 
 type FacilitatorAuth = Extract<SmokeSettings['facilitator'], { type: 'remote' }>['auth'];
 
-// What an operator writes for this target: the network's default USDC and a USD price
+// What an operator writes for this target: the network's default USDC, priced in
+// USD, or in USDC where the resource also offers MPP
 function smokeConfig(
   target: SmokeTarget,
   settings: SmokeSettings,
   facilitator: { readonly url: string; readonly auth: FacilitatorAuth },
   allowMainnet = true,
 ): Record<string, unknown> {
+  const rails = railsOf(target);
+  const besideMpp = rails.includes('mpp');
   return {
     version: 1,
     merchant: {
@@ -56,9 +66,13 @@ function smokeConfig(
       [RESOURCE_ID]: {
         name: 'Smoke report',
         backend: { type: 'http', method: 'GET', url: 'http://merchant.invalid/api/report' },
-        pricing: { type: 'fixed', amount: settings.amount, currency: 'USD' },
+        pricing: {
+          type: 'fixed',
+          amount: settings.amount,
+          currency: besideMpp ? 'USDC' : 'USD',
+        },
         expose: ['http'],
-        payments: ['x402'],
+        payments: rails,
       },
     },
     payments: {
@@ -80,6 +94,22 @@ function smokeConfig(
             }
           : {}),
       },
+      ...(besideMpp
+        ? {
+            mpp: {
+              enabled: true,
+              network: target.network,
+              rpcUrl: settings.rpcUrl,
+              asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+              assetName: 'USDC',
+              assetVersion: '2',
+              recipient: settings.payTo,
+              realm: `${target.id}-smoke`,
+              challengeSecret: MPP_CHALLENGE_SECRET,
+              facilitator: { mode: 'remote', url: facilitator.url, auth: facilitator.auth },
+            },
+          }
+        : {}),
     },
   };
 }
@@ -217,6 +247,9 @@ function defineTarget(kind: SmokeKind, target: SmokeTarget, settings: SmokeSetti
         // 1. The unpaid request gets the challenge
         const unpaid = await invoke();
         expect(unpaid.statusCode).toBe(402);
+        const mppChallenge = unpaid.headers['www-authenticate'];
+        if (railsOf(target).includes('mpp')) expect(mppChallenge).toMatch(/^Payment /);
+        else expect(mppChallenge).toBeUndefined();
         const offered: PaymentRequired = new x402HTTPClient(
           new x402Client(),
         ).getPaymentRequiredResponse((name) => unpaid.headers[name.toLowerCase()] as string);
@@ -285,7 +318,11 @@ function defineTarget(kind: SmokeKind, target: SmokeTarget, settings: SmokeSetti
           (receipt) => receipt.payment?.externalReference === settlement.transaction,
         );
         expect(settled).toHaveLength(1);
-        expect(settled[0]?.payment).toMatchObject({ status: 'settled', network: target.network });
+        expect(settled[0]?.payment).toMatchObject({
+          provider: 'x402',
+          status: 'settled',
+          network: target.network,
+        });
         expect(settled[0]?.backendStatus).toBe(200);
 
         // 6. The same payment again moves nothing and delivers nothing
@@ -297,12 +334,16 @@ function defineTarget(kind: SmokeKind, target: SmokeTarget, settings: SmokeSetti
             (receipt) => receipt.payment?.externalReference === settlement.transaction,
           ),
         ).toHaveLength(1);
+        expect(await store.listPaymentAttempts()).toMatchObject([
+          { provider: 'x402', status: 'settled' },
+        ]);
 
         // 7. A record of what ran, without secrets
         const record = {
           target: target.id,
           network: target.network,
           family: target.family,
+          offered: railsOf(target),
           method: target.family === 'evm' ? (target.assetTransferMethod ?? 'eip3009') : 'exact',
           asset: offer.asset,
           amount: amount.toString(),
@@ -326,7 +367,8 @@ function defineTarget(kind: SmokeKind, target: SmokeTarget, settings: SmokeSetti
 
     it('never logged a key or a credential', () => {
       const haystack = logged.join('\n');
-      for (const secret of settings.secrets) expect(haystack).not.toContain(secret);
+      for (const secret of [...settings.secrets, MPP_CHALLENGE_SECRET])
+        expect(haystack).not.toContain(secret);
     });
   });
 }

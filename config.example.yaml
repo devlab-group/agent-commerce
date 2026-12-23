@@ -203,7 +203,9 @@ payments:
 
   # MPP (charge, evm, EIP-3009) is experimental and disabled by default. It
   # settles through an x402 facilitator and can reuse the local values above.
-  # MPP resources use USDC; [x402, mpp] selects the first enabled rail.
+  # Use USDC for MPP pricing. With both rails enabled, `payments: [x402, mpp]`
+  # lets the buyer choose a rail. Use the same network kind for both rails
+  # (local, testnet, or mainnet).
   #
   # mpp:
   #   enabled: true

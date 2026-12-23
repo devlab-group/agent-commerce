@@ -10,7 +10,7 @@ import { CommerceError, type CommerceErrorCode, isCommerceError } from '../error
 import { isRecord } from '../is-record';
 import type { AuthorizationRequirement, AuthorizationSubmission } from './authorization';
 import type { DecimalAmount, IsoTimestamp, PaymentMethodName } from './common';
-import type { PaymentSubmission } from './payment';
+import type { PaymentRequirement, PaymentSubmission } from './payment';
 import type { DeliveredOutcome, PaymentRequiredOutcome } from './request';
 import type { CommerceResource } from './resource';
 
@@ -37,9 +37,9 @@ export const PAYMENT_RESPONSE_HEADER = 'payment-response';
  * Reserved input property carrying an authorization proof, the counterpart of
  * {@link PAYMENT_INPUT_FIELD}.
  *
- * `_payment` is a bare string whose method is taken from the resource's first
- * payment method. This field is a `{ method, payload }` object, because the
- * method of a security control should be stated, not inferred.
+ * The adapter infers the rail for a bare `_payment` string. The
+ * `_authorization` object requires `method` and `payload` so the caller
+ * explicitly names the authorization method.
  */
 export const AUTHORIZATION_INPUT_FIELD = '_authorization';
 
@@ -158,6 +158,13 @@ export interface PaymentRequiredEnvelope {
     readonly envelope?: Readonly<Record<string, unknown>>;
   };
   /**
+   * Mirrors the outcome's `offers` in the same shape as `payment`, which is
+   * also the first entry
+   */
+  readonly offers?: readonly PaymentRequiredEnvelope['payment'][];
+  /** The outcome's reason when the submitted proof did not match an offer */
+  readonly reason?: string;
+  /**
    * Present only when the resource also requires an authorization proof, so a
    * client learns before it spends anything that paying alone will not get the
    * resource delivered. A client that ignores the field sees the plain
@@ -237,28 +244,38 @@ export function toDeliverySummary(outcome: DeliveredOutcome): DeliverySummary {
 export function toPaymentRequiredEnvelope(
   outcome: PaymentRequiredOutcome,
 ): PaymentRequiredEnvelope {
-  const r = outcome.requirement;
+  const { requirement: r, offers } = outcome;
+  const proof =
+    offers !== undefined
+      ? `payment proof for one of: ${offers.map((offer) => offer.provider).join(', ')}`
+      : `${r.provider} payment proof`;
   return {
     status: 'payment-required',
     code: 'PAYMENT_REQUIRED',
     requestId: outcome.requestId,
     resourceId: outcome.resourceId,
-    message: `Payment of ${r.amount} ${r.currency} is required for resource "${outcome.resourceId}". Retry with a ${r.provider} payment proof.`,
-    payment: {
-      provider: r.provider,
-      version: r.challenge.version,
-      amount: r.amount,
-      currency: r.currency,
-      ...(r.destination !== undefined ? { destination: r.destination } : {}),
-      ...(r.network !== undefined ? { network: r.network } : {}),
-      ...(r.asset !== undefined ? { asset: r.asset } : {}),
-      ...(r.expiresAt !== undefined ? { expiresAt: r.expiresAt } : {}),
-      accepts: r.challenge.accepts,
-      ...(r.challenge.envelope !== undefined ? { envelope: r.challenge.envelope } : {}),
-    },
+    message: `Payment of ${r.amount} ${r.currency} is required for resource "${outcome.resourceId}". Retry with a ${proof}.`,
+    payment: toEnvelopePayment(r),
+    ...(offers !== undefined ? { offers: offers.map(toEnvelopePayment) } : {}),
+    ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
     ...(outcome.authorization !== undefined && outcome.authorization.length > 0
       ? { authorization: { required: outcome.authorization } }
       : {}),
+  };
+}
+
+function toEnvelopePayment(r: PaymentRequirement): PaymentRequiredEnvelope['payment'] {
+  return {
+    provider: r.provider,
+    version: r.challenge.version,
+    amount: r.amount,
+    currency: r.currency,
+    ...(r.destination !== undefined ? { destination: r.destination } : {}),
+    ...(r.network !== undefined ? { network: r.network } : {}),
+    ...(r.asset !== undefined ? { asset: r.asset } : {}),
+    ...(r.expiresAt !== undefined ? { expiresAt: r.expiresAt } : {}),
+    accepts: r.challenge.accepts,
+    ...(r.challenge.envelope !== undefined ? { envelope: r.challenge.envelope } : {}),
   };
 }
 
@@ -380,11 +397,11 @@ export function parseAuthorizationHeader(
  * protocols that carry them in the input object (MCP tool arguments, A2A
  * message data). HTTP carries both in headers.
  *
- * A payment proof is labeled with the resource's first payment method.
- * `createGateway` puts provider-backed methods first so the label matches the
- * pipeline's selection; a custom registry must keep that order. A resource with
- * no payment method gets no payment proof, so the request reaches the pipeline
- * unpaid.
+ * The helper labels a nonempty `_payment` string with the resource's first
+ * payment method and leaves `payment` unset when the resource has no method.
+ * For a custom registry, list provider-backed methods. An adapter that accepts
+ * proofs for multiple rails must set `payment.method` to the rail identified by
+ * the proof or its carrier so the pipeline uses that provider.
  */
 export function extractReservedInputFields(
   rawInput: Record<string, unknown>,

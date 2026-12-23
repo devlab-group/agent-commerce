@@ -42,13 +42,14 @@ import {
   type CommerceResource,
   extractReservedInputFields,
   type HttpProtocolAdapter,
+  type PaymentMethodName,
   type PaymentSubmission,
   type ProtocolAdapterContext,
   toCommerceError,
 } from '../../core';
 import { toLogInfo } from '../../core/errors';
 import { isRecord } from '../../core/is-record';
-import { carrierOf } from '../../payments/carriers';
+import { labelFieldProof, mcpProofs, selectProof } from '../../payments/carriers';
 import { PACKAGE_VERSION } from '../../version';
 import { readCappedBody } from '../http';
 import { MCP_MODERN_PROTOCOL_REVISION, MCP_TOOL_NAME_PATTERN } from './constants';
@@ -349,13 +350,14 @@ class McpProtocolAdapter implements HttpProtocolAdapter {
     if (!resource) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool "${resourceId}".`);
     }
+    // Use the first listed rail's error format when the proof selects none
+    let rail: PaymentMethodName | undefined = resource.paymentMethods[0];
     try {
       const requestId = context.ids.next('mcp');
       const fields = extractReservedInputFields(rawArgs, resource, requestId);
       const { input, authorization } = fields;
-      // Client wrappers attach proofs in `_meta`; that proof takes priority
-      // over a possible `_payment` placeholder in the arguments
-      const payment = paymentFromMeta(meta, resource) ?? fields.payment;
+      const payment = paymentOf(meta, fields.payment, resource, requestId);
+      rail = resource.paymentMethods.find((method) => method === payment?.method) ?? rail;
       const request: CanonicalRequest = {
         requestId,
         resourceId,
@@ -391,7 +393,7 @@ class McpProtocolAdapter implements HttpProtocolAdapter {
     } catch (err) {
       const error = toCommerceError(err);
       context.logger.warn({ resourceId, err: toLogInfo(error) }, 'mcp adapter: execution failed');
-      return errorResult(error, resource.paymentMethods[0]);
+      return errorResult(error, rail);
     }
   }
 
@@ -498,14 +500,18 @@ async function writeWebResponse(response: Response, res: ServerResponse): Promis
   res.end();
 }
 
-// Read a proof from the selected rail's MCP `_meta` carrier
-function paymentFromMeta(
+// Let a wrapper's `_meta` proof for a listed rail take precedence over a
+// `_payment` placeholder in the arguments
+function paymentOf(
   meta: Record<string, unknown> | undefined,
+  field: PaymentSubmission | undefined,
   resource: CommerceResource,
+  requestId: string,
 ): PaymentSubmission | undefined {
-  const method = resource.paymentMethods[0];
-  const payload = carrierOf(method)?.mcp.proof(meta);
-  return payload !== undefined && method !== undefined ? { method, payload } : undefined;
+  const native = selectProof(mcpProofs(meta), resource, requestId);
+  return native !== undefined && resource.paymentMethods.includes(native.method)
+    ? native
+    : (labelFieldProof(field, resource) ?? native);
 }
 
 export function createMcpAdapter(options?: McpAdapterOptions): HttpProtocolAdapter {

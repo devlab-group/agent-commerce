@@ -82,21 +82,18 @@ export interface GatewayInstance {
   readonly server: FastifyInstance;
 }
 
-// Ingress labels a proof with `paymentMethods[0]`, while the pipeline selects
-// the first method backed by a provider. Move backed methods first, preserving
-// declared order within each group, so both paths select the same rail.
-function withProviderBackedMethodsFirst(
+// Routes and adapters use the distinct provider-backed methods in declared
+// order. Keep the full list for `PAYMENT_PROVIDER_UNAVAILABLE` if none has a provider.
+function withOfferedMethods(
   resource: CommerceResource,
   providers: readonly PaymentProvider[],
 ): CommerceResource {
-  const backed = (method: string) => providers.some((provider) => provider.name === method);
-  const ordered = [
-    ...resource.paymentMethods.filter(backed),
-    ...resource.paymentMethods.filter((method) => !backed(method)),
-  ];
-  return ordered.some((method, i) => method !== resource.paymentMethods[i])
-    ? { ...resource, paymentMethods: ordered }
-    : resource;
+  const offered = [...new Set(resource.paymentMethods)].filter((method) =>
+    providers.some((provider) => provider.name === method),
+  );
+  return offered.length === 0 || offered.length === resource.paymentMethods.length
+    ? resource
+    : { ...resource, paymentMethods: offered };
 }
 
 // Mark interrupted payment claims unresolved: a retry then returns 409 after a possible charge.
@@ -174,7 +171,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
 
   const resources = createResourceRegistry(
     options.config.resources.map((resource) =>
-      withProviderBackedMethodsFirst(resource, options.paymentProviders),
+      withOfferedMethods(resource, options.paymentProviders),
     ),
   );
   // Validate retry dependencies before accepting requests. Recover payment keys even

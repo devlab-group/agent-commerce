@@ -2,9 +2,12 @@
  * MPP on Base Sepolia: an mppx buyer paying through the gateway, settled by a
  * hosted x402 facilitator.
  *
- * It runs under the same rules as `base-sepolia.smoke.test.ts` and reuses its
+ * It runs under the same rules as `x402.smoke.test.ts` and reuses its
  * `X402_TESTNET_*` variables, because MPP settles through the same
  * facilitator. Without them it skips and names what is missing.
+ *
+ * The resource also offers x402, listed first, which shows that the buyer's
+ * credential selects MPP rather than the order of the list.
  */
 import { randomBytes } from 'node:crypto';
 import { Challenge, Credential, Receipt } from 'mppx';
@@ -64,10 +67,18 @@ function testnetConfig(): Record<string, unknown> {
         backend: { type: 'http', method: 'GET', url: 'http://merchant.invalid/api/report' },
         pricing: { type: 'fixed', amount: AMOUNT, currency: 'USDC' },
         expose: ['http'],
-        payments: ['mpp'],
+        payments: ['x402', 'mpp'],
       },
     },
     payments: {
+      x402: {
+        enabled: true,
+        network: NETWORK,
+        payTo: MERCHANT,
+        networks: { [NETWORK]: { rpcUrl: RPC_URL } },
+        maxTimeoutSeconds: 300,
+        facilitator: { mode: 'remote', url: FACILITATOR_URL, auth: { type: 'none' } },
+      },
       mpp: {
         enabled: true,
         rpcUrl: RPC_URL,
@@ -118,6 +129,7 @@ describeOrSkip('MPP on Base Sepolia - real settlement through a remote facilitat
   async function credential(): Promise<string> {
     const challenged = await invoke();
     expect(challenged.statusCode).toBe(402);
+    expect(challenged.headers['payment-required']).toBeDefined();
     const challenge = Challenge.deserialize(String(challenged.headers['www-authenticate']));
     const client = clientCharge({
       account: privateKeyToAccount(BUYER_KEY as `0x${string}`),
@@ -189,6 +201,9 @@ describeOrSkip('MPP on Base Sepolia - real settlement through a remote facilitat
       network: NETWORK,
       externalReference: receipt.reference,
     });
+    expect(await store.listPaymentAttempts()).toMatchObject([
+      { provider: 'mpp', status: 'settled' },
+    ]);
     const amountBaseUnits = parseCanonicalAmount(AMOUNT, 6);
     const after = await waitForBalances(query(), (snapshot) => snapshot.buyer < before.buyer);
     assertBalanceDelta(before, after, amountBaseUnits);

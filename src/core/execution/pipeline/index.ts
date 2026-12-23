@@ -7,11 +7,13 @@
  *    (INPUT_INVALID, or BACKEND_ERROR for an illegal configured header)
  * 3. resolve price
  * 4. free: straight to the backend
- * 5. paid: validate retry support, pick provider and resolve authorization
- *    providers, then check retry state for an exact proof resend. Otherwise
- *    createRequirement and return a challenge for a missing proof, or select
- *    the offer and verify the proof. Claim the retry key, which may also return
- *    a stored response, before reserving authorization and replay identities
+ * 5. for a paid request, validate retry support and resolve payment and
+ *    authorization providers. If the proof is missing or names an unoffered
+ *    rail, return the offers that could be built. Otherwise check for a stored
+ *    response to the same proof, then build the requirement, let the provider
+ *    select the offer if supported, and verify the proof on that rail. Claim
+ *    any retry key before reserving authorization and replay identities. The
+ *    claim can also return a stored response.
  * 6. settle before calling the backend, or call the backend first and settle
  *    only if it succeeds. Finalize authorization according to the outcome
  *    (BACKEND_TIMEOUT / BACKEND_ERROR)
@@ -36,8 +38,9 @@ import { validateBackendRequestShape } from '../backend-request';
 import { createFlow, type Flow, failuresOf } from '../journal';
 import { settlesAfterBackend } from '../settlement-order';
 import { compileJsonSchema, type Validator } from '../validation';
-import { createPaymentAdmission } from './admission';
+import { createPaymentAdmission, offeredProviders } from './admission';
 import { createAuthorizeAndReserve } from './authorization';
+import { withProvider } from './challenge';
 import {
   type AuthorizationHold,
   type CreateExecutionPipelineOptions,
@@ -156,16 +159,29 @@ export function createExecutionPipeline(
       );
     }
 
+    // When several rails have providers, label payment errors with the rail the proof names
+    const offered = offeredProviders(options.paymentProviders, resource.paymentMethods);
+    const chosen =
+      offered.length > 1
+        ? offered.find((provider) => provider.name === request.payment?.method)?.name
+        : undefined;
+    const named = (error: unknown) => (chosen !== undefined ? withProvider(error, chosen) : error);
+
     let settleArgs: SettleArgs | undefined;
     if (resource.pricing.type === 'fixed') {
-      const admission = await admitPayment(
-        flow,
-        request,
-        resource,
-        resource.pricing,
-        validInput,
-        pipelineStart,
-      );
+      let admission: Awaited<ReturnType<typeof admitPayment>>;
+      try {
+        admission = await admitPayment(
+          flow,
+          request,
+          resource,
+          resource.pricing,
+          validInput,
+          pipelineStart,
+        );
+      } catch (error) {
+        throw named(error);
+      }
       if (admission.kind !== 'admitted') return admission;
       settleArgs = admission.settleArgs;
     }
@@ -174,7 +190,7 @@ export function createExecutionPipeline(
       return await settleAndDeliver(flow, resource, validInput, settleArgs, pipelineStart);
     } catch (error) {
       if (settleArgs?.retry !== undefined) await retryGate.finishFailed(flow, settleArgs.retry);
-      throw error;
+      throw named(error);
     } finally {
       // Attempt the final journal step after settleAndDeliver returns or throws.
       // A failure is logged after the outcome and event snapshots are built, so

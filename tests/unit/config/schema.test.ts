@@ -10,6 +10,12 @@ import {
 import { compileJsonSchema, validateBackendRequestShape } from '../../../src/core/execution';
 import { validRawConfig } from './fixtures';
 
+const ARBITRUM_SEPOLIA = {
+  network: 'eip155:421614',
+  asset: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+  assetName: 'USD Coin',
+};
+
 // Asserts CONFIG_INVALID at `path`: `details.path` for a business rule, the
 // first issue's path for a shape error. A bare "it threw" also passes when an
 // unrelated defect earlier in the fixture fails first.
@@ -2497,6 +2503,74 @@ describe('payments.mpp', () => {
     });
   });
 
+  describe('beside x402 on one resource', () => {
+    const LOCAL = { network: 'eip155:31337' };
+    const TESTNET = { network: 'eip155:84532' };
+    const MAINNET = {
+      network: 'eip155:8453',
+      asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      assetName: 'USD Coin',
+      allowMainnet: true,
+      allowUnauthenticatedFacilitator: true,
+    };
+
+    // Add x402 to the MPP fixture and list both rails on `market_report` by default
+    function bothRails(
+      x402: Record<string, unknown>,
+      mpp: Record<string, unknown>,
+      payments = ['x402', 'mpp'],
+    ): Record<string, unknown> {
+      const raw = mppConfig(mpp);
+      (raw['payments'] as Record<string, unknown>)['x402'] = {
+        enabled: true,
+        rpcUrl: 'https://rpc.example/v2/key',
+        asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+        assetName: 'USDC',
+        assetVersion: '2',
+        assetDecimals: 6,
+        payTo: '0x1111111111111111111111111111111111111111',
+        maxTimeoutSeconds: 120,
+        facilitator: { mode: 'remote', url: 'https://facilitator.example' },
+        ...x402,
+      };
+      (raw['resources'] as { market_report: { payments: string[] } }).market_report.payments =
+        payments;
+      return raw;
+    }
+    const railsOf = (raw: Record<string, unknown>) =>
+      parseConfig(raw, {}).resources.find(({ id }) => id === 'market_report')?.paymentMethods;
+
+    it.each([
+      ['x402 on a mainnet and MPP on its default network', MAINNET, {}, 'mainnet', 'testnet'],
+      ['x402 on a testnet and MPP on a mainnet', TESTNET, MAINNET, 'testnet', 'mainnet'],
+      ['x402 on the local chain and MPP on a testnet', LOCAL, TESTNET, 'local', 'testnet'],
+    ])('refuses %s', (_label, x402, mpp, x402Kind, mppKind) => {
+      const error = expectConfigInvalid(
+        () => parseConfig(bothRails(x402, mpp), {}),
+        'resources.market_report.payments',
+      );
+      expect(error.details).toMatchObject({ x402: x402Kind, mpp: mppKind });
+    });
+
+    it.each([
+      ['the local chain', LOCAL, LOCAL],
+      ['one testnet', TESTNET, TESTNET],
+      ['two testnets', ARBITRUM_SEPOLIA, {}],
+      ['a mainnet', MAINNET, MAINNET],
+    ])('loads both rails on %s', (_label, x402, mpp) => {
+      expect(railsOf(bothRails(x402, mpp))).toEqual(['x402', 'mpp']);
+    });
+
+    it.each([
+      ['the resource lists x402 alone', {}, {}, ['x402']],
+      ['the resource lists MPP alone', {}, {}, ['mpp']],
+      ['x402 is disabled', { enabled: false }, {}, ['x402', 'mpp']],
+      ['MPP is disabled', {}, { enabled: false }, ['x402', 'mpp']],
+    ])('loads different kinds of network when %s', (_label, x402, mpp, payments) => {
+      expect(railsOf(bothRails({ ...MAINNET, ...x402 }, mpp, payments))).toEqual(payments);
+    });
+  });
+
   it('refuses an MPP resource priced in anything but USDC', () => {
     const raw = mppConfig();
     const report = (raw['resources'] as Record<string, Record<string, unknown>>)['market_report'];
@@ -2549,7 +2623,7 @@ describe('payments.mpp', () => {
     });
 
     it('carries one override to both rails when the resource names both', () => {
-      const raw = mppConfig();
+      const raw = mppConfig({ network: 'eip155:31337' });
       const mpp = (raw['payments'] as Record<string, unknown>)['mpp'];
       raw['payments'] = { ...(validRawConfig()['payments'] as Record<string, unknown>), mpp };
       (raw['resources'] as Record<string, Record<string, unknown>>)['market_report'] = {
@@ -2870,6 +2944,7 @@ describe('payments.x402.bazaar', () => {
     const raw = withBazaar(true);
     (raw['payments'] as Record<string, unknown>)['mpp'] = {
       enabled: true,
+      network: 'eip155:31337',
       rpcUrl: 'https://sepolia.example/v2/key',
       asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
       assetName: 'USDC',
@@ -2883,36 +2958,30 @@ describe('payments.x402.bazaar', () => {
     return raw;
   }
 
-  it('builds no URL or metadata for a resource served on MPP, and says which rail serves it', () => {
-    const config = parseConfig(withBothRails(['mpp', 'x402']), {});
+  it.each([[['x402', 'mpp']], [['mpp', 'x402']]])(
+    'builds URLs and metadata for a resource with payments %j, without a warning',
+    (payments) => {
+      const config = parseConfig(withBothRails(payments), {});
+
+      expect(Object.keys(config.payments.x402?.resourceUrls ?? {})).toEqual(['market_report']);
+      expect(Object.keys(config.payments.x402?.resourceBazaar?.['market_report'] ?? {})).toEqual([
+        'http',
+        'mcp',
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['only MPP listed', ['mpp'], true],
+    ['x402 disabled', ['x402', 'mpp'], false],
+  ])('builds neither with %s, without a warning', (_label, payments, x402Enabled) => {
+    const raw = withBothRails(payments);
+    (raw['payments'] as { x402: Record<string, unknown> }).x402['enabled'] = x402Enabled;
+    const config = parseConfig(raw, {});
 
     expect(config.payments.x402?.resourceUrls).toEqual({});
     expect(config.payments.x402?.resourceBazaar).toEqual({});
-    expect(warn.mock.calls).toEqual([
-      [
-        '[agent-commerce] resource "market_report" gets no Bazaar metadata: the gateway serves it on mpp, the first enabled rail in its payments, which issues no x402 challenge. Payment is unaffected.',
-      ],
-    ]);
-  });
-
-  it('builds both for a resource that lists x402 first, without a warning', () => {
-    const config = parseConfig(withBothRails(['x402', 'mpp']), {});
-
-    expect(Object.keys(config.payments.x402?.resourceUrls ?? {})).toEqual(['market_report']);
-    expect(Object.keys(config.payments.x402?.resourceBazaar?.['market_report'] ?? {})).toEqual([
-      'http',
-      'mcp',
-    ]);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('serves on x402, and builds both, when the MPP rail listed first is disabled', () => {
-    const raw = withBothRails(['mpp', 'x402']);
-    ((raw['payments'] as Record<string, unknown>)['mpp'] as Record<string, unknown>)['enabled'] =
-      false;
-    const config = parseConfig(raw, {});
-
-    expect(Object.keys(config.payments.x402?.resourceBazaar ?? {})).toEqual(['market_report']);
     expect(warn).not.toHaveBeenCalled();
   });
 });
@@ -3147,20 +3216,26 @@ describe('resource idempotency', () => {
       );
     });
 
-    it('accepts redelivery on an MPP resource', () => {
-      const idempotency = resource(mppResource({}), 'market_report')?.idempotency;
+    it('accepts redelivery on an MPP resource, without a warning', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const idempotency = resource(mppResource({}), 'market_report')?.idempotency;
 
-      expect(idempotency?.redelivery).toEqual({ retentionHours: 24, required: false });
+        expect(idempotency?.redelivery).toEqual({ retentionHours: 24, required: false });
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     });
 
-    // The flag applies to x402 only, and the gateway serves a resource on the
-    // first enabled rail it lists: an enabled MPP listed first leaves it unused
+    // The flag requires a retry key on x402. Buyers can omit it on MPP.
     it.each([
       [['mpp', 'x402'], true, 1],
-      [['x402', 'mpp'], true, 0],
+      [['x402', 'mpp'], true, 1],
       [['mpp', 'x402'], false, 0],
+      [['x402'], true, 0],
     ])(
-      'with payments %j and MPP enabled %s, warns %i time(s) that required has no effect',
+      'with payments %j and MPP enabled %s, warns %i time(s) that required does not bind MPP',
       (payments, mppEnabled, warnings) => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
@@ -3172,11 +3247,10 @@ describe('resource idempotency', () => {
           (resources['market_report'] as Record<string, unknown>)['payments'] = payments;
 
           expect(resource(raw, 'market_report')?.idempotency?.redelivery?.required).toBe(true);
-          const calls = warn.mock.calls.filter(([message]) =>
-            String(message).includes('redelivery.required'),
-          );
-          expect(calls.map(([message]) => String(message).includes('serves it on mpp'))).toEqual(
-            Array(warnings).fill(true),
+          expect(warn.mock.calls).toEqual(
+            Array(warnings).fill([
+              '[agent-commerce] Resource "market_report" sets idempotency.redelivery.required, which applies to x402 only. A buyer that pays with MPP can omit the retry key.',
+            ]),
           );
         } finally {
           warn.mockRestore();
@@ -3193,6 +3267,7 @@ describe('resource idempotency', () => {
         ...(keepX402 ? (raw['payments'] as Record<string, unknown>) : {}),
         mpp: {
           enabled: true,
+          network: 'eip155:31337',
           rpcUrl: 'https://sepolia.example/v2/key',
           asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
           assetName: 'USDC',

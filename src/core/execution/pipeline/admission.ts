@@ -9,7 +9,13 @@ import type {
   PaymentRequiredOutcome,
 } from '../../domain/request';
 import type { CommerceResource, Pricing } from '../../domain/resource';
-import { CommerceError, describeError, isCommerceError, toCommerceError } from '../../errors';
+import {
+  CommerceError,
+  describeError,
+  isCommerceError,
+  toCommerceError,
+  toLogInfo,
+} from '../../errors';
 import { type Flow, inputDigest, newTransaction } from '../journal';
 import { paidOperationKey } from '../merchant-key';
 import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
@@ -18,6 +24,9 @@ import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
 import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
 import { assertSettlementOrder, lifecycleOf } from './lifecycle';
 import { assertRetrySupport, type RetryGate } from './retry';
+
+// Time to wait for each offer when building a challenge for several rails
+const OFFER_DEADLINE_MS = 3_000;
 
 /** A verified payment whose authorization and replay identity are reserved */
 export interface AdmittedPayment {
@@ -35,8 +44,9 @@ export type AdmitPayment = (
 ) => Promise<PaymentRequiredOutcome | DeliveredOutcome | AdmittedPayment>;
 
 /**
- * Build payment admission. Return a challenge, a stored retry response or
- * verified claims for delivery; failures throw.
+ * Create the admission step for paid requests. It returns a challenge, a stored
+ * retry response, or a verified payment ready for delivery. It throws on
+ * failure. A proof for an offered rail uses that provider alone.
  */
 export function createPaymentAdmission(
   ctx: PipelineContext,
@@ -53,8 +63,8 @@ export function createPaymentAdmission(
       options.deployment,
       request.requestId,
     );
-    const provider = pickProvider(options.paymentProviders, resource.paymentMethods);
-    if (!provider) {
+    const offered = offeredProviders(options.paymentProviders, resource.paymentMethods);
+    if (offered.length === 0) {
       throw new CommerceError(
         'PAYMENT_PROVIDER_UNAVAILABLE',
         `No enabled payment provider for resource "${resource.id}"`,
@@ -74,6 +84,68 @@ export function createPaymentAdmission(
       request.requestId,
     );
 
+    const ids = { requestId: request.requestId, resourceId: resource.id };
+    const createRequirement = async (provider: PaymentProvider): Promise<PaymentRequirement> => {
+      let requirement: PaymentRequirement;
+      try {
+        requirement = await provider.createRequirement({
+          requestId: request.requestId,
+          resource,
+          amount: pricing.amount,
+          currency: pricing.currency,
+          requestedAt: options.clock.nowIso(),
+          input: validInput,
+          protocol: request.protocol,
+          // Transport facts a rail may bind into its challenge, such as a body digest
+          ...(request.metadata !== undefined ? { metadata: request.metadata } : {}),
+        });
+      } catch (error) {
+        throw isCommerceError(error)
+          ? error
+          : new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment provider is unavailable', {
+              ...ids,
+              cause: error,
+            });
+      }
+      assertSettlementOrder(provider, requirement, ids);
+      return requirement;
+    };
+
+    const { payment } = request;
+    const provider =
+      payment !== undefined ? offered.find(({ name }) => name === payment.method) : undefined;
+    // Return the available offers when the buyer needs to select a rail
+    if (payment === undefined || provider === undefined) {
+      const offers = await buildOffers(offered, createRequirement, ids);
+      const reason = payment !== undefined ? { reason: 'payment_method_not_offered' } : {};
+      const several = offers.length > 1;
+      const data = {
+        ...(several ? { paymentProviders: offers.map((offer) => offer.provider) } : {}),
+        ...reason,
+      };
+      await safeEmit(
+        buildEvent(flow, {
+          type: 'payment.required',
+          resourceId: resource.id,
+          adapter: request.protocol,
+          paymentProvider: offers[0].provider,
+          ...(Object.keys(data).length > 0 ? { data } : {}),
+        }),
+      );
+      return {
+        kind: 'payment-required',
+        requestId: request.requestId,
+        transactionId: flow.transactionId,
+        resourceId: resource.id,
+        requirement: offers[0],
+        ...(several ? { offers } : {}),
+        ...reason,
+        ...(authProviders.length > 0
+          ? { authorization: authProviders.map((p) => p.requirement) }
+          : {}),
+      };
+    }
+
     const retry = await retryGate.open(
       flow,
       resource,
@@ -84,53 +156,7 @@ export function createPaymentAdmission(
     );
     if (retry?.kind === 'delivered') return retry;
 
-    let requirement: PaymentRequirement;
-    try {
-      requirement = await provider.createRequirement({
-        requestId: request.requestId,
-        resource,
-        amount: pricing.amount,
-        currency: pricing.currency,
-        requestedAt: options.clock.nowIso(),
-        input: validInput,
-        protocol: request.protocol,
-        // Transport facts a rail may bind into its challenge, such as a body digest
-        ...(request.metadata !== undefined ? { metadata: request.metadata } : {}),
-      });
-    } catch (error) {
-      throw isCommerceError(error)
-        ? error
-        : new CommerceError('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment provider is unavailable', {
-            requestId: request.requestId,
-            resourceId: resource.id,
-            cause: error,
-          });
-    }
-    const ids = { requestId: request.requestId, resourceId: resource.id };
-    assertSettlementOrder(provider, requirement, ids);
-
-    if (!request.payment) {
-      await safeEmit(
-        buildEvent(flow, {
-          type: 'payment.required',
-          resourceId: resource.id,
-          adapter: request.protocol,
-          paymentProvider: provider.name,
-        }),
-      );
-      return {
-        kind: 'payment-required',
-        requestId: request.requestId,
-        transactionId: flow.transactionId,
-        resourceId: resource.id,
-        requirement,
-        ...(authProviders.length > 0
-          ? { authorization: authProviders.map((p) => p.requirement) }
-          : {}),
-      };
-    }
-
-    const payment = request.payment;
+    let requirement = await createRequirement(provider);
 
     let verification: PaymentResult;
     try {
@@ -354,6 +380,39 @@ export function createPaymentAdmission(
     }
   };
 
+  // Keep offers that succeed in time, in the resource's declared order. If
+  // every offer fails or times out, throw the first rail's error.
+  async function buildOffers(
+    offered: readonly PaymentProvider[],
+    createRequirement: (provider: PaymentProvider) => Promise<PaymentRequirement>,
+    ids: { readonly requestId: string; readonly resourceId: string },
+  ): Promise<readonly [PaymentRequirement, ...PaymentRequirement[]]> {
+    const results = await Promise.allSettled(
+      offered.map((provider) => {
+        const offer = createRequirement(provider);
+        return offered.length > 1 ? withinOfferDeadline(offer, ids) : offer;
+      }),
+    );
+    const offers: PaymentRequirement[] = [];
+    const errors: unknown[] = [];
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'fulfilled') {
+        offers.push(result.value);
+        continue;
+      }
+      errors.push(result.reason);
+      if (offered.length > 1) {
+        options.logger.warn(
+          { ...ids, provider: offered[index]?.name, err: toLogInfo(result.reason) },
+          'Payment rail could not build its offer',
+        );
+      }
+    }
+    const [first, ...rest] = offers;
+    if (first === undefined) throw errors[0];
+    return [first, ...rest];
+  }
+
   // Keep the reserved payment attempt moving when the scorer throws
   async function scorePayment(
     scorer: PaymentScorer | undefined,
@@ -426,13 +485,33 @@ export function createPaymentAdmission(
   }
 }
 
-function pickProvider(
+// Stop waiting at the deadline and let the provider call finish. For x402,
+// this lets later requests use the cached `/supported` response.
+function withinOfferDeadline<T>(
+  offer: Promise<T>,
+  ids: { readonly requestId: string; readonly resourceId: string },
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new CommerceError(
+          'PAYMENT_PROVIDER_UNAVAILABLE',
+          `Payment rail built no offer within ${OFFER_DEADLINE_MS / 1000} s`,
+          ids,
+        ),
+      );
+    }, OFFER_DEADLINE_MS);
+  });
+  return Promise.race([offer, late]).finally(() => clearTimeout(timer));
+}
+
+/** Match distinct resource methods to providers in declared order */
+export function offeredProviders(
   providers: readonly PaymentProvider[],
   methods: readonly PaymentMethodName[],
-): PaymentProvider | undefined {
-  for (const method of methods) {
-    const found = providers.find((provider) => provider.name === method);
-    if (found) return found;
-  }
-  return undefined;
+): readonly PaymentProvider[] {
+  return [...new Set(methods)].flatMap(
+    (method) => providers.find((provider) => provider.name === method) ?? [],
+  );
 }

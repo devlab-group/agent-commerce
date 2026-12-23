@@ -23,7 +23,9 @@ list their settings in file headers.
 | `solana` (mainnet)       | `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` | none: `X402_SOLANA_MAINNET_FACILITATOR_URL` | no           |
 | `near` (mainnet)         | `near:mainnet`                            | the SDK's, started by the suite             | no           |
 
-Every target settles one payment in its network's default USDC, priced in `USD`.
+Every target settles one payment in its network's default USDC. On Base Sepolia,
+the x402 and MPP suites offer both rails on their resource and list the paying
+rail second, which shows that the buyer's proof selects it.
 
 Set `X402_SMOKE_TARGETS` to a comma-separated list for a release check:
 unknown targets or missing settings fail before signing, so the check cannot
@@ -115,5 +117,6 @@ and a NEAR sandbox; each check must reject an incorrect amount.
 | Route                                                                                                    | Status                                                      |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | x402 on Base Sepolia and Base, EIP-3009 and Permit2; Solana devnet and mainnet; NEAR testnet and mainnet | settled; the transactions are in the [README](../README.md) |
+| One Base Sepolia resource offering x402 and MPP, paid over each rail                                     | settled                                                     |
 | `arbitrum-sepolia`                                                                                       | smoke suite not yet run                                     |
 | Other built-in mainnets                                                                                  | no smoke target                                             |

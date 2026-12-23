@@ -28,30 +28,51 @@ without that header. `tools/list` is not paginated, so a `cursor` gets
 
 ## Payment over MCP
 
-A paid tool accepts a proof in the gateway's `_payment` argument or the
-selected rail's MCP `_meta` carrier. The latter lets x402 and MPP clients
-use their native payment format:
+A paid tool accepts a proof in the gateway's `_payment` argument or in the
+`_meta` field for an offered rail. Use `_meta` to send the proof in the rail's
+native MCP format.
 
 | Rail | Challenge                                                                                | Proof                                                                        | Delivered result                   |
 | ---- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- |
 | x402 | v2 `PaymentRequired` in `structuredContent`, `content[0].text` and `_meta["x402/error"]` | `_meta["x402/payment"]`, a `PaymentPayload` object or its base64 JSON string | `_meta["x402/payment-response"]`   |
 | MPP  | `_meta["org.paymentauth/payment-required"]` with the challenges                          | `_meta["org.paymentauth/credential"]`, a credential object                   | `_meta["org.paymentauth/receipt"]` |
 
-The x402 MCP transport defines an object proof. The gateway also emits challenges in
-`_meta["x402/error"]` and accepts base64 string proofs used by the `cloudflare/agents`
-client; that client has not been tested here. An undecodable string gets `PAYMENT_INVALID`
-and a fresh challenge. The MPP credential and receipt carriers follow
-`draft-payment-transport-mcp-00`.
+The x402 MCP transport defines an object proof. The gateway also puts
+challenges in `_meta["x402/error"]` and accepts the base64 string format used by
+`cloudflare/agents`. That client has yet to be tested here. For an offered x402
+rail, an undecodable `_meta["x402/payment"]` string gets `PAYMENT_INVALID` and a
+fresh challenge. The adapter ignores empty or whitespace-only strings in that
+field. MPP credentials and receipts follow `draft-payment-transport-mcp-00`.
 
-If both carriers are present, the rail's `_meta` proof wins. A placeholder
-in `_payment` therefore cannot break a client wrapper's paid retry. Tool
-descriptions and payment-required messages name both carriers.
+Tool descriptions and payment-required messages name both places to send a
+proof. A `_meta` proof for an offered rail takes precedence over `_payment`.
+This lets client wrappers supply a proof even when the arguments contain a
+placeholder.
 
-The MPP draft uses JSON-RPC errors `-32042` for challenges and `-32043` for
-refusals. This gateway puts both in tool-result `_meta`, which `mppx` accepts
-but the draft does not define. MCP `2026-07-28` reserves `-32042` for protocol
-use. The gateway reads payment `_meta` only inside `params` and does not
-advertise payment support in its capabilities.
+When both rails build an offer, the tool returns both challenges in the fields
+above. In the envelope, `payment` holds the first offer and `offers` lists both.
+
+- Each `_meta` key identifies its rail. If the adapter receives proofs for both
+  offered rails in `_meta`, it returns `INPUT_INVALID` with
+  `details.reason: multiple_payment_credentials` before verification.
+- With several rails, the adapter routes `_payment` by format before
+  verification. For x402, it decodes the string as base64 or base64url and
+  looks for a JSON object with an `x402Version` field. For MPP, it checks for
+  an opening `{` or a case-insensitive `Payment` prefix followed by whitespace.
+  Both checks allow leading whitespace. With one rail, the adapter forwards
+  `_payment` without checking the format.
+- If `_payment` has no unique match on a resource with several rails, the tool
+  returns the available challenges with `reason: payment_method_not_offered`.
+  The same applies if the only proof is in `_meta` for an unoffered rail.
+
+The MPP draft uses JSON-RPC `-32042` for challenges and `-32043` for refusals.
+The gateway puts both in tool-result `_meta`, a format that `mppx` accepts
+outside the draft's error mapping. MCP `2026-07-28` reserves `-32020` through
+`-32099` for its own codes. It explicitly bars `-32042` and leaves `-32043`
+undefined. See [MCP error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes).
+
+The gateway reads payment `_meta` only inside `params` and omits payment support
+from its capabilities.
 
 Without a proof, the tool returns `isError: true` and the gateway's payment-required
 envelope in `structuredContent`. For x402, the v2 `PaymentRequired` fields appear
@@ -90,9 +111,9 @@ and `envelope.challenges` holds the challenge objects. A `_payment` retry
 carries the complete `Authorization: Payment ...` credential.
 
 When the pipeline supplies a retry challenge, a 402 refusal includes it in
-the rail's format. The x402 challenge carries the reason in `error`, in both
-`structuredContent` and `_meta["x402/error"]`. MPP adds a `problem` with its
-problem type, a `detail` sentence and the reason token in `reason`. An x402
+the selected rail's format. The x402 challenge carries the reason in `error`
+in both `structuredContent` and `_meta["x402/error"]`. MPP adds a `problem` with
+its problem type, a `detail` sentence and the reason token in `reason`. An x402
 settlement failure or a backend failure after settlement also includes
 `_meta["x402/payment-response"]`. Every failure retains the gateway's error
 envelope in `structuredContent`.

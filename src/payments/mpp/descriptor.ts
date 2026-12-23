@@ -31,6 +31,8 @@ export const MPP_DESCRIPTOR: AdapterDescriptor = {
     'payment-receipt',
     // HTTP request bodies only; MCP and A2A carry the proof in the body
     'challenge-digest-binding',
+    // Lets HTTP clients move MPP to the front of a multi-offer challenge
+    'accept-payment',
   ],
   status: descriptorStatus(record),
   unsupported: exclusionNames(record),

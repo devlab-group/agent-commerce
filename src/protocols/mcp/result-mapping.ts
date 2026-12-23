@@ -19,8 +19,8 @@ import {
 } from '../../core';
 import { AUTHORIZATION_RECEIPT_META_KEY, authorizationReceiptOf } from '../../core/domain/wire';
 import { isRecord } from '../../core/is-record';
-import { carrierOf, type McpAnswer } from '../../payments/carriers';
-import { proofCarriers } from './tool-mapping';
+import { carrierOf, type McpAnswer, mcpChallenge } from '../../payments/carriers';
+import { proofInstructions } from './tool-mapping';
 
 function toRecord(value: object): Record<string, unknown> {
   return value as Record<string, unknown>;
@@ -64,14 +64,14 @@ function structuredError(
 
 function paymentRequiredResult(outcome: PaymentRequiredOutcome): CallToolResult {
   const envelope = toPaymentRequiredEnvelope(outcome);
-  const p = envelope.payment;
-  const answer: McpAnswer = carrierOf(p.provider)?.mcp.challenge(envelope) ?? {
-    structured: envelope,
-  };
+  const { payment: p, offers } = envelope;
+  const answer = mcpChallenge(envelope);
+  // Leave the destination out of the message when the buyer has several offers
+  const to = offers === undefined && p.destination !== undefined ? ` to ${p.destination}` : '';
+  const rails = (offers ?? [p]).map(({ provider }) => provider);
   return structuredError(
     toRecord(answer.structured),
-    // A challenge with several offers names no single destination
-    `Payment required: ${p.amount} ${p.currency}${p.destination !== undefined ? ` to ${p.destination}` : ''} for resource "${outcome.resourceId}". Retry with an ${p.provider} payment proof in ${proofCarriers(p.provider)}.`,
+    `Payment required: ${p.amount} ${p.currency}${to} for resource "${outcome.resourceId}". Retry with ${proofInstructions(rails)}.`,
     answer.meta,
   );
 }

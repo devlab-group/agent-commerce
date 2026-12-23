@@ -1,0 +1,283 @@
+{
+  "http": {
+    "status": 502,
+    "headers": {
+      "content-length": "439",
+      "content-type": "application/problem+json; charset=utf-8",
+      "payment-response": "eyJzdWNjZXNzIjpmYWxzZSwiZXJyb3JSZWFzb24iOiJ1bmV4cGVjdGVkX3NldHRsZV9lcnJvciIsInRyYW5zYWN0aW9uIjoiIiwibmV0d29yayI6ImVpcDE1NTo4NDUzMiIsInBheWVyIjoiMHgzQzQ0Q2REZEI2YTkwMGZhMmI1ODVkZDI5OWUwM2QxMkZBNDI5M0JDIn0="
+    },
+    "decodedHeaders": {
+      "payment-response": {
+        "success": false,
+        "errorReason": "unexpected_settle_error",
+        "transaction": "",
+        "network": "eip155:84532",
+        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+      }
+    },
+    "body": {
+      "json": {
+        "type": "https://paymentauth.org/problems/internal-payment-error",
+        "title": "Internal Payment Error",
+        "status": 502,
+        "detail": "Settlement could not be confirmed",
+        "code": "PAYMENT_SETTLEMENT_FAILED",
+        "message": "Settlement could not be confirmed",
+        "retryable": false,
+        "requestId": "req-2",
+        "resourceId": "mpp_then_x402",
+        "details": {
+          "provider": "mpp",
+          "settlementUncertain": true,
+          "network": "eip155:84532",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "mpp_then_x402",
+          "provider": "mpp",
+          "replayKey": "0x321292256d61cd5f9e76ead7a95b765fda42fef95454955508f06ef8108cfe3b",
+          "status": "settlement-uncertain",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "x402 provider: remote facilitator unreachable during settle()",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "settlement-uncertain"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_SETTLEMENT_FAILED\",\"message\":\"Settlement could not be confirmed\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"settlementUncertain\":true,\"network\":\"eip155:84532\",\"payer\":\"0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\"}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_SETTLEMENT_FAILED: Settlement could not be confirmed"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "PAYMENT_SETTLEMENT_FAILED",
+                "message": "Settlement could not be confirmed",
+                "retryable": false,
+                "requestId": "mcp-2",
+                "resourceId": "mpp_then_x402",
+                "details": {
+                  "provider": "mpp",
+                  "settlementUncertain": true,
+                  "network": "eip155:84532",
+                  "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "mcp-2",
+          "resourceId": "mpp_then_x402",
+          "provider": "mpp",
+          "replayKey": "0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4",
+          "status": "settlement-uncertain",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "x402 provider: remote facilitator unreachable during settle()",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "settlement-uncertain"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Settlement could not be confirmed"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_SETTLEMENT_FAILED",
+                      "message": "Settlement could not be confirmed",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "mpp_then_x402",
+                      "details": {
+                        "provider": "mpp",
+                        "settlementUncertain": true,
+                        "network": "eip155:84532",
+                        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-2",
+          "resourceId": "mpp_then_x402",
+          "provider": "mpp",
+          "replayKey": "0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4",
+          "status": "settlement-uncertain",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "rejectionReason": "x402 provider: remote facilitator unreachable during settle()",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "payment.rejected",
+          "data": {
+            "reason": "settlement-uncertain"
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required",
+          "data": {
+            "paymentProviders": [
+              "mpp",
+              "x402"
+            ]
+          }
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  }
+}

@@ -72,6 +72,8 @@ const FINALITY_BLOCKS = 65;
 type Flow = 'upfront' | 'authorization';
 // x402 EIP-3009 or Permit2; MPP EIP-3009
 type Rail = 'x402' | 'permit2' | 'mpp';
+// Use `both` to offer x402 EIP-3009 and MPP on each resource
+type Offered = Rail | 'both';
 type EvmChallenge = Parameters<ReturnType<typeof clientCharge>['createCredential']>[0]['challenge'];
 
 let anvil: AnvilHandle;
@@ -88,7 +90,7 @@ const merchant = {
 };
 
 interface Env {
-  readonly rail: Rail;
+  readonly rail: Offered;
   readonly config: GatewayConfig;
   readonly receipts: string;
   // Between the gateway and the facilitator
@@ -103,7 +105,7 @@ interface Invocation {
 }
 
 interface Gateway {
-  readonly rail: Rail;
+  readonly rail: Offered;
   readonly url: string;
   readonly store: SqliteReceiptStore;
   invoke(flow: Flow, headers?: Record<string, string>): Promise<Invocation>;
@@ -118,7 +120,8 @@ interface ReconcileJson {
   }[];
 }
 
-function rawConfig(dir: string, facilitatorUrl: string, rail: Rail): Record<string, unknown> {
+function rawConfig(dir: string, facilitatorUrl: string, rail: Offered): Record<string, unknown> {
+  const names = rail === 'both' ? ['x402', 'mpp'] : [rail === 'mpp' ? 'mpp' : 'x402'];
   const resource = (flow: Flow) => ({
     name: `Report, ${flow} flow`,
     input: {
@@ -130,41 +133,35 @@ function rawConfig(dir: string, facilitatorUrl: string, rail: Rail): Record<stri
     backend: { type: 'http', method: 'POST', url: `${merchantUrl}/report`, timeoutMs: 60_000 },
     pricing: { type: 'fixed', amount: '1.00', currency: 'USDC' },
     expose: ['http'],
-    payments: [rail === 'mpp' ? 'mpp' : 'x402'],
+    payments: names,
     paymentFlow: flow,
     idempotency: { merchantKey: true, redelivery: { retentionHours: 24 } },
   });
   const facilitator = { mode: 'remote', url: facilitatorUrl, auth: { type: 'none' } };
   const domain = { assetName: deployment.assetName, assetVersion: deployment.assetVersion };
-  const payments =
-    rail === 'mpp'
-      ? {
-          mpp: {
-            enabled: true,
-            network: NETWORK,
-            rpcUrl: anvil.rpcUrl,
-            asset: deployment.asset,
-            ...domain,
-            recipient: deployment.merchant.address,
-            realm: 'retry.e2e',
-            challengeSecret: SECRET,
-            facilitator,
-          },
-        }
-      : {
-          x402: {
-            enabled: true,
-            network: NETWORK,
-            rpcUrl: anvil.rpcUrl,
-            asset: deployment.asset,
-            // Permit2 offers omit the token domain because the buyer signs Permit2's domain
-            ...(rail === 'permit2' ? { assetTransferMethod: 'permit2' } : domain),
-            assetDecimals: deployment.assetDecimals,
-            payTo: deployment.merchant.address,
-            maxTimeoutSeconds: 60,
-            facilitator,
-          },
-        };
+  const mpp = {
+    enabled: true,
+    network: NETWORK,
+    rpcUrl: anvil.rpcUrl,
+    asset: deployment.asset,
+    ...domain,
+    recipient: deployment.merchant.address,
+    realm: 'retry.e2e',
+    challengeSecret: SECRET,
+    facilitator,
+  };
+  const x402 = {
+    enabled: true,
+    network: NETWORK,
+    rpcUrl: anvil.rpcUrl,
+    asset: deployment.asset,
+    // Permit2 offers omit the token's domain fields because the buyer signs in Permit2's domain
+    ...(rail === 'permit2' ? { assetTransferMethod: 'permit2' } : domain),
+    assetDecimals: deployment.assetDecimals,
+    payTo: deployment.merchant.address,
+    maxTimeoutSeconds: 60,
+    facilitator,
+  };
   return {
     version: 1,
     merchant: { id: 'retry-e2e', name: 'Retry E2E', publicBaseUrl: 'http://127.0.0.1:8080' },
@@ -175,11 +172,14 @@ function rawConfig(dir: string, facilitatorUrl: string, rail: Rail): Record<stri
       report_upfront: resource('upfront'),
       report_authorization: resource('authorization'),
     },
-    payments,
+    payments: {
+      ...(names.includes('x402') ? { x402 } : {}),
+      ...(names.includes('mpp') ? { mpp } : {}),
+    },
   };
 }
 
-async function stack(rail: Rail = 'x402'): Promise<Env> {
+async function stack(rail: Offered = 'x402'): Promise<Env> {
   const dir = mkdtempSync(join(tmpdir(), 'oac-retry-e2e-'));
   const facilitator = await startLoopbackFacilitator({
     evm: {
@@ -238,11 +238,17 @@ async function startGateway(env: Env): Promise<Gateway> {
 const decode = (value: unknown): Record<string, unknown> =>
   JSON.parse(Buffer.from(String(value), 'base64').toString('utf8'));
 
-// Answer a fresh challenge with ID for x402 or KEY for MPP
-async function paidHeaders(gateway: Gateway, flow: Flow): Promise<Record<string, string>> {
+// Build proof headers from a fresh challenge. x402 uses `ID`, and the MPP key
+// defaults to `KEY`.
+async function paidHeaders(
+  gateway: Gateway,
+  flow: Flow,
+  rail: Offered = gateway.rail,
+  mppKey = KEY,
+): Promise<Record<string, string>> {
   const unpaid = await gateway.invoke(flow);
   expect(unpaid.statusCode).toBe(402);
-  if (gateway.rail === 'mpp') {
+  if (rail === 'mpp') {
     const challenge = Challenge.deserialize(String(unpaid.headers['www-authenticate']));
     const client = clientCharge({
       account: privateKeyToAccount(deployment.buyer.privateKey),
@@ -252,7 +258,7 @@ async function paidHeaders(gateway: Gateway, flow: Flow): Promise<Record<string,
       challenge: challenge as unknown as EvmChallenge,
       context: {},
     });
-    return { authorization: String(credential), 'idempotency-key': KEY };
+    return { authorization: String(credential), 'idempotency-key': mppKey };
   }
   const required = decode(unpaid.headers[PAYMENT_REQUIRED_HEADER]) as unknown as PaymentRequired;
   const declared = required.extensions?.['payment-identifier'] as { info: object };
@@ -260,7 +266,7 @@ async function paidHeaders(gateway: Gateway, flow: Flow): Promise<Record<string,
     ...required.extensions,
     'payment-identifier': { ...declared, info: { ...declared.info, id: ID } },
   };
-  if (gateway.rail === 'x402') {
+  if (rail === 'x402') {
     const proof = await createPaymentProof({
       buyerPrivateKey: deployment.buyer.privateKey,
       accepts: required.accepts[0] as unknown as Record<string, unknown>,
@@ -370,6 +376,7 @@ function expectUnresolved(response: Invocation): void {
   });
   expect(response.headers['retry-after']).toBeUndefined();
   expect(response.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+  expect(response.headers['www-authenticate']).toBeUndefined();
 }
 
 function testClient() {
@@ -639,6 +646,69 @@ describe('one payment identifier across requests', () => {
       await testClient().revert({ id: snapshot });
     }
   });
+});
+
+describe('one retry key across rails', () => {
+  it.each([
+    ['x402', 'mpp'],
+    ['mpp', 'x402'],
+  ] as const)(
+    'the key of a purchase over %s redelivers it over %s, charging once',
+    async (first, second) => {
+      const env = await stack('both');
+      const gateway = await startGateway(env);
+      const headers = await paidHeaders(gateway, 'upfront', first, ID);
+      const before = await balances();
+
+      await loseResponse(gateway, 'upfront', headers);
+      const txHash = await expectOneCharge(before, gateway.store);
+      const response = await gateway.invoke(
+        'upfront',
+        await paidHeaders(gateway, 'upfront', second, ID),
+      );
+
+      expectRedelivered(response, txHash);
+      expect(merchant.keys).toHaveLength(1);
+      expect(settleCalls(env)).toBe(1);
+      assertBalanceDelta(before, await balances(), ONE_USDC);
+    },
+  );
+
+  it.each([
+    ['x402', 'mpp'],
+    ['mpp', 'x402'],
+  ] as const)(
+    'an uncertain %s purchase cannot be paid again over %s with the same key',
+    async (first, second) => {
+      const env = await stack('both');
+      const gateway = await startGateway(env);
+      const headers = await paidHeaders(gateway, 'upfront', first, ID);
+      const before = await balances();
+      const held = env.front.hold((path) => path === '/settle', { forward: true });
+
+      const paying = gateway.invoke('upfront', headers);
+      await held;
+      // Drop the response after settlement. Leave the proxy open so later
+      // requests can reach the facilitator.
+      env.front.drop();
+      const uncertain = await paying;
+
+      expect(uncertain.statusCode).toBe(502);
+      expect(uncertain.json()).toMatchObject({
+        code: 'PAYMENT_SETTLEMENT_FAILED',
+        details: { provider: first, settlementUncertain: true },
+      });
+      expectUnresolved(
+        await gateway.invoke('upfront', await paidHeaders(gateway, 'upfront', second, ID)),
+      );
+      expect(await gateway.store.listPaymentAttempts()).toMatchObject([
+        { provider: first, status: 'settlement-uncertain' },
+      ]);
+      expect(settleCalls(env)).toBe(1);
+      assertBalanceDelta(before, await balances(), ONE_USDC);
+      expect(merchant.keys).toEqual([]);
+    },
+  );
 });
 
 describe('a restart during settlement', () => {

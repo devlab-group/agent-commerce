@@ -70,11 +70,12 @@ newline, and the error names the header but never prints its value. A
 configured header wins over the same header that ACP forwards from the agent;
 see [Headers sent to the merchant](protocols/acp.md#headers-sent-to-the-merchant).
 
-`payments` orders the rails a paid resource accepts. The gateway selects the
-first enabled rail in that order; it does not let each request choose a rail or
-fall back after a failure. Config load rejects a paid resource with no enabled
-listed rail. A resource can replace the x402 rail's offers with
-[its own](#a-resources-own-offers).
+`payments` lists a paid resource's rails in default challenge order. The
+gateway builds offers for the enabled rails. The buyer selects a rail by
+sending its proof, and a refusal on that rail ends the request. To sell on one
+rail, list just that rail. Config loading requires at least one listed rail
+to be enabled. A resource can also define
+[its own x402 offers](#a-resources-own-offers).
 
 `mimeType` names what the backend returns, such as `text/html` or
 `text/csv; header=present`. Each x402 challenge for the resource declares it as
@@ -798,10 +799,11 @@ payments:
 | MCP                | `<publicBaseUrl><protocols.mcp.mountPath>`  |
 | A2A                | `<publicBaseUrl><protocols.a2a.mountPath>`  |
 
-Requests without a URL mapping keep the `resource://` form. MPP challenges
-are unchanged, and a resource served on MPP gets no mapping. Enabling the
-option requires `merchant.publicBaseUrl` to be an http:// or https:// URL;
-otherwise config loading fails with `CONFIG_INVALID`.
+With x402 enabled, config loading builds these mappings for every resource
+that lists x402, including those that list MPP first. Each mapping applies to
+the x402 challenge for that surface. Without a mapping, x402 uses the
+`resource://` form. To enable this option, set `merchant.publicBaseUrl` to an
+`http://` or `https://` URL. Other values fail with `CONFIG_INVALID`.
 
 The URL parser writes each URL with a lowercase scheme and host and no default
 port. `agent-commerce export mcp-registry` uses the same form for the MCP
@@ -816,11 +818,11 @@ pay a new challenge. See [x402](protocols/x402.md#the-resource-url).
 
 ### Bazaar metadata
 
-Experimental and disabled by default. `bazaar.enabled: true` adds Bazaar
-discovery metadata to x402 challenges on HTTP and MCP for resources the
-gateway serves on x402: those whose first enabled rail in `payments` is `x402`.
-Enabling it requires `publicResourceUrl: true`; otherwise config loading fails
-with `CONFIG_INVALID`.
+Experimental and disabled by default. Set `bazaar.enabled: true` to add
+Bazaar discovery metadata to eligible x402 challenges on HTTP and MCP. This
+applies whether x402 is listed first or later in `payments`. Config loading
+requires `publicResourceUrl: true` when Bazaar is enabled and returns
+`CONFIG_INVALID` if that option is missing or disabled.
 
 ```yaml
 payments:
@@ -830,11 +832,9 @@ payments:
       enabled: true
 ```
 
-During config loading, omissions from HTTP/MCP metadata produce warnings with
-the resource id, affected surfaces and reason. A resource that lists `x402`
-behind an enabled `mpp` gets a warning that names the rail serving it.
-Omitting metadata leaves payment behavior unchanged.
-[x402](protocols/x402.md#bazaar-discovery-metadata) lists the rules.
+When config loading omits Bazaar metadata, it warns with the resource ID,
+affected surfaces, and reason. The buyer can still pay. See the
+[Bazaar metadata rules](protocols/x402.md#bazaar-discovery-metadata).
 
 Choose a facilitator whose `/supported` response lists `bazaar` among its
 extensions. Verify and settle forward metadata only to these remote
@@ -876,6 +876,12 @@ construction performs additional RPC/key safety checks as `x402 provider` and
 uses `payTo` for the MPP recipient in those messages. While
 `payments.mpp.enabled` is true, every paid resource that lists `mpp` must use
 the `USDC` currency label with at most 6 fractional digits.
+
+For a paid resource that lists both enabled rails, the x402 and MPP networks
+must both be local, both be testnets, or both be mainnets. Config loading
+rejects mismatches so a testnet offer cannot satisfy a mainnet price. MPP
+defaults to Base Sepolia. Set `payments.mpp.network` if x402 uses a local or
+mainnet network.
 
 On `eip155:8453`, `payments.mpp` uses the same
 [mainnet guardrails](#mainnet-guardrails) as x402. It requires
@@ -1081,10 +1087,11 @@ told you is ignored.
 `agent-commerce validate` fails on: unknown keys · missing required fields ·
 unsupported `version` · unresolved `${VAR}` · duplicate resource ids ·
 `pricing.type: dynamic` · a paid resource with no `payments` · a paid resource
-none of whose listed rails is enabled · `expose` values outside
-`[http, mcp, a2a, acp]` (UCP is planned, not supported) · `expose: [mcp]` while
-`protocols.mcp.enabled` is false (likewise `a2a` and `acp`) ·
-enabled A2A with no resource exposed through `a2a` · two enabled
+none of whose listed rails is enabled · a paid resource whose enabled x402 and
+MPP rails use different network kinds (local, testnet, or mainnet) · `expose`
+values outside `[http, mcp, a2a, acp]` (UCP is planned, not supported) ·
+`expose: [mcp]` while `protocols.mcp.enabled` is false (likewise `a2a` and
+`acp`) · enabled A2A with no resource exposed through `a2a` · two enabled
 protocol mounts that overlap · a mount that claims a route the gateway already
 serves, including the A2A Agent Card and ACP discovery paths · a
 `protocols.mcp.registry` value that breaks the field rules above · an ACP checkout
@@ -1103,10 +1110,10 @@ fixed-price, or with neither `merchantKey` nor `redelivery` · a
 characters other than horizontal tabs, or any character above U+00FF · a remote
 facilitator `url` with a query string or fragment.
 
-Validation exits non-zero for these errors. It warns without failing if
-`merchant.publicBaseUrl` is not an http(s) URL, or if
-`redelivery.required: true` is set on a resource whose first enabled rail is not
-x402.
+Validation exits nonzero for the errors above. On a configuration that otherwise
+loads, it warns if `merchant.publicBaseUrl` is not a valid HTTP or HTTPS URL.
+It also warns when a resource sets `redelivery.required: true` and lists enabled
+MPP. Buyers who pay with MPP can omit the retry key.
 
 ## Environment
 

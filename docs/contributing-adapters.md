@@ -30,8 +30,10 @@ A new name crosses the public contract and runtime wiring. After approval:
    The carrier reads proofs, formats challenges, receipts and refusals for HTTP
    and MCP, and provides MCP's proof instructions for tool discovery. The HTTP
    route handles `Cache-Control: no-store` on challenges and sends
-   `PAYMENT-RESPONSE` for settled payments. A2A already reads proofs from
-   `_payment` for the resource's first payment method.
+   `PAYMENT-RESPONSE` for settled payments. For resources with several rails,
+   MCP and A2A use the carrier's `claims` function to match a `_payment` string
+   to exactly one rail before verification. With one rail, the adapter passes
+   the string straight to the pipeline for that rail.
 5. If it has distinct optional dependencies, add the narrow subpath, build
    entry, package export, optional peer and the real-package check in
    `tests/unit/cli/packaging.test.ts`.
@@ -107,10 +109,12 @@ validation, authorization, payment, backend execution and receipts.
   defaults to a `GATEWAY_BUSY` envelope and a JSON-RPC 413, respectively.
   Never expose stack traces or internal errors.
 - For input-object protocols, call
-  `extractReservedInputFields(rawInput, resource, requestId)`. It removes and
-  parses `_payment` and `_authorization`, and labels a payment proof with the
-  resource's first payment method. The canonical HTTP invoke route parses both
-  carriers from headers.
+  `extractReservedInputFields(rawInput, resource, requestId)` to separate
+  `_payment` and `_authorization` from the resource input. The helper labels
+  a payment proof with the first method in `resource.paymentMethods`. If your
+  adapter accepts proofs for multiple rails, identify the rail from the proof
+  or its carrier and set `payment.method` before calling the pipeline. The
+  canonical HTTP invoke route reads payment and authorization proofs from headers.
 - Keep handler failures inside the adapter and report health through
   `health()`.
 - Pin `descriptor.supportedSpec` and list implemented `capabilities`. Derive

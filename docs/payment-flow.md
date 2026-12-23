@@ -62,10 +62,12 @@ charge before calling the backend. See [x402](protocols/x402.md).
 Over HTTP, x402 sends the challenge in the `402` body and base64
 `PAYMENT-REQUIRED` header, accepts the proof in `PAYMENT-SIGNATURE`, and returns
 the settlement result in `PAYMENT-RESPONSE`. MCP and A2A carry the same proof in
-the reserved `_payment` input field. MCP also accepts the selected rail's
-`_meta` carrier; see [Payment over MCP](protocols/mcp.md#payment-over-mcp). A2A
-also accepts the x402 extension's task metadata; see
+the reserved `_payment` input field. MCP also accepts proofs in each offered
+rail's `_meta` field, including `_meta["x402/payment"]` for x402. With the
+extension active, A2A accepts x402 proofs in task metadata. See
+[Payment over MCP](protocols/mcp.md#payment-over-mcp) and
 [x402 extension](protocols/a2a.md#x402-extension).
+
 With [ERC-8409 quotes](protocols/x402.md#erc-8409-signed-quotes) enabled, the
 challenge also carries a signed quote for each EVM offer.
 
@@ -87,6 +89,43 @@ MPP uses the same verification and replay checks, with these differences:
 
 Over HTTP, MPP uses `WWW-Authenticate`, `Authorization: Payment ...` and
 `Payment-Receipt`. See the complete [HTTP header table](protocols/http.md).
+
+## Choosing a rail
+
+Experimental. A resource can list several rails, as in `payments: [x402, mpp]`.
+The gateway tries to build an offer for each listed rail with a provider. When
+building a challenge for several rails, it waits up to 3 seconds per offer. It
+logs failures and timeouts at `warn` and returns the offers it built in time.
+
+Both rails charge the resource's price. If a resource lists both enabled
+rails, config loading requires matching network kinds (local, testnet, or
+mainnet). This keeps testnet offers out of mainnet-priced purchases. See
+[MPP configuration](configuration.md#paymentsmpp).
+
+The buyer selects a rail by sending its proof. After selection, a refusal ends
+the request and any retry challenge covers only the selected rail. See
+[HTTP](protocols/http.md), [MCP](protocols/mcp.md#payment-over-mcp), and
+[A2A](protocols/a2a.md) for where to send the proof.
+
+- By default, x402 settles after a successful backend call, while MPP settles
+  before the call. Set `paymentFlow` to change the order on either rail. See
+  [x402 payment flows](protocols/x402.md).
+- `redelivery.required` applies to x402, and Sharp Labs scores eligible x402
+  EIP-3009 payments. List only `x402` if the resource must require retry keys
+  or use Sharp Labs scoring for its purchases. See
+  [Sharp Labs](integrations/sharp-labs.md).
+- Pick the rail before requesting AP2 approval. The mandate's `payment_method`
+  must match the rail used for the proof.
+
+After an uncertain settlement, keep the original retry key. Starting a new
+purchase on the other rail can charge the buyer again. Over HTTP, the rails
+share `idempotency.redelivery` keys. Choose a value in the x402 `id` format and
+send it as the x402 `payment-identifier` `id` or the MPP `Idempotency-Key` header.
+
+Before the key expires, a fresh, valid proof can retrieve the stored response
+for the same payer and input. If the resource requires authorization, send the
+original submission. The gateway returns 409 if the first purchase is in flight
+or unresolved. See [Retry after a lost response](#retry-after-a-lost-response).
 
 ## Why the money cannot be redirected
 
@@ -182,9 +221,9 @@ the flow above.
 
 A key identifies one purchase of one resource with one input. Its row is
 scoped by `merchant.publicBaseUrl`, the resource and the key's hash. The
-fingerprint covers only the input digest. A fresh proof from the same payer
-can retrieve the response even if the network, asset or amount has changed,
-provided it verifies against a current offer.
+fingerprint covers only the input digest. The same payer can retrieve the
+response with a fresh proof that verifies against a current offer. Its rail,
+network, asset, and amount can differ from the original purchase.
 
 For a request with a proof and a key:
 

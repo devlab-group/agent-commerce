@@ -35,7 +35,8 @@
     { "name": "authorization-flow", "status": "experimental" },
     { "name": "upfront-flow", "status": "experimental" },
     { "name": "payment-receipt", "status": "experimental" },
-    { "name": "challenge-digest-binding", "status": "experimental" }
+    { "name": "challenge-digest-binding", "status": "experimental" },
+    { "name": "accept-payment", "status": "experimental" }
   ],
   "exclusions": [
     { "name": "methods other than evm" },
@@ -64,9 +65,19 @@
       "tests": ["tests/unit/payments-mpp/provider.test.ts"]
     },
     {
-      "summary": "Over MCP, payment errors are tool results with `isError` and the challenges in `_meta`, not the JSON-RPC errors the draft maps them to (-32042, -32043, -32602 and -32603).",
+      "summary": "The MPP draft maps payment errors to JSON-RPC codes `-32042`, `-32043`, `-32602`, and `-32603`. The gateway returns MCP tool results with `isError` and puts challenges in `_meta`. MCP `2026-07-28` reserves `-32020` through `-32099` for its own codes, explicitly bars `-32042`, and leaves `-32043` undefined. See [MCP error codes](https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes).",
       "spec": "draft-payment-transport-mcp-00",
       "tests": ["tests/integration/mcp-payment-bindings.test.ts"]
+    },
+    {
+      "summary": "When x402 comes first in a two-rail HTTP challenge, the 402 uses the gateway's JSON envelope. The MPP challenge is in `WWW-Authenticate`. A matching `Accept-Payment` preference for `evm/charge` with positive `q` moves MPP first and selects a Problem Details body.",
+      "spec": "draft-httpauth-payment-01 §8.1",
+      "tests": ["tests/unit/gateway/rail-selection.test.ts"]
+    },
+    {
+      "summary": "The draft requires a `WWW-Authenticate: Payment` challenge on a 402. On a resource with both rails, a 402 refusing an x402 proof uses only x402 payment headers. To get each available rail's challenge, send the request without a proof.",
+      "spec": "draft-httpauth-payment-01 §4.2; §4.4.2",
+      "tests": ["tests/unit/gateway/rail-selection.test.ts"]
     },
     {
       "summary": "An unpaid request that gets a 402 also stores a `resource.requested` event beside the challenge.",
