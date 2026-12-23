@@ -25,6 +25,9 @@ import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } fr
 import { assertSettlementOrder, lifecycleOf } from './lifecycle';
 import { assertRetrySupport, type RetryGate } from './retry';
 
+// Time to wait for each offer when building a challenge for several rails
+const OFFER_DEADLINE_MS = 3_000;
+
 /** A verified payment whose authorization and replay identity are reserved */
 export interface AdmittedPayment {
   readonly kind: 'admitted';
@@ -377,14 +380,19 @@ export function createPaymentAdmission(
     }
   };
 
-  // Keep successful offers in resource order so other rails remain usable
-  // after a failure. If all fail, throw the first rail's error.
+  // Keep offers that succeed in time, in the resource's declared order. If
+  // every offer fails or times out, throw the first rail's error.
   async function buildOffers(
     offered: readonly PaymentProvider[],
     createRequirement: (provider: PaymentProvider) => Promise<PaymentRequirement>,
     ids: { readonly requestId: string; readonly resourceId: string },
   ): Promise<readonly [PaymentRequirement, ...PaymentRequirement[]]> {
-    const results = await Promise.allSettled(offered.map(createRequirement));
+    const results = await Promise.allSettled(
+      offered.map((provider) => {
+        const offer = createRequirement(provider);
+        return offered.length > 1 ? withinOfferDeadline(offer, ids) : offer;
+      }),
+    );
     const offers: PaymentRequirement[] = [];
     const errors: unknown[] = [];
     for (const [index, result] of results.entries()) {
@@ -475,6 +483,27 @@ export function createPaymentAdmission(
       },
     );
   }
+}
+
+// Stop waiting at the deadline and let the provider call finish. For x402,
+// this lets later requests use the cached `/supported` response.
+function withinOfferDeadline<T>(
+  offer: Promise<T>,
+  ids: { readonly requestId: string; readonly resourceId: string },
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new CommerceError(
+          'PAYMENT_PROVIDER_UNAVAILABLE',
+          `Payment rail built no offer within ${OFFER_DEADLINE_MS / 1000} s`,
+          ids,
+        ),
+      );
+    }, OFFER_DEADLINE_MS);
+  });
+  return Promise.race([offer, late]).finally(() => clearTimeout(timer));
 }
 
 /** Match distinct resource methods to providers in declared order */

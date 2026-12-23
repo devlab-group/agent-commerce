@@ -94,8 +94,8 @@ Over HTTP, MPP uses `WWW-Authenticate`, `Authorization: Payment ...` and
 
 Experimental. A resource can list several rails, as in `payments: [x402, mpp]`.
 The gateway tries to build an offer for each listed rail with a provider. When
-several rails are available, it logs offer failures at `warn` and includes the
-successful offers in the challenge.
+building a challenge for several rails, it waits up to 3 seconds per offer. It
+logs failures and timeouts at `warn` and returns the offers it built in time.
 
 Both rails charge the resource's price. If a resource lists both enabled
 rails, config loading requires matching network kinds (local, testnet, or

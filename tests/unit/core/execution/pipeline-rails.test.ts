@@ -1,5 +1,5 @@
 // Challenge construction, proof routing, and retries on resources with several payment rails
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AuthorizationProvider,
   CanonicalRequest,
@@ -28,6 +28,7 @@ import {
 
 const stores: SqliteReceiptStore[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(stores.splice(0).map((store) => store.close()));
 });
 
@@ -216,6 +217,42 @@ describe('a challenge on a resource with several rails', () => {
     ]);
   });
 
+  it('leaves out a rail that has built no offer after 3 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { pipeline, warnings } = setup({
+      rails: { x402: { createRequirement: () => new Promise(() => {}) } },
+    });
+    const answered = vi.fn();
+    const running = challenged(pipeline.execute(request()));
+    void running.then(answered);
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    const outcome = await running;
+    expect(outcome.requirement.provider).toBe('mpp');
+    expect(outcome).not.toHaveProperty('offers');
+    expect(warnings).toEqual([
+      {
+        obj: expect.objectContaining({
+          provider: 'x402',
+          err: expect.objectContaining({ code: 'PAYMENT_PROVIDER_UNAVAILABLE' }),
+        }),
+        msg: 'Payment rail could not build its offer',
+      },
+    ]);
+  });
+
+  it('leaves no timer behind when every rail answers in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { pipeline } = setup();
+
+    await challenged(pipeline.execute(request()));
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("answers with the first rail's error when no rail can build an offer", async () => {
     const { pipeline } = setup({
       rails: {
@@ -294,6 +331,29 @@ describe('a proof on a resource with several rails', () => {
     expect(outcome.reason).toBe('payment_method_not_offered');
     expect(outcome.offers?.map((offer) => offer.provider)).toEqual(['x402', 'mpp']);
     expect(calls).toEqual(['x402.createRequirement', 'mpp.createRequirement']);
+  });
+
+  it.each([
+    ['the only rail of a resource', { methods: ['x402'] }, undefined, 'payment-required'],
+    ['the rail the proof selects', {}, proof('x402').payment, 'delivered'],
+  ] as const)('waits longer than 3 seconds for %s', async (_name, options, payment, kind) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { pipeline } = setup({
+      ...options,
+      rails: {
+        x402: {
+          createRequirement: async (ctx) => {
+            await new Promise((resolve) => setTimeout(resolve, 9_000));
+            return createFakePaymentProvider({ name: 'x402' }).createRequirement(ctx);
+          },
+        },
+      },
+    });
+
+    const running = pipeline.execute(request(payment !== undefined ? { payment } : {}));
+    await vi.advanceTimersByTimeAsync(9_000);
+
+    expect((await running).kind).toBe(kind);
   });
 
   it('does not fall back to another rail when the chosen one is unavailable', async () => {
