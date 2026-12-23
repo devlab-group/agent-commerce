@@ -344,6 +344,35 @@ describe('a proof on a resource with two rails', () => {
   });
 });
 
+describe('a blank PAYMENT-SIGNATURE', () => {
+  it.each(['', '  '])(
+    'does not count as a second proof beside an MPP credential: "%s"',
+    async (blank) => {
+      const { invoke, calls } = await start({ methods: ['mpp', 'x402'] });
+
+      const res = await invoke({ ...MPP_PROOF, [PAYMENT_HEADER]: blank });
+
+      expect(res.statusCode).toBe(200);
+      expect(calls).toEqual(['verify mpp Payment mpp-credential', 'settle mpp', 'backend']);
+    },
+  );
+
+  it.each([{ methods: ['mpp', 'x402'] }, { methods: ['x402'] }] as const)(
+    'gets the unpaid challenge of $methods, with no reason',
+    async ({ methods }) => {
+      const { invoke, calls } = await start({ methods });
+
+      const res = await invoke({ [PAYMENT_HEADER]: '' });
+
+      expect(res.statusCode).toBe(402);
+      const body = res.json();
+      expect([body.code, body.reason]).toEqual(['PAYMENT_REQUIRED', undefined]);
+      expect(res.headers[PAYMENT_REQUIRED_HEADER]).toBeDefined();
+      expect(calls).toEqual([]);
+    },
+  );
+});
+
 describe('a proof for a rail the resource does not offer', () => {
   it.each([
     { sent: 'mpp', methods: ['x402'], providers: ['x402', 'mpp'] },

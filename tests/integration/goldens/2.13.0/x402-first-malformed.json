@@ -213,7 +213,7 @@
                 "taskId": "<uuid>",
                 "parts": [
                   {
-                    "text": "invalid_payload"
+                    "text": "Payment of 0.01 USDC is required for resource \"x402_then_mpp\". Retry with a payment proof for one of: x402, mpp."
                   }
                 ]
               }
@@ -221,18 +221,40 @@
             "artifacts": [
               {
                 "artifactId": "a2a-artifact-1",
+                "name": "x402_then_mpp",
                 "parts": [
                   {
                     "data": {
-                      "status": "error",
-                      "code": "PAYMENT_INVALID",
-                      "message": "invalid_payload",
-                      "retryable": false,
+                      "status": "payment-required",
+                      "code": "PAYMENT_REQUIRED",
                       "requestId": "a2a-1",
                       "resourceId": "x402_then_mpp",
-                      "details": {
+                      "message": "Payment of 0.01 USDC is required for resource \"x402_then_mpp\". Retry with a payment proof for one of: x402, mpp.",
+                      "payment": {
                         "provider": "x402",
-                        "challenge": {
+                        "version": "2",
+                        "amount": "0.01",
+                        "currency": "USDC",
+                        "destination": "0x1111111111111111111111111111111111111111",
+                        "network": "eip155:84532",
+                        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "expiresAt": "2026-12-18T00:02:00.000Z",
+                        "accepts": [
+                          {
+                            "scheme": "exact",
+                            "network": "eip155:84532",
+                            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                            "amount": "10000",
+                            "payTo": "0x1111111111111111111111111111111111111111",
+                            "maxTimeoutSeconds": 120,
+                            "extra": {
+                              "name": "USDC",
+                              "version": "2",
+                              "assetTransferMethod": "eip3009"
+                            }
+                          }
+                        ],
+                        "envelope": {
                           "x402Version": 2,
                           "resource": {
                             "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
@@ -254,9 +276,124 @@
                               }
                             }
                           ]
+                        }
+                      },
+                      "offers": [
+                        {
+                          "provider": "x402",
+                          "version": "2",
+                          "amount": "0.01",
+                          "currency": "USDC",
+                          "destination": "0x1111111111111111111111111111111111111111",
+                          "network": "eip155:84532",
+                          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                          "expiresAt": "2026-12-18T00:02:00.000Z",
+                          "accepts": [
+                            {
+                              "scheme": "exact",
+                              "network": "eip155:84532",
+                              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "amount": "10000",
+                              "payTo": "0x1111111111111111111111111111111111111111",
+                              "maxTimeoutSeconds": 120,
+                              "extra": {
+                                "name": "USDC",
+                                "version": "2",
+                                "assetTransferMethod": "eip3009"
+                              }
+                            }
+                          ],
+                          "envelope": {
+                            "x402Version": 2,
+                            "resource": {
+                              "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                              "description": "Report paid with x402 or mpp",
+                              "mimeType": "application/json"
+                            },
+                            "accepts": [
+                              {
+                                "scheme": "exact",
+                                "network": "eip155:84532",
+                                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                                "amount": "10000",
+                                "payTo": "0x1111111111111111111111111111111111111111",
+                                "maxTimeoutSeconds": 120,
+                                "extra": {
+                                  "name": "USDC",
+                                  "version": "2",
+                                  "assetTransferMethod": "eip3009"
+                                }
+                              }
+                            ]
+                          }
                         },
-                        "reason": "invalid_payload"
-                      }
+                        {
+                          "provider": "mpp",
+                          "version": "draft-httpauth-payment-01",
+                          "amount": "0.01",
+                          "currency": "USDC",
+                          "destination": "0x1111111111111111111111111111111111111111",
+                          "network": "eip155:84532",
+                          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                          "expiresAt": "2026-12-18T00:05:00.000Z",
+                          "accepts": [
+                            {
+                              "expires": "2026-12-18T00:05:00.000Z",
+                              "id": "ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ",
+                              "intent": "charge",
+                              "method": "evm",
+                              "meta": {
+                                "resource": "x402_then_mpp"
+                              },
+                              "opaque": "eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ",
+                              "realm": "gateway.example",
+                              "request": {
+                                "amount": "10000",
+                                "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                                "methodDetails": {
+                                  "chainId": 84532,
+                                  "credentialTypes": [
+                                    "authorization"
+                                  ],
+                                  "decimals": 6,
+                                  "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                                },
+                                "recipient": "0x1111111111111111111111111111111111111111"
+                              }
+                            }
+                          ],
+                          "envelope": {
+                            "wwwAuthenticate": "Payment id=\"ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ\"",
+                            "challenges": [
+                              {
+                                "expires": "2026-12-18T00:05:00.000Z",
+                                "id": "ss5I5fIK4MvG1d8rPHGI67GFIRyCLLIultyRohH1pRQ",
+                                "intent": "charge",
+                                "method": "evm",
+                                "meta": {
+                                  "resource": "x402_then_mpp"
+                                },
+                                "opaque": "eyJyZXNvdXJjZSI6Ing0MDJfdGhlbl9tcHAifQ",
+                                "realm": "gateway.example",
+                                "request": {
+                                  "amount": "10000",
+                                  "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                                  "methodDetails": {
+                                    "chainId": 84532,
+                                    "credentialTypes": [
+                                      "authorization"
+                                    ],
+                                    "decimals": 6,
+                                    "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                                  },
+                                  "recipient": "0x1111111111111111111111111111111111111111"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "reason": "payment_method_not_offered"
                     },
                     "mediaType": "application/json"
                   }

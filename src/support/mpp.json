@@ -75,6 +75,11 @@
       "tests": ["tests/unit/gateway/rail-selection.test.ts"]
     },
     {
+      "summary": "The draft requires a `WWW-Authenticate: Payment` challenge on a 402. On a resource with both rails, a 402 refusing an x402 proof uses only x402 payment headers. To get each available rail's challenge, send the request without a proof.",
+      "spec": "draft-httpauth-payment-01 §4.2; §4.4.2",
+      "tests": ["tests/unit/gateway/rail-selection.test.ts"]
+    },
+    {
       "summary": "An unpaid request that gets a 402 also stores a `resource.requested` event beside the challenge.",
       "spec": "draft-httpauth-payment-01 §11.4",
       "tests": ["tests/unit/core/execution/pipeline.test.ts"]

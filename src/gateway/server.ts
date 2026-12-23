@@ -82,13 +82,13 @@ export interface GatewayInstance {
   readonly server: FastifyInstance;
 }
 
-// Keep provider-backed methods in declared order for routes and adapters.
-// If none has a provider, keep the list for `PAYMENT_PROVIDER_UNAVAILABLE`.
+// Routes and adapters use the distinct provider-backed methods in declared
+// order. Keep the full list for `PAYMENT_PROVIDER_UNAVAILABLE` if none has a provider.
 function withOfferedMethods(
   resource: CommerceResource,
   providers: readonly PaymentProvider[],
 ): CommerceResource {
-  const offered = resource.paymentMethods.filter((method) =>
+  const offered = [...new Set(resource.paymentMethods)].filter((method) =>
     providers.some((provider) => provider.name === method),
   );
   return offered.length === 0 || offered.length === resource.paymentMethods.length

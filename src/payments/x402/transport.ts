@@ -24,14 +24,23 @@ export const X402_MCP_PAYMENT_META_KEY = 'x402/payment';
 /** Challenge key read by the `cloudflare/agents` x402 MCP client */
 export const X402_MCP_ERROR_META_KEY = 'x402/error';
 
+/** Parse the proof's base64 or base64url JSON. Return `undefined` if parsing fails */
+export function decodeProofJson(proof: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(proof, 'base64').toString('utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Accept an object or base64 string from `x402/payment` and return the string
- * the provider decodes. An absent value returns undefined; other JSON
- * values are encoded for provider validation.
+ * Pass nonblank `x402/payment` strings through to the provider and base64-encode
+ * other non-null JSON values for validation. Null, missing, and blank values
+ * return `undefined`.
  */
 export function x402McpPaymentSubmission(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') return value.trim() === '' ? undefined : value;
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
 }
 
@@ -88,14 +97,17 @@ function refusalChallenge(error: CommerceError): Record<string, unknown> | undef
 
 /** Handle x402's HTTP payment headers and MCP payment metadata */
 export const X402_CARRIER: RailCarrier = {
-  // Match base64 or base64url characters after trimming whitespace
-  claims: (proof) => /^[\w+/=-]+$/.test(proof.trim()),
+  // Require `x402Version` in the decoded object to distinguish proofs from placeholders
+  claims(proof) {
+    const document = decodeProofJson(proof);
+    return isRecord(document) && 'x402Version' in document;
+  },
   http: {
-    // Pass Node's combined header value to the provider for validation
+    // Pass Node's combined header value to the provider if it has non-whitespace content
     proofs({ headers }) {
       const value = headers[PAYMENT_HEADER];
       const proof = Array.isArray(value) ? value[0] : value;
-      return proof !== undefined ? [proof] : [];
+      return proof !== undefined && proof.trim() !== '' ? [proof] : [];
     },
     challenge(envelope, headers) {
       const document = envelope.payment.envelope;

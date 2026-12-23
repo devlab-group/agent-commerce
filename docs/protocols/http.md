@@ -43,6 +43,7 @@ retry challenge. Other outcomes:
   `reason: payment_method_not_offered`. The pipeline skips verification. If the
   request also includes a single proof for an offered rail, the gateway uses
   that proof.
+- The gateway ignores an empty or whitespace-only `PAYMENT-SIGNATURE` header.
 - If the route recognizes more than one proof for offered rails, it returns
   400 `INPUT_INVALID` with `details.reason: multiple_payment_credentials`
   before verification. This includes two MPP `Payment` credentials.

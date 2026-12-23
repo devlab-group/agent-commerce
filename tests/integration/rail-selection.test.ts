@@ -26,6 +26,8 @@ const START = Date.parse('2026-12-23T00:00:00.000Z');
 const X402_DOCUMENT = { x402Version: 2, accepts: [{ scheme: 'exact' }] };
 const MPP_CHALLENGES = [{ id: 'challenge-1', method: 'evm', intent: 'charge' }];
 const X402_PROOF = 'eyJ4NDAyVmVyc2lvbiI6Mn0=';
+// Encodes `{"x402Version":2,"n":"~~???"}` in base64url with both `-` and `_`
+const X402_PROOF_URL = 'eyJ4NDAyVmVyc2lvbiI6MiwibiI6In5-Pz8_In0';
 const MPP_CREDENTIAL = { challenge: { id: 'challenge-1' }, payload: { type: 'authorization' } };
 const X402_META = { [X402_MCP_PAYMENT_META_KEY]: X402_PROOF };
 const MPP_META = { [MPP_MCP_CREDENTIAL_META_KEY]: MPP_CREDENTIAL };
@@ -336,6 +338,22 @@ describe('MCP _meta proofs beside other proofs', () => {
     expect(calls).toEqual(saleOver('mpp', JSON.stringify(MPP_CREDENTIAL)));
   });
 
+  it.each(['', '  '])('ignores a blank x402 _meta string "%s"', async (blank) => {
+    const { mcp, calls } = await start({ methods: ['mpp', 'x402'] });
+    const meta = { [X402_MCP_PAYMENT_META_KEY]: blank };
+
+    const alone = await mcp(meta);
+    expect(alone.structuredContent).toMatchObject({
+      code: 'PAYMENT_REQUIRED',
+      offers: [{ provider: 'mpp' }, { provider: 'x402' }],
+    });
+    expect(alone.structuredContent).not.toHaveProperty('reason');
+    expect(calls).toEqual([]);
+
+    expect((await mcp({ ...meta, ...MPP_META })).structuredContent).toEqual(PAID);
+    expect(calls).toEqual(saleOver('mpp', JSON.stringify(MPP_CREDENTIAL)));
+  });
+
   it('ignores a _meta proof for an unlisted rail beside one the resource lists', async () => {
     const { mcp, calls } = await start({ methods: ['x402'] });
 
@@ -376,14 +394,12 @@ describe('MCP _meta proofs beside other proofs', () => {
 describe.each(['mcp', 'a2a'] as const)('_payment over %s', (surface) => {
   it.each([
     ['base64', X402_PROOF, 'x402'],
-    ['base64url', 'ab-_12', 'x402'],
+    ['base64url', X402_PROOF_URL, 'x402'],
     ['base64 with whitespace around it', ` ${X402_PROOF}\n`, 'x402'],
     ['a Payment credential', 'Payment abc123', 'mpp'],
     ['a Payment credential in another case', 'payment abc123', 'mpp'],
     ['a JSON credential', JSON.stringify(MPP_CREDENTIAL), 'mpp'],
     ['a JSON credential after whitespace', ` ${JSON.stringify(MPP_CREDENTIAL)}`, 'mpp'],
-    // The word alone matches the base64 character check for x402
-    ['the word Payment', 'Payment', 'x402'],
   ] as const)('sells %s on its own rail in both orders', async (_form, proof, rail) => {
     for (const methods of ORDERS) {
       const running = await start({ methods });
@@ -395,19 +411,32 @@ describe.each(['mcp', 'a2a'] as const)('_payment over %s', (surface) => {
     }
   });
 
-  it.each(['<payment proof>', 'Bearer abc123', '"quoted"'])(
-    'answers %s, which no rail claims, with every offer and pays with none',
-    async (proof) => {
-      const running = await start();
+  it.each([
+    '<payment proof>',
+    'Bearer abc123',
+    '"quoted"',
+    // These values resemble encoded proofs but lack an x402 version field
+    'none',
+    'Payment',
+    btoa('null'),
+    btoa(JSON.stringify(MPP_CREDENTIAL)),
+  ])('answers %s, which no rail claims, with every offer and pays with none', async (proof) => {
+    const running = await start();
 
-      expect(await sendField(running, surface, proof)).toMatchObject({
-        code: 'PAYMENT_REQUIRED',
-        reason: 'payment_method_not_offered',
-        offers: [{ provider: 'x402' }, { provider: 'mpp' }],
-      });
-      expect(running.calls).toEqual([]);
-    },
-  );
+    expect(await sendField(running, surface, proof)).toMatchObject({
+      code: 'PAYMENT_REQUIRED',
+      reason: 'payment_method_not_offered',
+      offers: [{ provider: 'x402' }, { provider: 'mpp' }],
+    });
+    expect(running.calls).toEqual([]);
+  });
+
+  it('sells to an x402 proof when the resource lists x402 twice', async () => {
+    const running = await start({ methods: ['x402', 'x402'] });
+
+    expect(await sendField(running, surface, X402_PROOF)).toEqual(PAID);
+    expect(running.calls).toEqual(saleOver('x402', X402_PROOF));
+  });
 
   it('pays with none when both rails claim the string', async () => {
     vi.spyOn(MPP_CARRIER, 'claims').mockReturnValue(true);

@@ -37,11 +37,12 @@ native MCP format.
 | x402 | v2 `PaymentRequired` in `structuredContent`, `content[0].text` and `_meta["x402/error"]` | `_meta["x402/payment"]`, a `PaymentPayload` object or its base64 JSON string | `_meta["x402/payment-response"]`   |
 | MPP  | `_meta["org.paymentauth/payment-required"]` with the challenges                          | `_meta["org.paymentauth/credential"]`, a credential object                   | `_meta["org.paymentauth/receipt"]` |
 
-The x402 MCP transport defines an object proof. The gateway also emits challenges in
-`_meta["x402/error"]` and accepts base64 string proofs used by the `cloudflare/agents`
-client; that client has not been tested here. An undecodable string gets `PAYMENT_INVALID`
-and a fresh challenge. The MPP credential and receipt carriers follow
-`draft-payment-transport-mcp-00`.
+The x402 MCP transport defines an object proof. The gateway also puts
+challenges in `_meta["x402/error"]` and accepts the base64 string format used by
+`cloudflare/agents`. That client has yet to be tested here. For an offered x402
+rail, an undecodable `_meta["x402/payment"]` string gets `PAYMENT_INVALID` and a
+fresh challenge. The adapter ignores empty or whitespace-only strings in that
+field. MPP credentials and receipts follow `draft-payment-transport-mcp-00`.
 
 Tool descriptions and payment-required messages name both places to send a
 proof. A `_meta` proof for an offered rail takes precedence over `_payment`.
@@ -54,11 +55,12 @@ above. In the envelope, `payment` holds the first offer and `offers` lists both.
 - Each `_meta` key identifies its rail. If the adapter receives proofs for both
   offered rails in `_meta`, it returns `INPUT_INVALID` with
   `details.reason: multiple_payment_credentials` before verification.
-- With several rails, the adapter uses the format of `_payment` to choose a
-  provider. It checks for base64 or base64url characters for x402. For MPP, it
-  matches an opening `{` or a case-insensitive `Payment` prefix followed by
-  whitespace. The format check ignores leading whitespace for both rails.
-  With one rail, the adapter forwards `_payment` without matching its format.
+- With several rails, the adapter routes `_payment` by format before
+  verification. For x402, it decodes the string as base64 or base64url and
+  looks for a JSON object with an `x402Version` field. For MPP, it checks for
+  an opening `{` or a case-insensitive `Payment` prefix followed by whitespace.
+  Both checks allow leading whitespace. With one rail, the adapter forwards
+  `_payment` without checking the format.
 - If `_payment` has no unique match on a resource with several rails, the tool
   returns the available challenges with `reason: payment_method_not_offered`.
   The same applies if the only proof is in `_meta` for an unoffered rail.
