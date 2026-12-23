@@ -237,11 +237,12 @@ export function normalizeResource(
     );
   }
 
-  const servingRail = servingRailOf(paymentMethods, {
-    x402: x402?.config.enabled === true,
-    mpp: mpp?.enabled === true,
-  });
-  const idempotency = normalizeResourceIdempotency(id, entry, paymentMethods, servingRail);
+  const idempotency = normalizeResourceIdempotency(
+    id,
+    entry,
+    paymentMethods,
+    mpp?.enabled === true && paymentMethods.includes('mpp'),
+  );
 
   const pricing: Pricing =
     entry.pricing.type === 'free'
@@ -283,21 +284,11 @@ export function normalizeResource(
   };
 }
 
-/** The resource's first enabled payment rail, which the gateway uses to serve it */
-export function servingRailOf(
-  paymentMethods: readonly string[],
-  enabled: { readonly x402: boolean; readonly mpp: boolean },
-): string | undefined {
-  return paymentMethods.find(
-    (method) => (method === 'x402' && enabled.x402) || (method === 'mpp' && enabled.mpp),
-  );
-}
-
 function normalizeResourceIdempotency(
   id: string,
   entry: RawResourceEntry,
   paymentMethods: readonly string[],
-  servingRail: string | undefined,
+  offersMpp: boolean,
 ): CommerceResource['idempotency'] {
   const raw = entry.idempotency;
   if (raw === undefined) return undefined;
@@ -322,10 +313,10 @@ function normalizeResourceIdempotency(
         `${path}.redelivery.required`,
       );
     }
-    // A warning, not a refusal: 2.7.0 loads this config
-    if (required && servingRail !== undefined && servingRail !== 'x402') {
+    // Keep accepting existing configs that require an x402 retry key and also offer MPP
+    if (required && offersMpp) {
       console.warn(
-        `[agent-commerce] Resource "${id}" sets idempotency.redelivery.required, which applies to x402 only, but the gateway serves it on ${servingRail}, the first enabled rail in its payments. The setting has no effect; list "x402" first or remove it.`,
+        `[agent-commerce] Resource "${id}" sets idempotency.redelivery.required, which applies to x402 only. A buyer that pays with MPP can omit the retry key.`,
       );
     }
     redelivery = {

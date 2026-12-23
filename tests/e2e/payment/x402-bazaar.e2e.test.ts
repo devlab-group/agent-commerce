@@ -361,9 +361,9 @@ describe('x402 Bazaar metadata - real local chain', () => {
   });
 
   it('MPP beside Bazaar: settles with only x402Version, accepted and payload sent', async () => {
-    // MPP is the first enabled rail, so config leaves this resource out of the x402 URL and Bazaar maps
-    expect(withBazaar.config.payments.x402?.resourceBazaar).not.toHaveProperty('forecast_mpp');
-    expect(withBazaar.config.payments.x402?.resourceUrls).not.toHaveProperty('forecast_mpp');
+    // This resource has a Bazaar listing for x402. Its MPP verify and settle
+    // requests must omit the listing.
+    expect(withBazaar.config.payments.x402?.resourceBazaar).toHaveProperty('forecast_mpp');
     const bodies = await purchase(
       withBazaar,
       async () => {

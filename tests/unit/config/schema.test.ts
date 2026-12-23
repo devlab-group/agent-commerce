@@ -2883,36 +2883,30 @@ describe('payments.x402.bazaar', () => {
     return raw;
   }
 
-  it('builds no URL or metadata for a resource served on MPP, and says which rail serves it', () => {
-    const config = parseConfig(withBothRails(['mpp', 'x402']), {});
+  it.each([[['x402', 'mpp']], [['mpp', 'x402']]])(
+    'builds URLs and metadata for a resource with payments %j, without a warning',
+    (payments) => {
+      const config = parseConfig(withBothRails(payments), {});
+
+      expect(Object.keys(config.payments.x402?.resourceUrls ?? {})).toEqual(['market_report']);
+      expect(Object.keys(config.payments.x402?.resourceBazaar?.['market_report'] ?? {})).toEqual([
+        'http',
+        'mcp',
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['only MPP listed', ['mpp'], true],
+    ['x402 disabled', ['x402', 'mpp'], false],
+  ])('builds neither with %s, without a warning', (_label, payments, x402Enabled) => {
+    const raw = withBothRails(payments);
+    (raw['payments'] as { x402: Record<string, unknown> }).x402['enabled'] = x402Enabled;
+    const config = parseConfig(raw, {});
 
     expect(config.payments.x402?.resourceUrls).toEqual({});
     expect(config.payments.x402?.resourceBazaar).toEqual({});
-    expect(warn.mock.calls).toEqual([
-      [
-        '[agent-commerce] resource "market_report" gets no Bazaar metadata: the gateway serves it on mpp, the first enabled rail in its payments, which issues no x402 challenge. Payment is unaffected.',
-      ],
-    ]);
-  });
-
-  it('builds both for a resource that lists x402 first, without a warning', () => {
-    const config = parseConfig(withBothRails(['x402', 'mpp']), {});
-
-    expect(Object.keys(config.payments.x402?.resourceUrls ?? {})).toEqual(['market_report']);
-    expect(Object.keys(config.payments.x402?.resourceBazaar?.['market_report'] ?? {})).toEqual([
-      'http',
-      'mcp',
-    ]);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it('serves on x402, and builds both, when the MPP rail listed first is disabled', () => {
-    const raw = withBothRails(['mpp', 'x402']);
-    ((raw['payments'] as Record<string, unknown>)['mpp'] as Record<string, unknown>)['enabled'] =
-      false;
-    const config = parseConfig(raw, {});
-
-    expect(Object.keys(config.payments.x402?.resourceBazaar ?? {})).toEqual(['market_report']);
     expect(warn).not.toHaveBeenCalled();
   });
 });
@@ -3147,20 +3141,26 @@ describe('resource idempotency', () => {
       );
     });
 
-    it('accepts redelivery on an MPP resource', () => {
-      const idempotency = resource(mppResource({}), 'market_report')?.idempotency;
+    it('accepts redelivery on an MPP resource, without a warning', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const idempotency = resource(mppResource({}), 'market_report')?.idempotency;
 
-      expect(idempotency?.redelivery).toEqual({ retentionHours: 24, required: false });
+        expect(idempotency?.redelivery).toEqual({ retentionHours: 24, required: false });
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     });
 
-    // The flag applies to x402 only, and the gateway serves a resource on the
-    // first enabled rail it lists: an enabled MPP listed first leaves it unused
+    // The flag requires a retry key on x402. Buyers can omit it on MPP.
     it.each([
       [['mpp', 'x402'], true, 1],
-      [['x402', 'mpp'], true, 0],
+      [['x402', 'mpp'], true, 1],
       [['mpp', 'x402'], false, 0],
+      [['x402'], true, 0],
     ])(
-      'with payments %j and MPP enabled %s, warns %i time(s) that required has no effect',
+      'with payments %j and MPP enabled %s, warns %i time(s) that required does not bind MPP',
       (payments, mppEnabled, warnings) => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
@@ -3172,11 +3172,10 @@ describe('resource idempotency', () => {
           (resources['market_report'] as Record<string, unknown>)['payments'] = payments;
 
           expect(resource(raw, 'market_report')?.idempotency?.redelivery?.required).toBe(true);
-          const calls = warn.mock.calls.filter(([message]) =>
-            String(message).includes('redelivery.required'),
-          );
-          expect(calls.map(([message]) => String(message).includes('serves it on mpp'))).toEqual(
-            Array(warnings).fill(true),
+          expect(warn.mock.calls).toEqual(
+            Array(warnings).fill([
+              '[agent-commerce] Resource "market_report" sets idempotency.redelivery.required, which applies to x402 only. A buyer that pays with MPP can omit the retry key.',
+            ]),
           );
         } finally {
           warn.mockRestore();
