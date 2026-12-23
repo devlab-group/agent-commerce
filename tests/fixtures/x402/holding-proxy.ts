@@ -12,7 +12,9 @@ export interface HoldingProxy {
     match: (path: string, body: string) => boolean,
     options: { readonly forward: boolean },
   ): Promise<void>;
-  /** Drops held requests and closes the listener */
+  /** Drop held responses and clear the hold rule while the proxy stays open */
+  drop(): void;
+  /** Drop held responses and close the listener */
   close(): Promise<void>;
 }
 
@@ -58,14 +60,20 @@ export async function startHoldingProxy(upstream: string): Promise<HoldingProxy>
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
+  const drop = () => {
+    rule = undefined;
+    for (const response of held) response.destroy();
+    held.clear();
+  };
   return {
     url: `http://127.0.0.1:${port}`,
     hold: (match, { forward }) =>
       new Promise<void>((resolve) => {
         rule = { match, forward, arrived: resolve };
       }),
+    drop,
     close: () => {
-      for (const response of held) response.destroy();
+      drop();
       server.closeAllConnections();
       return new Promise((resolve) => server.close(() => resolve()));
     },

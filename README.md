@@ -370,6 +370,8 @@ and these interfaces:
 - Sharp Labs options in `X402ProviderOptions.sharpLabs`, the
   `X402PaymentProvider.scorer` hook and `GatewayConfig.integrations`
   (added in 2.10.0).
+- Multi-rail payments and the optional `offers` and `reason` fields on
+  `PaymentRequiredOutcome` and `PaymentRequiredEnvelope` (added in 2.14.0).
 
 A profile moves from experimental to supported only when it meets the
 [promotion criteria](docs/protocols.md#promotion-criteria).
@@ -407,9 +409,9 @@ differ from 2.0; see [Upgrading from 2.0 to 2.x](docs/migration-2.1.md).
 - **On-chain settlement in CI.** The end-to-end test asserts the buyer's balance
   falls and the merchant's rises by exactly the price, with a real transaction
   hash in the receipt. A log line saying "payment successful" would not count.
-- **One selected rail per resource.** A resource can name several rails, such as
-  `payments: [x402, mpp]`; the first enabled one serves it, and nothing selects
-  or falls back between rails per request.
+- **Several rails per resource (experimental).** Set `payments: [x402, mpp]` to
+  offer both rails when enabled. The buyer chooses by sending one rail's proof.
+  A refusal ends that request. See [Choosing a rail](docs/payment-flow.md#choosing-a-rail).
 - **Authorization is separate from payment.** A resource can also require an
   AP2 mandate, verified before settlement and spendable exactly once. It never
   moves money and never unlocks a resource on its own - the payment still has

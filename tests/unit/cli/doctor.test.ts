@@ -495,6 +495,62 @@ describe('runDoctor: degraded scenarios report the failure', () => {
     it('fails when the running gateway reports MPP disabled', async () => {
       expect((await mppCheck(liveMpp({ enabled: false })))?.status).toBe('FAIL');
     });
+
+    const railsCheck = async (
+      enabled: { x402: boolean; mpp: boolean },
+      resources: CommerceResource[],
+    ) => {
+      const report = await runDoctor(
+        { gatewayUrl: GATEWAY },
+        {
+          fetchImpl: healthyFetch(),
+          loadConfig: async () =>
+            makeGatewayConfig({
+              resources,
+              payments: {
+                x402: { ...X402_CONFIG, enabled: enabled.x402 },
+                mpp: { ...MPP_CONFIG, enabled: enabled.mpp },
+              },
+            }),
+          createStore: () => makeFakeReceiptStore(),
+        },
+      );
+      return report.checks.find((c) => c.name === 'Payments (rails)');
+    };
+    const paid = (id: string, ...paymentMethods: CommerceResource['paymentMethods'][number][]) =>
+      makeResource({
+        id,
+        pricing: { type: 'fixed', amount: '0.01', currency: 'USDC' },
+        paymentMethods,
+      });
+
+    it('names the paid resources that offer both rails, without scoring them', async () => {
+      const check = await railsCheck({ x402: true, mpp: true }, [
+        paid('both', 'x402', 'mpp'),
+        paid('reversed', 'mpp', 'x402'),
+        paid('x402_only', 'x402'),
+        paid('mpp_only', 'mpp'),
+        { ...paid('free', 'x402', 'mpp'), pricing: { type: 'free' } },
+      ]);
+
+      expect(check).toEqual({
+        name: 'Payments (rails)',
+        status: 'INFO',
+        detail: 'the buyer chooses between x402 and MPP for 2 resource(s): both, reversed',
+      });
+    });
+
+    it.each([
+      ['MPP is disabled', { x402: true, mpp: false }, [paid('both', 'x402', 'mpp')]],
+      ['x402 is disabled', { x402: false, mpp: true }, [paid('both', 'x402', 'mpp')]],
+      [
+        'no resource lists both',
+        { x402: true, mpp: true },
+        [paid('x402_only', 'x402'), paid('mpp_only', 'mpp')],
+      ],
+    ])('says nothing about a choice of rails when %s', async (_label, enabled, resources) => {
+      expect(await railsCheck(enabled, resources)).toBeUndefined();
+    });
   });
 
   describe('Deployment mode', () => {

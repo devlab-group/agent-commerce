@@ -1,0 +1,188 @@
+{
+  "http": {
+    "status": 503,
+    "headers": {
+      "content-length": "185",
+      "content-type": "application/json; charset=utf-8",
+      "retry-after": "5"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "PAYMENT_PROVIDER_UNAVAILABLE",
+        "message": "x402 provider: remote facilitator returned no verdict during verify()",
+        "retryable": true,
+        "details": {
+          "provider": "x402"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_PROVIDER_UNAVAILABLE\",\"message\":\"x402 provider: remote facilitator returned no verdict during verify()\",\"retryable\":true,\"details\":{\"provider\":\"x402\"}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_PROVIDER_UNAVAILABLE: x402 provider: remote facilitator returned no verdict during verify()"
+                }
+              ],
+              "structuredContent": {
+                "status": "error",
+                "code": "PAYMENT_PROVIDER_UNAVAILABLE",
+                "message": "x402 provider: remote facilitator returned no verdict during verify()",
+                "retryable": true,
+                "details": {
+                  "provider": "x402"
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-1",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "x402 provider: remote facilitator returned no verdict during verify()"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-1",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_PROVIDER_UNAVAILABLE",
+                      "message": "x402 provider: remote facilitator returned no verdict during verify()",
+                      "retryable": true,
+                      "details": {
+                        "provider": "x402"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "a2aExtension": {
+    "status": 200,
+    "headers": {
+      "a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1",
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+      "x-a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment failed: unexpected_verify_error."
+                  }
+                ],
+                "metadata": {
+                  "x402.payment.status": "payment-failed",
+                  "x402.payment.error": "unexpected_verify_error",
+                  "x402.payment.receipts": [
+                    {
+                      "success": false,
+                      "errorReason": "unexpected_verify_error",
+                      "transaction": "",
+                      "network": "eip155:84532"
+                    }
+                  ]
+                },
+                "extensions": [
+                  "https://github.com/google-a2a/a2a-x402/v0.1"
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_PROVIDER_UNAVAILABLE",
+                      "message": "x402 provider: remote facilitator returned no verdict during verify()",
+                      "retryable": true,
+                      "details": {
+                        "provider": "x402"
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

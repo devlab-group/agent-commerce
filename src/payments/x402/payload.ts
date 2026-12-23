@@ -12,9 +12,10 @@ import type { ExactEIP3009Payload, ExactPermit2Payload } from '@x402/evm';
 import { isRecord } from '../../core/is-record';
 import { isEvmAddress } from './addresses';
 import { BAZAAR_EXTENSION_KEY } from './provider/bazaar';
+import { decodeProofJson } from './transport';
 
 export function decodePaymentSubmission(payloadBase64: string): PaymentPayload | undefined {
-  const json = decodeJson(payloadBase64);
+  const json = decodeProofJson(payloadBase64);
   if (json === undefined) return undefined;
   const result = PaymentPayloadV2Schema.safeParse(json);
   return result.success ? (result.data as PaymentPayload) : undefined;
@@ -22,7 +23,7 @@ export function decodePaymentSubmission(payloadBase64: string): PaymentPayload |
 
 /** Read the declared version before v2 schema validation */
 export function declaredX402Version(payloadBase64: string): unknown {
-  const json = decodeJson(payloadBase64);
+  const json = decodeProofJson(payloadBase64);
   return typeof json === 'object' && json !== null
     ? (json as Record<string, unknown>)['x402Version']
     : undefined;
@@ -49,14 +50,6 @@ export function forFacilitator<T extends PaymentPayload>(
   return issued !== undefined && bazaar !== undefined
     ? { ...rest, resource: issued.resource, extensions: { [BAZAAR_EXTENSION_KEY]: bazaar } }
     : rest;
-}
-
-function decodeJson(payloadBase64: string): unknown {
-  try {
-    return JSON.parse(Buffer.from(payloadBase64, 'base64').toString('utf8'));
-  } catch {
-    return undefined;
-  }
 }
 
 /**

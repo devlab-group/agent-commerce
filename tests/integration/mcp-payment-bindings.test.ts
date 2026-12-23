@@ -57,7 +57,7 @@ let gateway: GatewayInstance | undefined;
 let url = '';
 const clients: Client[] = [];
 
-function resource(id: string, rail: PaymentMethodName): CommerceResource {
+function resource(id: string, ...rails: PaymentMethodName[]): CommerceResource {
   return {
     id,
     name: id,
@@ -65,7 +65,7 @@ function resource(id: string, rail: PaymentMethodName): CommerceResource {
     handler: { type: 'http', method: 'GET', url: 'http://backend.local/report' },
     pricing: { type: 'fixed', amount: '0.01', currency: 'USDC' },
     exposedVia: ['mcp'],
-    paymentMethods: [rail],
+    paymentMethods: rails,
   };
 }
 
@@ -81,7 +81,12 @@ function config(): GatewayConfig {
       a2a: { enabled: false, mountPath: '/a2a' },
       acp: { enabled: false, mountPath: '/acp' },
     },
-    resources: [resource('x402_report', 'x402'), resource('mpp_report', 'mpp')],
+    resources: [
+      resource('x402_report', 'x402'),
+      resource('mpp_report', 'mpp'),
+      resource('x402_then_mpp', 'x402', 'mpp'),
+      resource('mpp_then_x402', 'mpp', 'x402'),
+    ],
     payments: {},
   };
 }
@@ -393,5 +398,34 @@ describe('MPP MCP transport', () => {
     });
     expect(refused._meta?.['org.paymentauth/receipt']).toBeUndefined();
     expect(facilitator.settle).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['x402_then_mpp', 'mpp_then_x402'])("one rail's client on %s", (tool) => {
+  it('pays with @x402/mcp', async () => {
+    const client = wrapMCPClientWithPayment(await connect(), x402Payments(), {
+      autoPayment: true,
+    });
+
+    const result = await client.callTool(tool, {});
+
+    expect(result.isError).not.toBe(true);
+    expect(result.paymentResponse).toMatchObject({ success: true, transaction: TX });
+    expect(facilitator.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('pays with the mppx MCP client', async () => {
+    const client = await connect();
+    McpClient.wrap(client, {
+      methods: [clientCharge({ account: buyer, authorization: AUTHORIZATION })],
+    });
+
+    const result = (await client.callTool({ name: tool, arguments: {} })) as CallToolResult & {
+      receipt?: unknown;
+    };
+
+    expect(result.isError).not.toBe(true);
+    expect(result.receipt).toMatchObject({ method: 'evm', status: 'success', reference: TX });
+    expect(facilitator.settle).toHaveBeenCalledTimes(1);
   });
 });

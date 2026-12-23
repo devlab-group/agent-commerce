@@ -1,11 +1,11 @@
 /**
- * An AP2-gated purchase paid over MPP, settling on chain through the whole
- * gateway. It checks that a missing or mismatched mandate stops MPP settlement
- * the way `ap2-x402.e2e.test.ts` shows it stops x402 settlement.
+ * Exercise AP2 authorization through the gateway on a resource that lists MPP
+ * before x402. A missing mandate blocks the MPP purchase. A mandate presented
+ * on the wrong rail blocks settlement and stays usable on the approved rail.
+ * See `ap2-x402.e2e.test.ts` for the x402-only cases.
  *
- * Start a fresh local Anvil chain and use a stub merchant backend.
- * Verify signed Checkout Receipts with the key and issuer from gateway
- * discovery.
+ * Use a fresh local Anvil chain and a stub merchant backend. Verify signed
+ * Checkout Receipts with the key and issuer from gateway discovery.
  */
 import { generateKeyPairSync } from 'node:crypto';
 import { createLocalJWKSet, type JWK, jwtVerify } from 'jose';
@@ -26,11 +26,13 @@ import {
   type BackendExecutor,
   CommerceError,
   NOOP_LOGGER,
+  PAYMENT_HEADER,
   type ReceiptStore,
 } from '../../../src/core';
 import { AUTHORIZATION_RECEIPT_HEADER } from '../../../src/core/domain/wire';
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
 import { createConfiguredPaymentProviders } from '../../../src/gateway/payment-providers';
+import { createPaymentProof } from '../../../src/payments/x402';
 import { type AnvilHandle, deployLocalChain, startAnvil } from '../../../src/payments/x402/testing';
 import { createSqliteReceiptStore } from '../../../src/storage/receipts';
 import { expectRealSettlement, readBalances } from '../../fixtures/x402/settlement';
@@ -50,6 +52,7 @@ const AMOUNT = '1.00';
 const CURRENCY = 'USDC';
 const NETWORK = 'eip155:31337';
 
+type Rail = 'x402' | 'mpp';
 type EvmChallenge = Parameters<ReturnType<typeof clientCharge>['createCredential']>[0]['challenge'];
 
 let anvil: AnvilHandle;
@@ -94,14 +97,26 @@ function rawConfig(): Record<string, unknown> {
         backend: { type: 'http', method: 'GET', url: 'http://merchant.invalid/api/report' },
         pricing: { type: 'fixed', amount: AMOUNT, currency: CURRENCY },
         expose: ['http'],
-        payments: ['mpp'],
+        payments: ['mpp', 'x402'],
         authorization: { required: ['ap2'] },
       },
     },
     payments: {
+      x402: {
+        enabled: true,
+        network: NETWORK,
+        rpcUrl: anvil.rpcUrl,
+        asset: deployment.asset,
+        assetName: deployment.assetName,
+        assetVersion: deployment.assetVersion,
+        assetDecimals: deployment.assetDecimals,
+        payTo: deployment.merchant.address,
+        maxTimeoutSeconds: 120,
+        facilitator: { mode: 'local', signerPrivateKey: deployment.facilitator.privateKey },
+      },
       mpp: {
         enabled: true,
-        network: 'eip155:31337',
+        network: NETWORK,
         rpcUrl: anvil.rpcUrl,
         asset: deployment.asset,
         assetName: deployment.assetName,
@@ -143,12 +158,11 @@ async function balances() {
   });
 }
 
-// A mandate approving the terms the 402 publishes, or the same terms for
-// another payment method. AP2 compares these strings exactly, and the MPP
-// provider publishes checksummed addresses. Each binds its own checkout `jti`:
-// a shared one would be refused as a replay of whichever mandate spent it first.
-async function mandate(paymentMethod = 'mpp'): Promise<string> {
-  const payment = (await invoke()).body['payment'] as Record<string, string>;
+// Use the terms from the rail's offer. AP2 matches non-address terms exactly
+// and compares EVM addresses without regard to case. MPP publishes checksummed
+// addresses. Give each checkout a distinct `jti` for its replay state.
+async function mandate(rail: Rail = 'mpp'): Promise<string> {
+  const payment = await offerOf(rail);
   const jwt = await signCheckoutJwt(
     parties.checkoutSigner,
     checkoutPayload({
@@ -159,7 +173,7 @@ async function mandate(paymentMethod = 'mpp'): Promise<string> {
         input_hash: computeInputHash(INPUT),
         amount: AMOUNT,
         currency: CURRENCY,
-        payment_method: paymentMethod,
+        payment_method: rail,
         destination: payment['destination'],
         network: payment['network'],
         asset: payment['asset'],
@@ -206,7 +220,32 @@ async function receiptClaims(answer: Invocation) {
   return payload;
 }
 
-// Asks for the resource unpaid, then pays the MPP challenge with the mppx client
+// Read the selected rail's terms from the unpaid response
+async function offerOf(rail: Rail) {
+  const offers = (await invoke()).body['offers'] as {
+    provider: string;
+    destination: string;
+    network: string;
+    asset: string;
+    accepts: Record<string, unknown>[];
+  }[];
+  const offer = offers.find(({ provider }) => provider === rail);
+  if (offer === undefined) throw new Error(`the 402 has no ${rail} offer`);
+  return offer;
+}
+
+// Build a fresh proof in the selected rail's request header
+async function paymentOver(rail: Rail): Promise<Record<string, string>> {
+  if (rail === 'mpp') return { authorization: await freshCredential() };
+  const accepts = (await offerOf('x402')).accepts[0] as Record<string, unknown>;
+  const proof = await createPaymentProof({
+    buyerPrivateKey: deployment.buyer.privateKey,
+    accepts,
+  });
+  return { [PAYMENT_HEADER]: proof };
+}
+
+// Request an unpaid challenge and let the mppx client build the MPP credential
 async function freshCredential(): Promise<string> {
   const challenged = await invoke();
   expect(challenged.statusCode).toBe(402);
@@ -292,16 +331,39 @@ describe('AP2-gated purchase over MPP - real local chain', () => {
     );
   });
 
-  it('3. a mandate approved for x402 settles nothing over MPP', async () => {
-    await expectNothingSettled(
-      {
-        authorization: await freshCredential(),
-        [AUTHORIZATION_HEADER]: carrier(await mandate('x402')),
-      },
-      403,
-      'AUTHORIZATION_INVALID',
-    );
-  });
+  it.each([
+    ['x402', 'mpp'],
+    ['mpp', 'x402'],
+  ] as const)(
+    '3. a mandate approved for %s settles nothing over %s, then pays once on its own rail',
+    async (approved, other) => {
+      const presentation = carrier(await mandate(approved));
+
+      await expectNothingSettled(
+        { ...(await paymentOver(other)), [AUTHORIZATION_HEADER]: presentation },
+        403,
+        'AUTHORIZATION_INVALID',
+      );
+
+      const payment = await paymentOver(approved);
+      const before = await balances();
+      const delivered = await invoke({ ...payment, [AUTHORIZATION_HEADER]: presentation });
+
+      expect(delivered.statusCode).toBe(200);
+      const [receipt] = await store.listReceipts({ limit: 1 });
+      expect(receipt?.payment?.provider).toBe(approved);
+      await expectRealSettlement({
+        rpcUrl: anvil.rpcUrl,
+        asset: deployment.asset,
+        buyer: deployment.buyer.address,
+        merchant: deployment.merchant.address,
+        before,
+        after: await balances(),
+        amountBaseUnits: 1_000_000n,
+        txHash: receipt?.payment?.externalReference as string,
+      });
+    },
+  );
 
   it('4. a mandate matching the MPP challenge settles on chain and delivers once', async () => {
     const credential = await freshCredential();

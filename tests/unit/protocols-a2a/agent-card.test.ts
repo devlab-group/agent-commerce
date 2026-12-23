@@ -179,15 +179,17 @@ describe('A2A agent card', () => {
     });
   });
 
-  it('declares the optional x402 extension when a skill selects x402', async () => {
-    const card = await cardFrom([resource(), paid]);
-    expect(card.capabilities.extensions).toEqual([
-      expect.objectContaining({
-        uri: 'https://github.com/google-a2a/a2a-x402/v0.1',
-        required: false,
-        params: { x402Version: 2 },
-      }),
-    ]);
+  it('declares the optional x402 extension when a skill lists x402, first or not', async () => {
+    for (const skill of [paid, { ...paid, paymentMethods: ['mpp', 'x402'] as const }]) {
+      const card = await cardFrom([resource(), skill]);
+      expect(card.capabilities.extensions).toEqual([
+        expect.objectContaining({
+          uri: 'https://github.com/google-a2a/a2a-x402/v0.1',
+          required: false,
+          params: { x402Version: 2 },
+        }),
+      ]);
+    }
     const mppOnly = await cardFrom([{ ...paid, paymentMethods: ['mpp'] }]);
     expect(mppOnly.capabilities).not.toHaveProperty('extensions');
   });

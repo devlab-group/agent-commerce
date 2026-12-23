@@ -31,6 +31,9 @@ discovery endpoint. See [AP2](protocols/ap2.md).
 An AP2-gated resource still requires its configured payment proof. A mandate
 authorizes the purchase but does not settle it.
 
+If a resource offers both x402 and MPP, the buyer selects a rail by sending
+its proof. See [Choosing a rail](payment-flow.md#choosing-a-rail).
+
 `GET /.well-known/agent-commerce` reports descriptors for registered adapters
 and providers, including `supportedSpec`, `capabilities`, `unsupported` and
 `status`. When enabled, A2A, ACP and AP2 also print their detailed unsupported

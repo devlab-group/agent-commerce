@@ -158,6 +158,7 @@ describe('buildAccessControlHook (Host and CORS only)', () => {
     expect(allowed).toEqual(
       expect.arrayContaining([
         'payment-signature',
+        'accept-payment',
         'agent-authorization',
         'authorization',
         'mcp-protocol-version',

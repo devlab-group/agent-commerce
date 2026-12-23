@@ -1,6 +1,7 @@
 // What a refused or replayed payment answers with: the unused challenge, when one may be retried
+import type { PaymentMethodName } from '../../domain/common';
 import type { PaymentRequirement } from '../../domain/payment';
-import { CommerceError } from '../../errors';
+import { CommerceError, isCommerceError } from '../../errors';
 
 // A refusal leaves this request's challenge unused. Return it with the
 // provider's reason so the client can retry without fetching another challenge
@@ -16,6 +17,19 @@ export function retryChallenge(
       ...(reason !== undefined ? { reason } : {}),
     },
   };
+}
+
+// Fill in the rail on payment errors so buyers can match them to their proof
+export function withProvider(error: unknown, provider: PaymentMethodName): unknown {
+  if (!isCommerceError(error) || !error.code.startsWith('PAYMENT_')) return error;
+  return new CommerceError(error.code, error.message, {
+    ...(error.requestId !== undefined ? { requestId: error.requestId } : {}),
+    ...(error.resourceId !== undefined ? { resourceId: error.resourceId } : {}),
+    httpStatus: error.httpStatus,
+    retryable: error.retryable,
+    cause: error.cause,
+    details: { provider, ...error.details },
+  });
 }
 
 // Attempt statuses the pipeline treats as finished when handling a replay. The

@@ -294,18 +294,27 @@ describe('x402 Bazaar metadata through the gateway', () => {
     ]);
   });
 
-  it('answers a resource whose first rail is MPP with an MPP challenge and no metadata', async () => {
-    expect(config.payments.x402?.resourceUrls).not.toHaveProperty('mpp_first');
-    expect(config.payments.x402?.resourceBazaar).not.toHaveProperty('mpp_first');
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'resource "mpp_first" gets no Bazaar metadata: the gateway serves it on mpp',
-      ),
-    );
+  it('sells over x402 with the public URL and metadata when the resource lists MPP first', async () => {
     const res = await invoke('mpp_first', { city: 'Oslo', days: 1 });
-
-    expect(res.statusCode).toBe(402);
     expect(res.headers['www-authenticate']).toMatch(/^Payment /);
-    expect(res.headers['payment-required']).toBeUndefined();
+    const required = challengeOf(res);
+    const listing = {
+      resource: { url: `${BASE}/api/resources/mpp_first/invoke` },
+      extensions: { bazaar: issued('mpp_first', 'http') },
+    };
+    expect(listing.extensions.bazaar).toBeDefined();
+    expect(required).toMatchObject(listing);
+
+    const paid = await invoke(
+      'mpp_first',
+      { city: 'Oslo', days: 1 },
+      await payments().createPaymentPayload(required),
+    );
+
+    expect(paid.statusCode).toBe(200);
+    for (const mock of [facilitator.verify, facilitator.settle]) {
+      expect(mock).toHaveBeenCalledTimes(1);
+      expect(mock.mock.calls[0]?.[0]).toMatchObject(listing);
+    }
   });
 });

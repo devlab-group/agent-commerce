@@ -211,6 +211,10 @@ strings. It cannot compare its inputs with the gateway's eventual payment
 requirement. Take price data from the merchant catalog and settlement
 coordinates from the payment challenge.
 
+If the challenge's `offers` lists several rails, choose one before creating the
+JWT. Set `paymentMethod` to `x402` or `mpp` and use the settlement coordinates
+from the matching entry. The mandate authorizes payment on the named rail only.
+
 For a challenge with several x402 offers, choose one before creating the JWT.
 Pass its `payTo`, `network` and `asset` as `destination`, `network` and
 `asset`. The mandate must match the proof's selected offer: Base USDC approval

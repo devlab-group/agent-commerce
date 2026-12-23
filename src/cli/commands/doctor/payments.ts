@@ -704,5 +704,20 @@ export async function paymentChecks(
       );
     }
   }
+  if (x402?.enabled && mpp?.enabled) {
+    const both = (config?.resources ?? []).filter(
+      ({ pricing, paymentMethods }) =>
+        pricing.type !== 'free' &&
+        paymentMethods.includes('x402') &&
+        paymentMethods.includes('mpp'),
+    );
+    if (both.length > 0) {
+      checks.push({
+        name: 'Payments (rails)',
+        status: 'INFO',
+        detail: `the buyer chooses between x402 and MPP for ${both.length} resource(s): ${both.map(({ id }) => id).join(', ')}`,
+      });
+    }
+  }
   return checks;
 }

@@ -12,6 +12,11 @@
  *
  * No golden may change while the contract moves. An mppx upgrade may change
  * MPP goldens; its commit names each difference.
+ *
+ * The 2.13.0 baseline covers both rail orders and discovery for the test
+ * resources. At that version, the gateway served each two-rail resource on
+ * its first rail. Record every buyer-visible change to these snapshots in
+ * the commit that updates them.
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -42,6 +47,7 @@ import { createFakeIdGenerator } from '../unit/core/execution/helpers';
 process.env['NODE_ENV'] = 'test';
 
 const GOLDEN = './goldens/2.12.1';
+const TWO_RAIL_GOLDEN = './goldens/2.13.0';
 const NOW = new Date('2026-12-18T00:00:00.000Z');
 const NETWORK = 'eip155:84532';
 const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
@@ -125,9 +131,10 @@ function startUpstream(): Promise<void> {
   );
 }
 
-function paidResource(rail: Rail, extra: Record<string, unknown> = {}) {
+function paidResource(rails: Rail | readonly Rail[], extra: Record<string, unknown> = {}) {
+  const payments = [rails].flat();
   return {
-    name: `Report paid with ${rail}`,
+    name: `Report paid with ${payments.join(' or ')}`,
     input: {
       type: 'object',
       properties: { symbol: { type: 'string' } },
@@ -137,7 +144,7 @@ function paidResource(rail: Rail, extra: Record<string, unknown> = {}) {
     backend: { type: 'http', method: 'GET', url: `${upstreamUrl}/backend/report` },
     pricing: { type: 'fixed', amount: '0.01', currency: 'USDC' },
     expose: ['http', 'mcp', 'a2a'],
-    payments: [rail],
+    payments,
     ...extra,
   };
 }
@@ -149,6 +156,9 @@ const RESOURCES = {
   x402: { authorization: 'x402_report', upfront: 'x402_upfront', redelivery: 'x402_redelivery' },
   mpp: { upfront: 'mpp_report', authorization: 'mpp_authorization', redelivery: 'mpp_redelivery' },
 } as const;
+
+// Two-rail resources keyed by their first listed rail
+const TWO_RAIL_RESOURCES = { x402: 'x402_then_mpp', mpp: 'mpp_then_x402' } as const;
 
 function goldenConfig(): GatewayConfig {
   return parseConfig(
@@ -173,6 +183,8 @@ function goldenConfig(): GatewayConfig {
         mpp_report: paidResource('mpp'),
         mpp_authorization: paidResource('mpp', { paymentFlow: 'authorization' }),
         mpp_redelivery: paidResource('mpp', REDELIVERY),
+        x402_then_mpp: paidResource(['x402', 'mpp']),
+        mpp_then_x402: paidResource(['mpp', 'x402']),
       },
       payments: {
         x402: {
@@ -550,31 +562,109 @@ afterAll(async () => {
   await new Promise<void>((resolve) => upstream.close(() => resolve()));
 });
 
+// Use a fresh gateway and store for each surface to isolate its response
+async function captureOf(name: string, test: Case, rail: Rail, resource: string): Promise<string> {
+  const capture: Record<string, unknown> = {};
+  for (const surface of surfacesOf(name, test, rail)) {
+    Object.assign(state, {
+      verify: test.verify ?? 'ok',
+      settle: test.settle ?? 'ok',
+      backend: test.backend ?? 'ok',
+    });
+    const { gw, store } = await startGateway();
+    try {
+      const answer = await test.run(gw, rail, surface, resource);
+      capture[surface] = test.stored ? { ...answer, stored: await storedOf(store) } : answer;
+      await test.check?.(store);
+    } finally {
+      await gw.close();
+      await store.close();
+    }
+  }
+  return normalized(capture);
+}
+
 describe('2.12.1 goldens: rail answers over HTTP, MCP and A2A', () => {
   for (const [name, test] of Object.entries(CASES)) {
     for (const rail of test.rails) {
       it(`${rail} ${name}`, async () => {
-        const capture: Record<string, unknown> = {};
-        for (const surface of surfacesOf(name, test, rail)) {
-          Object.assign(state, {
-            verify: test.verify ?? 'ok',
-            settle: test.settle ?? 'ok',
-            backend: test.backend ?? 'ok',
-          });
-          const resource =
-            RESOURCES[rail][test.resource ?? (rail === 'x402' ? 'authorization' : 'upfront')];
-          const { gw, store } = await startGateway();
-          try {
-            const answer = await test.run(gw, rail, surface, resource);
-            capture[surface] = test.stored ? { ...answer, stored: await storedOf(store) } : answer;
-            await test.check?.(store);
-          } finally {
-            await gw.close();
-            await store.close();
-          }
-        }
-        await expect(normalized(capture)).toMatchFileSnapshot(`${GOLDEN}/${rail}-${name}.json`);
+        const resource =
+          RESOURCES[rail][test.resource ?? (rail === 'x402' ? 'authorization' : 'upfront')];
+        await expect(await captureOf(name, test, rail, resource)).toMatchFileSnapshot(
+          `${GOLDEN}/${rail}-${name}.json`,
+        );
       });
     }
   }
+});
+
+describe('2.13.0 goldens: a resource that lists both rails', () => {
+  // Use the first listed rail for cases that need no extra resource configuration
+  const cases = Object.entries(CASES).filter(
+    ([, test]) => test.rails === BOTH && test.resource === undefined,
+  );
+  for (const [name, test] of cases) {
+    for (const rail of BOTH) {
+      it(`${rail} first: ${name}`, async () => {
+        await expect(
+          await captureOf(name, test, rail, TWO_RAIL_RESOURCES[rail]),
+        ).toMatchFileSnapshot(`${TWO_RAIL_GOLDEN}/${rail}-first-${name}.json`);
+      });
+    }
+  }
+
+  it.each([
+    ['http', 'x402'],
+    ['http', 'mpp'],
+    ['mcp', 'x402'],
+    ['mcp', 'mpp'],
+    ['a2a', 'x402'],
+    ['a2a', 'mpp'],
+    ['a2aExtension', 'x402'],
+  ] as const)('%s: a buyer pays with %s when it is listed second', async (surface, rail) => {
+    Object.assign(state, { verify: 'ok', settle: 'ok', backend: 'ok' });
+    const { gw, store } = await startGateway();
+    try {
+      const resource = TWO_RAIL_RESOURCES[rail === 'x402' ? 'mpp' : 'x402'];
+
+      const paid = await pay(gw, rail, surface, resource);
+
+      expect(paid.status).toBe(200);
+      expect(JSON.stringify(paid.body)).toContain('{"report":"paid"}');
+      expect(await store.listPaymentAttempts()).toMatchObject([
+        { provider: rail, resourceId: resource, status: 'settled', externalReference: TX },
+      ]);
+    } finally {
+      await gw.close();
+      await store.close();
+    }
+  });
+
+  it('discovery: MCP tools, the Agent Card, the resource list and the well-known document', async () => {
+    const { gw, store } = await startGateway();
+    try {
+      const tools = await gw.server.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      });
+      const get = async (url: string) =>
+        answerOf(await gw.server.inject({ method: 'GET', url })).body;
+      await expect(
+        normalized({
+          tools: answerOf(tools).body,
+          agentCard: await get('/.well-known/agent-card.json'),
+          resources: await get('/api/resources'),
+          wellKnown: await get('/.well-known/agent-commerce'),
+        }),
+      ).toMatchFileSnapshot(`${TWO_RAIL_GOLDEN}/discovery.json`);
+    } finally {
+      await gw.close();
+      await store.close();
+    }
+  });
 });

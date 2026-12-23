@@ -29,10 +29,10 @@ export const PROTOCOL_NAMES: readonly ProtocolName[] = Object.keys(
 /**
  * Payment rails a resource can accept.
  *
- * A resource's list is an ordered candidate list, not a buyer-selected menu.
- * The pipeline uses the first method with an enabled provider, and a
- * rejection ends the request instead of trying another rail. Config requires at
- * least one named rail to be enabled and permits others that are not.
+ * The pipeline builds offers for provider-backed rails in the resource's
+ * declared order. The buyer picks a rail by submitting its proof. A rejection
+ * ends the request. Config requires a paid resource to name at least one
+ * enabled rail and permits additional disabled rails.
  */
 export type PaymentMethodName = 'x402' | 'mpp';
 

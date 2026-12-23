@@ -24,37 +24,39 @@ function isPaidResource(resource: CommerceResource): boolean {
   return resource.pricing.type !== 'free';
 }
 
-// The rail a `_payment` proof is labeled with (see `extractReservedInputFields`),
-// `undefined` when the resource lists none
-function primaryPaymentMethod(resource: CommerceResource): PaymentMethodName | undefined {
-  return resource.paymentMethods[0];
-}
-
-/** Describe the selected rail's `_meta` proof and `_payment` fallback */
-export function proofCarriers(method: PaymentMethodName | undefined): string {
+/** Describe the listed rails' `_meta` fields and the shared `_payment` argument */
+export function proofInstructions(methods: readonly PaymentMethodName[]): string {
   const field = `the "${PAYMENT_INPUT_FIELD}" argument`;
-  const key = carrierOf(method)?.mcp.proofMetaKey;
-  return key !== undefined ? `_meta["${key}"] or ${field}` : field;
+  const metaOf = (method: PaymentMethodName | undefined) => {
+    const key = carrierOf(method)?.mcp.proofMetaKey;
+    return key !== undefined ? `_meta["${key}"]` : undefined;
+  };
+  if (methods.length > 1) {
+    const carriers = methods.map((method) => `${method} in ${metaOf(method) ?? field}`);
+    return `one payment proof, ${carriers.join(' or ')}, or either in ${field}`;
+  }
+  const [method] = methods;
+  const meta = metaOf(method);
+  const rail = method !== undefined ? `an ${method}` : 'a';
+  return `${rail} payment proof in ${meta !== undefined ? `${meta} or ${field}` : field}`;
 }
 
-// How to supply a proof, generic when the resource names no rail
 function paymentProofNote(resource: CommerceResource): string {
-  const method = primaryPaymentMethod(resource);
-  const rail = method !== undefined ? `an ${method}` : 'a';
-  return `Requires ${rail} payment proof in ${proofCarriers(method)}, built from the payment-required response.`;
+  return `Requires ${proofInstructions(resource.paymentMethods)}, built from the payment-required response.`;
 }
 
 // Tell callers to omit `_payment` when a wrapper supplies `_meta`
 const OMIT_NOTE = 'Omit it when the client sends the proof in _meta.';
 
 /**
- * Description for the reserved `_payment` input property, in the proof
- * encoding of the resource's own rail
+ * Describe the proof formats that the resource's `_payment` argument accepts
  */
 function paymentInputFieldDescription(resource: CommerceResource): string {
-  const description = carrierOf(primaryPaymentMethod(resource))?.mcp.proofDescription;
-  return description !== undefined
-    ? `${description} ${OMIT_NOTE}`
+  const descriptions = resource.paymentMethods.flatMap(
+    (method) => carrierOf(method)?.mcp.proofDescription ?? [],
+  );
+  return descriptions.length > 0
+    ? `${descriptions.join(' Or: ')} ${OMIT_NOTE}`
     : 'Payment proof returned from a previous payment-required response.';
 }
 

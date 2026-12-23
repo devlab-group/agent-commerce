@@ -1,0 +1,371 @@
+{
+  "http": {
+    "status": 402,
+    "headers": {
+      "cache-control": "no-store",
+      "content-length": "834",
+      "content-type": "application/json; charset=utf-8",
+      "payment-required": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoicmVzb3VyY2U6Ly9hZ2VudC1jb21tZXJjZS9laXAxNTUlM0E4NDUzMi8weDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEvcmVzb3VyY2VzL3g0MDJfdGhlbl9tcHAiLCJkZXNjcmlwdGlvbiI6IlJlcG9ydCBwYWlkIHdpdGggeDQwMiBvciBtcHAiLCJtaW1lVHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHgxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwibWF4VGltZW91dFNlY29uZHMiOjEyMCwiZXh0cmEiOnsibmFtZSI6IlVTREMiLCJ2ZXJzaW9uIjoiMiIsImFzc2V0VHJhbnNmZXJNZXRob2QiOiJlaXAzMDA5In19XSwiZXJyb3IiOiJpbnZhbGlkX2V4YWN0X2V2bV9ub25jZV9hbHJlYWR5X3VzZWQifQ=="
+    },
+    "decodedHeaders": {
+      "payment-required": {
+        "x402Version": 2,
+        "resource": {
+          "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+          "description": "Report paid with x402 or mpp",
+          "mimeType": "application/json"
+        },
+        "accepts": [
+          {
+            "scheme": "exact",
+            "network": "eip155:84532",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "amount": "10000",
+            "payTo": "0x1111111111111111111111111111111111111111",
+            "maxTimeoutSeconds": 120,
+            "extra": {
+              "name": "USDC",
+              "version": "2",
+              "assetTransferMethod": "eip3009"
+            }
+          }
+        ],
+        "error": "invalid_exact_evm_nonce_already_used"
+      }
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "PAYMENT_REPLAYED",
+        "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+        "retryable": false,
+        "requestId": "req-3",
+        "resourceId": "x402_then_mpp",
+        "details": {
+          "provider": "x402",
+          "attemptStatus": "settled",
+          "network": "eip155:84532",
+          "challenge": {
+            "x402Version": 2,
+            "resource": {
+              "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+              "description": "Report paid with x402 or mpp",
+              "mimeType": "application/json"
+            },
+            "accepts": [
+              {
+                "scheme": "exact",
+                "network": "eip155:84532",
+                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                "amount": "10000",
+                "payTo": "0x1111111111111111111111111111111111111111",
+                "maxTimeoutSeconds": 120,
+                "extra": {
+                  "name": "USDC",
+                  "version": "2",
+                  "assetTransferMethod": "eip3009"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "_meta": {
+                "x402/error": {
+                  "x402Version": 2,
+                  "resource": {
+                    "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                    "description": "Report paid with x402 or mpp",
+                    "mimeType": "application/json"
+                  },
+                  "accepts": [
+                    {
+                      "scheme": "exact",
+                      "network": "eip155:84532",
+                      "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                      "amount": "10000",
+                      "payTo": "0x1111111111111111111111111111111111111111",
+                      "maxTimeoutSeconds": 120,
+                      "extra": {
+                        "name": "USDC",
+                        "version": "2",
+                        "assetTransferMethod": "eip3009"
+                      }
+                    }
+                  ],
+                  "error": "invalid_exact_evm_nonce_already_used"
+                }
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}],\"error\":\"invalid_exact_evm_nonce_already_used\",\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"x402_then_mpp\",\"details\":{\"provider\":\"x402\",\"attemptStatus\":\"settled\",\"network\":\"eip155:84532\",\"challenge\":{\"x402Version\":2,\"resource\":{\"url\":\"resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp\",\"description\":\"Report paid with x402 or mpp\",\"mimeType\":\"application/json\"},\"accepts\":[{\"scheme\":\"exact\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"amount\":\"10000\",\"payTo\":\"0x1111111111111111111111111111111111111111\",\"maxTimeoutSeconds\":120,\"extra\":{\"name\":\"USDC\",\"version\":\"2\",\"assetTransferMethod\":\"eip3009\"}}]}}}"
+                },
+                {
+                  "type": "text",
+                  "text": "PAYMENT_REPLAYED: Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)"
+                }
+              ],
+              "structuredContent": {
+                "x402Version": 2,
+                "resource": {
+                  "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                  "description": "Report paid with x402 or mpp",
+                  "mimeType": "application/json"
+                },
+                "accepts": [
+                  {
+                    "scheme": "exact",
+                    "network": "eip155:84532",
+                    "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                    "amount": "10000",
+                    "payTo": "0x1111111111111111111111111111111111111111",
+                    "maxTimeoutSeconds": 120,
+                    "extra": {
+                      "name": "USDC",
+                      "version": "2",
+                      "assetTransferMethod": "eip3009"
+                    }
+                  }
+                ],
+                "error": "invalid_exact_evm_nonce_already_used",
+                "status": "error",
+                "code": "PAYMENT_REPLAYED",
+                "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                "retryable": false,
+                "requestId": "mcp-2",
+                "resourceId": "x402_then_mpp",
+                "details": {
+                  "provider": "x402",
+                  "attemptStatus": "settled",
+                  "network": "eip155:84532",
+                  "challenge": {
+                    "x402Version": 2,
+                    "resource": {
+                      "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                      "description": "Report paid with x402 or mpp",
+                      "mimeType": "application/json"
+                    },
+                    "accepts": [
+                      {
+                        "scheme": "exact",
+                        "network": "eip155:84532",
+                        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "amount": "10000",
+                        "payTo": "0x1111111111111111111111111111111111111111",
+                        "maxTimeoutSeconds": 120,
+                        "extra": {
+                          "name": "USDC",
+                          "version": "2",
+                          "assetTransferMethod": "eip3009"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_REPLAYED",
+                      "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                      "retryable": false,
+                      "requestId": "a2a-2",
+                      "resourceId": "x402_then_mpp",
+                      "details": {
+                        "provider": "x402",
+                        "attemptStatus": "settled",
+                        "network": "eip155:84532",
+                        "challenge": {
+                          "x402Version": 2,
+                          "resource": {
+                            "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                            "description": "Report paid with x402 or mpp",
+                            "mimeType": "application/json"
+                          },
+                          "accepts": [
+                            {
+                              "scheme": "exact",
+                              "network": "eip155:84532",
+                              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "amount": "10000",
+                              "payTo": "0x1111111111111111111111111111111111111111",
+                              "maxTimeoutSeconds": 120,
+                              "extra": {
+                                "name": "USDC",
+                                "version": "2",
+                                "assetTransferMethod": "eip3009"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "a2aExtension": {
+    "status": 200,
+    "headers": {
+      "a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1",
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+      "x-a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-5",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment failed: invalid_exact_evm_nonce_already_used."
+                  }
+                ],
+                "metadata": {
+                  "x402.payment.status": "payment-failed",
+                  "x402.payment.error": "invalid_exact_evm_nonce_already_used",
+                  "x402.payment.receipts": [
+                    {
+                      "success": false,
+                      "errorReason": "invalid_exact_evm_nonce_already_used",
+                      "transaction": "",
+                      "network": "eip155:84532"
+                    }
+                  ]
+                },
+                "extensions": [
+                  "https://github.com/google-a2a/a2a-x402/v0.1"
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-4",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "error",
+                      "code": "PAYMENT_REPLAYED",
+                      "message": "Payment authorization has already been used (replayKey=0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72)",
+                      "retryable": false,
+                      "requestId": "a2a-4",
+                      "resourceId": "x402_then_mpp",
+                      "details": {
+                        "provider": "x402",
+                        "attemptStatus": "settled",
+                        "network": "eip155:84532",
+                        "challenge": {
+                          "x402Version": 2,
+                          "resource": {
+                            "url": "resource://agent-commerce/eip155%3A84532/0x1111111111111111111111111111111111111111/resources/x402_then_mpp",
+                            "description": "Report paid with x402 or mpp",
+                            "mimeType": "application/json"
+                          },
+                          "accepts": [
+                            {
+                              "scheme": "exact",
+                              "network": "eip155:84532",
+                              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "amount": "10000",
+                              "payTo": "0x1111111111111111111111111111111111111111",
+                              "maxTimeoutSeconds": 120,
+                              "extra": {
+                                "name": "USDC",
+                                "version": "2",
+                                "assetTransferMethod": "eip3009"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
