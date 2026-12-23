@@ -1,0 +1,414 @@
+{
+  "http": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private",
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyIsImFtb3VudCI6IjEwMDAwIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoieDQwMiIsImN1cnJlbmN5IjoiVVNEQyIsImV4dGVybmFsUmVmZXJlbmNlIjoiMHhhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIn0="
+    },
+    "decodedHeaders": {
+      "payment-response": {
+        "success": true,
+        "transaction": "0xabababababababababababababababababababababababababababababababab",
+        "network": "eip155:84532",
+        "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "amount": "10000",
+        "status": "settled",
+        "provider": "x402",
+        "currency": "USDC",
+        "externalReference": "0xabababababababababababababababababababababababababababababababab"
+      }
+    },
+    "body": {
+      "json": {
+        "report": "paid"
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "x402_then_mpp",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "resource.delivered"
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "_meta": {
+                "agent-commerce/delivery": {
+                  "requestId": "mcp-1",
+                  "resourceId": "x402_then_mpp",
+                  "receiptId": "receipt-1",
+                  "deliveredAt": "2026-12-18T00:00:00.000Z",
+                  "payment": {
+                    "status": "settled",
+                    "amount": "0.01",
+                    "currency": "USDC",
+                    "externalReference": "0xabababababababababababababababababababababababababababababababab",
+                    "network": "eip155:84532"
+                  }
+                },
+                "x402/payment-response": {
+                  "success": true,
+                  "transaction": "0xabababababababababababababababababababababababababababababababab",
+                  "network": "eip155:84532",
+                  "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                  "amount": "10000",
+                  "status": "settled",
+                  "provider": "x402",
+                  "currency": "USDC",
+                  "externalReference": "0xabababababababababababababababababababababababababababababababab"
+                }
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"report\":\"paid\"}"
+                }
+              ],
+              "structuredContent": {
+                "report": "paid"
+              }
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "mcp-1",
+          "resourceId": "x402_then_mpp",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "resource.delivered"
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "2026-12-18T00:00:00.000Z"
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-1",
+                "name": "x402_then_mpp",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "paid"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a-1",
+                    "resourceId": "x402_then_mpp",
+                    "receiptId": "receipt-1",
+                    "deliveredAt": "2026-12-18T00:00:00.000Z",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xabababababababababababababababababababababababababababababababab",
+                      "network": "eip155:84532"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-1",
+          "resourceId": "x402_then_mpp",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        }
+      ],
+      "events": [
+        {
+          "type": "resource.delivered"
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  },
+  "a2aExtension": {
+    "status": 200,
+    "headers": {
+      "a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1",
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+      "x-a2a-extensions": "https://github.com/google-a2a/a2a-x402/v0.1"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-2",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment settled."
+                  }
+                ],
+                "metadata": {
+                  "x402.payment.status": "payment-completed",
+                  "x402.payment.receipts": [
+                    {
+                      "success": true,
+                      "transaction": "0xabababababababababababababababababababababababababababababababab",
+                      "network": "eip155:84532",
+                      "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                      "amount": "10000",
+                      "status": "settled",
+                      "provider": "x402",
+                      "currency": "USDC",
+                      "externalReference": "0xabababababababababababababababababababababababababababababababab"
+                    }
+                  ]
+                },
+                "extensions": [
+                  "https://github.com/google-a2a/a2a-x402/v0.1"
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-2",
+                "name": "x402_then_mpp",
+                "parts": [
+                  {
+                    "data": {
+                      "report": "paid"
+                    },
+                    "mediaType": "application/json"
+                  }
+                ],
+                "metadata": {
+                  "agent-commerce/delivery": {
+                    "requestId": "a2a-2",
+                    "resourceId": "x402_then_mpp",
+                    "receiptId": "receipt-1",
+                    "deliveredAt": "2026-12-18T00:00:00.000Z",
+                    "payment": {
+                      "status": "settled",
+                      "amount": "0.01",
+                      "currency": "USDC",
+                      "externalReference": "0xabababababababababababababababababababababababababababababababab",
+                      "network": "eip155:84532"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stored": {
+      "attempts": [
+        {
+          "id": "attempt_<uuid>",
+          "requestId": "a2a-2",
+          "resourceId": "x402_then_mpp",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-3"
+        }
+      ],
+      "events": [
+        {
+          "type": "resource.delivered"
+        },
+        {
+          "type": "payment.settled"
+        },
+        {
+          "type": "backend.called",
+          "data": {
+            "status": 200
+          }
+        },
+        {
+          "type": "payment.verified"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        },
+        {
+          "type": "payment.required"
+        },
+        {
+          "type": "resource.requested"
+        }
+      ]
+    }
+  }
+}

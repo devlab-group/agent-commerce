@@ -1,0 +1,345 @@
+{
+  "http": {
+    "status": 402,
+    "headers": {
+      "cache-control": "no-store",
+      "content-length": "2564",
+      "content-type": "application/problem+json; charset=utf-8",
+      "www-authenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\""
+    },
+    "body": {
+      "json": {
+        "type": "https://paymentauth.org/problems/payment-required",
+        "title": "Payment Required",
+        "status": 402,
+        "detail": "Payment of 0.01 USDC is required for resource \"mpp_then_x402\". Retry with a mpp payment proof.",
+        "code": "PAYMENT_REQUIRED",
+        "requestId": "req-1",
+        "resourceId": "mpp_then_x402",
+        "message": "Payment of 0.01 USDC is required for resource \"mpp_then_x402\". Retry with a mpp payment proof.",
+        "payment": {
+          "provider": "mpp",
+          "version": "draft-httpauth-payment-01",
+          "amount": "0.01",
+          "currency": "USDC",
+          "destination": "0x1111111111111111111111111111111111111111",
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "expiresAt": "2026-12-18T00:05:00.000Z",
+          "accepts": [
+            {
+              "digest": "sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:",
+              "expires": "2026-12-18T00:05:00.000Z",
+              "id": "4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4",
+              "intent": "charge",
+              "method": "evm",
+              "meta": {
+                "resource": "mpp_then_x402"
+              },
+              "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+              "realm": "gateway.example",
+              "request": {
+                "amount": "10000",
+                "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                "methodDetails": {
+                  "chainId": 84532,
+                  "credentialTypes": [
+                    "authorization"
+                  ],
+                  "decimals": 6,
+                  "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                },
+                "recipient": "0x1111111111111111111111111111111111111111"
+              }
+            }
+          ],
+          "envelope": {
+            "wwwAuthenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+            "challenges": [
+              {
+                "digest": "sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:",
+                "expires": "2026-12-18T00:05:00.000Z",
+                "id": "4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4",
+                "intent": "charge",
+                "method": "evm",
+                "meta": {
+                  "resource": "mpp_then_x402"
+                },
+                "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                "realm": "gateway.example",
+                "request": {
+                  "amount": "10000",
+                  "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                  "methodDetails": {
+                    "chainId": 84532,
+                    "credentialTypes": [
+                      "authorization"
+                    ],
+                    "decimals": 6,
+                    "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                  },
+                  "recipient": "0x1111111111111111111111111111111111111111"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "mcp": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream",
+      "transfer-encoding": "chunked",
+      "x-accel-buffering": "no"
+    },
+    "body": {
+      "sse": [
+        "event: message",
+        {
+          "data": {
+            "result": {
+              "_meta": {
+                "org.paymentauth/payment-required": {
+                  "httpStatus": 402,
+                  "challenges": [
+                    {
+                      "expires": "2026-12-18T00:05:00.000Z",
+                      "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                      "intent": "charge",
+                      "method": "evm",
+                      "meta": {
+                        "resource": "mpp_then_x402"
+                      },
+                      "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                      "realm": "gateway.example",
+                      "request": {
+                        "amount": "10000",
+                        "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "methodDetails": {
+                          "chainId": 84532,
+                          "credentialTypes": [
+                            "authorization"
+                          ],
+                          "decimals": 6,
+                          "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                        },
+                        "recipient": "0x1111111111111111111111111111111111111111"
+                      }
+                    }
+                  ]
+                }
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"status\":\"payment-required\",\"code\":\"PAYMENT_REQUIRED\",\"requestId\":\"mcp-1\",\"resourceId\":\"mpp_then_x402\",\"message\":\"Payment of 0.01 USDC is required for resource \\\"mpp_then_x402\\\". Retry with a mpp payment proof.\",\"payment\":{\"provider\":\"mpp\",\"version\":\"draft-httpauth-payment-01\",\"amount\":\"0.01\",\"currency\":\"USDC\",\"destination\":\"0x1111111111111111111111111111111111111111\",\"network\":\"eip155:84532\",\"asset\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"expiresAt\":\"2026-12-18T00:05:00.000Z\",\"accepts\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\"},\"opaque\":\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}],\"envelope\":{\"wwwAuthenticate\":\"Payment id=\\\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\\\", realm=\\\"gateway.example\\\", method=\\\"evm\\\", intent=\\\"charge\\\", request=\\\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\\\", expires=\\\"2026-12-18T00:05:00.000Z\\\", opaque=\\\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\\\"\",\"challenges\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\"},\"opaque\":\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}]}}}"
+                },
+                {
+                  "type": "text",
+                  "text": "Payment required: 0.01 USDC to 0x1111111111111111111111111111111111111111 for resource \"mpp_then_x402\". Retry with an mpp payment proof in _meta[\"org.paymentauth/credential\"] or the \"_payment\" argument."
+                }
+              ],
+              "structuredContent": {
+                "status": "payment-required",
+                "code": "PAYMENT_REQUIRED",
+                "requestId": "mcp-1",
+                "resourceId": "mpp_then_x402",
+                "message": "Payment of 0.01 USDC is required for resource \"mpp_then_x402\". Retry with a mpp payment proof.",
+                "payment": {
+                  "provider": "mpp",
+                  "version": "draft-httpauth-payment-01",
+                  "amount": "0.01",
+                  "currency": "USDC",
+                  "destination": "0x1111111111111111111111111111111111111111",
+                  "network": "eip155:84532",
+                  "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                  "expiresAt": "2026-12-18T00:05:00.000Z",
+                  "accepts": [
+                    {
+                      "expires": "2026-12-18T00:05:00.000Z",
+                      "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                      "intent": "charge",
+                      "method": "evm",
+                      "meta": {
+                        "resource": "mpp_then_x402"
+                      },
+                      "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                      "realm": "gateway.example",
+                      "request": {
+                        "amount": "10000",
+                        "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "methodDetails": {
+                          "chainId": 84532,
+                          "credentialTypes": [
+                            "authorization"
+                          ],
+                          "decimals": 6,
+                          "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                        },
+                        "recipient": "0x1111111111111111111111111111111111111111"
+                      }
+                    }
+                  ],
+                  "envelope": {
+                    "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+                    "challenges": [
+                      {
+                        "expires": "2026-12-18T00:05:00.000Z",
+                        "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                        "intent": "charge",
+                        "method": "evm",
+                        "meta": {
+                          "resource": "mpp_then_x402"
+                        },
+                        "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                        "realm": "gateway.example",
+                        "request": {
+                          "amount": "10000",
+                          "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                          "methodDetails": {
+                            "chainId": 84532,
+                            "credentialTypes": [
+                              "authorization"
+                            ],
+                            "decimals": 6,
+                            "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                          },
+                          "recipient": "0x1111111111111111111111111111111111111111"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "isError": true
+            },
+            "jsonrpc": "2.0",
+            "id": 1
+          }
+        },
+        "",
+        ""
+      ]
+    }
+  },
+  "a2a": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked"
+    },
+    "body": {
+      "json": {
+        "jsonrpc": "2.0",
+        "id": "golden",
+        "result": {
+          "task": {
+            "id": "<uuid>",
+            "contextId": "<uuid>",
+            "status": {
+              "state": "TASK_STATE_FAILED",
+              "timestamp": "2026-12-18T00:00:00.000Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "messageId": "a2a-msg-1",
+                "contextId": "<uuid>",
+                "taskId": "<uuid>",
+                "parts": [
+                  {
+                    "text": "Payment of 0.01 USDC is required for resource \"mpp_then_x402\". Retry with a mpp payment proof."
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "a2a-artifact-1",
+                "name": "mpp_then_x402",
+                "parts": [
+                  {
+                    "data": {
+                      "status": "payment-required",
+                      "code": "PAYMENT_REQUIRED",
+                      "requestId": "a2a-1",
+                      "resourceId": "mpp_then_x402",
+                      "message": "Payment of 0.01 USDC is required for resource \"mpp_then_x402\". Retry with a mpp payment proof.",
+                      "payment": {
+                        "provider": "mpp",
+                        "version": "draft-httpauth-payment-01",
+                        "amount": "0.01",
+                        "currency": "USDC",
+                        "destination": "0x1111111111111111111111111111111111111111",
+                        "network": "eip155:84532",
+                        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                        "expiresAt": "2026-12-18T00:05:00.000Z",
+                        "accepts": [
+                          {
+                            "expires": "2026-12-18T00:05:00.000Z",
+                            "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                            "intent": "charge",
+                            "method": "evm",
+                            "meta": {
+                              "resource": "mpp_then_x402"
+                            },
+                            "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                            "realm": "gateway.example",
+                            "request": {
+                              "amount": "10000",
+                              "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                              "methodDetails": {
+                                "chainId": 84532,
+                                "credentialTypes": [
+                                  "authorization"
+                                ],
+                                "decimals": 6,
+                                "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                              },
+                              "recipient": "0x1111111111111111111111111111111111111111"
+                            }
+                          }
+                        ],
+                        "envelope": {
+                          "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+                          "challenges": [
+                            {
+                              "expires": "2026-12-18T00:05:00.000Z",
+                              "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                              "intent": "charge",
+                              "method": "evm",
+                              "meta": {
+                                "resource": "mpp_then_x402"
+                              },
+                              "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                              "realm": "gateway.example",
+                              "request": {
+                                "amount": "10000",
+                                "currency": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                                "methodDetails": {
+                                  "chainId": 84532,
+                                  "credentialTypes": [
+                                    "authorization"
+                                  ],
+                                  "decimals": 6,
+                                  "permit2Address": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+                                },
+                                "recipient": "0x1111111111111111111111111111111111111111"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "mediaType": "application/json"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
