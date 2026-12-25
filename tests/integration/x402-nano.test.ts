@@ -16,6 +16,7 @@ import { createX402PaymentProvider } from '../../src/payments/x402/provider';
 import { createSqliteReceiptStore } from '../../src/storage/receipts';
 
 const RESOURCE_ID = 'paid_report';
+const OTHER_RESOURCE_ID = 'other_report';
 const RPC_URL = 'https://nano-node.example';
 const PAY_TO = nanoAddressFromPublicKey('11'.repeat(32));
 const BUYER = nanoAddressFromPublicKey('22'.repeat(32));
@@ -176,12 +177,16 @@ describe('a Nano payment through the gateway', () => {
     vi.unstubAllGlobals();
   });
 
-  it('delivers once per send block and refuses the same hash again', async () => {
-    const storePath = join(dir, 'gateway.sqlite');
-    const config = parseConfig(rawConfig(storePath), {});
+  /** A gateway over one store with `paid_report` and a second resource at the same price */
+  async function startGateway(storeName: string) {
+    const storePath = join(dir, storeName);
+    const raw = rawConfig(storePath);
+    const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+    resources[OTHER_RESOURCE_ID] = { ...resources[RESOURCE_ID], name: 'Other report' };
+    const config = parseConfig(raw, {});
     const store = createSqliteReceiptStore({ path: storePath });
     await store.init();
-    let backendCalls = 0;
+    const calls = { backend: 0 };
     const gateway = await createGateway({
       config,
       store,
@@ -200,39 +205,78 @@ describe('a Nano payment through the gateway', () => {
       protocolAdapters: [],
       backend: {
         call: async () => {
-          backendCalls += 1;
+          calls.backend += 1;
           return { status: 200, headers: {}, body: { ok: true }, durationMs: 1 };
         },
       },
     });
-    const invoke = (headers: Record<string, string> = {}) =>
+    const invoke = (resourceId: string, headers: Record<string, string> = {}) =>
       gateway.server.inject({
         method: 'POST',
-        url: `/api/resources/${RESOURCE_ID}/invoke`,
+        url: `/api/resources/${resourceId}/invoke`,
         payload: {},
         headers,
       });
+    /** The 402 challenge's offer for a resource, and a proof presenting `HASH` against it */
+    const proofFor = async (resourceId: string) => {
+      const challenge = await invoke(resourceId);
+      expect(challenge.statusCode).toBe(402);
+      const required = JSON.parse(
+        Buffer.from(String(challenge.headers['payment-required']), 'base64').toString('utf8'),
+      );
+      const accepted = required.accepts[0];
+      const proof = Buffer.from(
+        JSON.stringify({ x402Version: 2, accepted, payload: { blockHash: HASH } }),
+      ).toString('base64');
+      return { accepted, proof };
+    };
+    return { gateway, invoke, proofFor, calls };
+  }
 
-    const challenge = await invoke();
-    expect(challenge.statusCode).toBe(402);
-    const required = JSON.parse(
-      Buffer.from(String(challenge.headers['payment-required']), 'base64').toString('utf8'),
-    );
-    const accepted = required.accepts[0];
+  it('delivers once per send block and refuses the same hash again', async () => {
+    const { gateway, invoke, proofFor, calls } = await startGateway('gateway.sqlite');
+    const { accepted, proof } = await proofFor(RESOURCE_ID);
     expect(accepted).toMatchObject({ network: 'nano:mainnet', asset: 'XNO', payTo: PAY_TO });
     expect(accepted.amount).toBe((10n ** 27n).toString());
 
-    const proof = Buffer.from(
-      JSON.stringify({ x402Version: 2, accepted, payload: { blockHash: HASH } }),
-    ).toString('base64');
-    const paid = await invoke({ 'payment-signature': proof });
+    const paid = await invoke(RESOURCE_ID, { 'payment-signature': proof });
     expect(paid.statusCode).toBe(200);
-    expect(backendCalls).toBe(1);
+    expect(calls.backend).toBe(1);
 
-    const replayed = await invoke({ 'payment-signature': proof });
+    const replayed = await invoke(RESOURCE_ID, { 'payment-signature': proof });
     expect(replayed.statusCode).toBe(402);
     expect(replayed.json().code).toBe('PAYMENT_REPLAYED');
-    expect(backendCalls).toBe(1);
+    expect(calls.backend).toBe(1);
+    await gateway.close();
+  });
+
+  it('refuses a send of more than the price and serves nothing', async () => {
+    rpc.mockReturnValue({
+      block_account: BUYER,
+      amount: (10n ** 27n + 1n).toString(),
+      confirmed: 'true',
+      subtype: 'send',
+      contents: { type: 'state', account: BUYER, link_as_account: PAY_TO },
+    });
+    const { gateway, invoke, proofFor, calls } = await startGateway('overpaid.sqlite');
+    const { proof } = await proofFor(RESOURCE_ID);
+    const overpaid = await invoke(RESOURCE_ID, { 'payment-signature': proof });
+    expect(overpaid.statusCode).toBe(402);
+    expect(JSON.stringify(overpaid.json())).toContain('invalid_exact_nano_amount_mismatch');
+    expect(calls.backend).toBe(0);
+    await gateway.close();
+  });
+
+  it('lets one send pay for one request only, across resources at the same price', async () => {
+    const { gateway, invoke, proofFor, calls } = await startGateway('two-resources.sqlite');
+    const first = await proofFor(RESOURCE_ID);
+    expect((await invoke(RESOURCE_ID, { 'payment-signature': first.proof })).statusCode).toBe(200);
+
+    const other = await proofFor(OTHER_RESOURCE_ID);
+    const again = await invoke(OTHER_RESOURCE_ID, { 'payment-signature': other.proof });
+    expect(again.statusCode).toBe(402);
+    expect(again.json().code).toBe('PAYMENT_REPLAYED');
+    expect(calls.backend).toBe(1);
     await gateway.close();
   });
 });

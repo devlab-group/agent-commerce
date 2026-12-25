@@ -497,7 +497,10 @@ persistence must not fail the commerce flow.
   - The proof's `payload` is `{ blockHash }`: a send block the buyer already
     published. Verify and settle read it from the offer's `rpcUrl`
     (`block_info`), the facilitator is never called, and settle sends
-    nothing. The replay key is derived from the network and block hash.
+    nothing. The send must carry exactly the offered raw amount
+    (`invalid_exact_nano_amount_mismatch` otherwise). The replay key is
+    derived from the network and block hash; the payload is not bound to the
+    buyer, so the first to present a send is served.
   - The descriptor's `supportedSpec` can name `family=nano`; capabilities gain
     `exact-nano-send-block`. A Nano offer must be priced in `XNO`.
 - x402 verification and settlement `currency` uses the network's default

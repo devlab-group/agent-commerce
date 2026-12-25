@@ -397,7 +397,10 @@ differ from 2.0; see [Upgrading from 2.0 to 2.x](docs/migration-2.1.md).
   wrong-recipient, wrong-network and wrong-asset payments are rejected.
 - **Replay-safe twice over.** The EIP-3009 or Permit2 nonce stops a double
   spend on-chain; the gateway additionally reserves a `replayKey` derived from
-  the authorization before it settles anything.
+  the authorization before it settles anything. On Nano (experimental) the
+  replay key is the send block's hash; that payload is public and unsigned, so
+  the first to present a send is served (see
+  [Nano](docs/configuration.md#nano)).
 - **Retry after a lost response (experimental, disabled by default).** With
   `idempotency.redelivery`, buyers can retrieve a stored response without
   another charge using the same wallet, input and x402 `payment-identifier`

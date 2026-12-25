@@ -166,7 +166,7 @@ export function createCharge(ctx: ProviderContext, bazaar: BazaarForwarding): Ch
         replayKey: inspected.replayKey,
         settledAt: clock.nowIso(),
         metadata: {
-          // What the block sent, which may exceed the offer
+          // What the block sent: exactly the offer, checked above
           amountBaseUnits: sent.amount.toString(),
           ...(verification.currency !== requirement.currency
             ? { quote: { amount: requirement.amount, currency: requirement.currency } }

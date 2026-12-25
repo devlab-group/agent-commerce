@@ -141,18 +141,17 @@ describe('checkNanoSend', () => {
     expect(rpc).toHaveBeenCalledWith({ action: 'block_info', json_block: 'true', hash: HASH });
   });
 
-  it('accepts more than the offered amount, and a legacy xrb_ recipient', async () => {
-    const more = block(
-      { amount: (ONE_XNO + 1n).toString() },
-      { link_as_account: PAY_TO.replace('nano_', 'xrb_') },
-    );
-    await expect(checkNanoSend(rpcReturning(more), terms)).resolves.toMatchObject({
-      amount: ONE_XNO + 1n,
+  it('accepts a legacy xrb_ recipient for the exact amount', async () => {
+    const legacy = block({}, { link_as_account: PAY_TO.replace('nano_', 'xrb_') });
+    await expect(checkNanoSend(rpcReturning(legacy), terms)).resolves.toMatchObject({
+      amount: ONE_XNO,
     });
   });
 
   it.each<[string, unknown, string]>([
-    ['less than the offer', block({ amount: (ONE_XNO - 1n).toString() }), 'amount_insufficient'],
+    ['less than the offer', block({ amount: (ONE_XNO - 1n).toString() }), 'amount_mismatch'],
+    ['one raw over the offer', block({ amount: (ONE_XNO + 1n).toString() }), 'amount_mismatch'],
+    ['twice the offer', block({ amount: (2n * ONE_XNO).toString() }), 'amount_mismatch'],
     ['another recipient', block({}, { link_as_account: BUYER }), 'recipient_mismatch'],
     ['an unconfirmed block', block({ confirmed: 'false' }), 'block_unconfirmed'],
     ['a receive block', block({ subtype: 'receive' }), 'block_not_send'],

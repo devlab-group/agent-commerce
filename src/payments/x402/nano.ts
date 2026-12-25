@@ -3,8 +3,10 @@
  * hash. There is nothing to sign for the gateway and nothing to broadcast, so
  * no facilitator is involved: the gateway reads the block from a Nano node's
  * RPC and checks that the network confirmed it, that it sends to `payTo`,
- * and that it sends at least the offered amount. The block hash is the replay
- * key, so one send pays for one request.
+ * and that it sends exactly the offered amount, as the EVM, Solana and NEAR
+ * paths require. The block hash is the replay key, so one send pays for one
+ * request: the first that presents it. The payload carries nothing from the
+ * buyer, so whoever presents a confirmed send first is served (see the docs).
  *
  * The provider loads this module only for a Nano offer.
  */
@@ -73,7 +75,7 @@ export interface NanoSendTerms {
   readonly blockHash: string;
   /** The offer's payee, a `nano_` address */
   readonly payTo: string;
-  /** Raw units the send must carry at least */
+  /** Raw units the send must carry, exactly */
   readonly amount: bigint;
 }
 
@@ -119,7 +121,8 @@ export async function checkNanoSend(
     return 'invalid_exact_nano_recipient_mismatch';
   }
   const sent = BigInt(amount);
-  if (sent < terms.amount) return 'invalid_exact_nano_amount_insufficient';
+  // Exact, like the other rails: an overpayment cannot be refunded by the gateway
+  if (sent !== terms.amount) return 'invalid_exact_nano_amount_mismatch';
   const account = info['block_account'] ?? contents['account'];
   const payer = typeof account === 'string' ? normalizeNanoAddress(account) : undefined;
   if (payer === undefined) throw unavailable('block_info returned no valid sender');

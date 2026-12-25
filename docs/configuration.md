@@ -664,14 +664,18 @@ payments:
   own [`x402.accepts`](#a-resources-own-offers) to keep USDC offers on the
   other resources.
 - Verification requires a confirmed (cemented) `state` block of subtype `send`
-  whose `link_as_account` is `payTo` and whose amount is at least the price.
+  whose `link_as_account` is `payTo` and whose amount is exactly the price. A
+  send of more or less is refused, and the gateway cannot refund it.
   A block not yet confirmed or not yet seen is refused, and the client can
   present it again. A node that does not answer is
   `PAYMENT_PROVIDER_UNAVAILABLE`.
-- The block hash is the replay key, so one send pays for one request. A send
-  is public once published: use a `payTo` that receives nothing but payments
-  for this gateway, since any unclaimed send to it can be presented by whoever
-  presents it first.
+- The block hash is the replay key, so one send pays for one request, on any
+  resource. The payment is not bound to the buyer or the order: a send is
+  public once published and the payload carries no signature, so whoever
+  presents an unused send of the exact price first is served, and the buyer
+  then gets `PAYMENT_REPLAYED`. Use a `payTo` that receives nothing but
+  payments for this gateway; that narrows the exposure, but an observer of the
+  ledger can still front-run a buyer.
 - Health checks that the node answers `version` for the `live` network.
 
 ### Several options

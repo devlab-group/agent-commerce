@@ -214,7 +214,14 @@ describe('a Nano offer', () => {
       () => rpc.mockReturnValue(sendBlock({ amount: (PRICE_RAW - 1n).toString() })),
       { blockHash: HASH },
       {},
-      'invalid_exact_nano_amount_insufficient',
+      'invalid_exact_nano_amount_mismatch',
+    ],
+    [
+      'an overpayment',
+      () => rpc.mockReturnValue(sendBlock({ amount: (PRICE_RAW + 1n).toString() })),
+      { blockHash: HASH },
+      {},
+      'invalid_exact_nano_amount_mismatch',
     ],
     [
       'another recipient',
