@@ -255,7 +255,8 @@ async function readBodyCapped(
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        // A slow cancel must not hold this refusal past the deadline
+        void reader.cancel().catch(() => {});
         // The only CommerceError parseBody can throw, which is how its caller
         // tells an oversized body from a read failure
         throw new CommerceError('BACKEND_ERROR', `response body exceeded ${maxBytes} bytes`);

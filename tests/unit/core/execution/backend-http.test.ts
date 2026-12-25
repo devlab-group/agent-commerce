@@ -812,6 +812,32 @@ describe('HttpBackendExecutor', () => {
     );
   });
 
+  it.each([
+    ['never finishes', () => new Promise<void>(() => {})],
+    ['fails', () => Promise.reject(new Error('cancel failed'))],
+  ])('refuses an oversized body when its cancel %s', async (_case, onCancel) => {
+    const cancel = vi.fn(onCancel);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+      },
+      cancel,
+    });
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 200 }));
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      executor.call(
+        { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 100 },
+        { requestId: 'r', resourceId: 'res', input: {} },
+      ),
+    ).rejects.toMatchObject({
+      code: 'BACKEND_ERROR',
+      details: { reason: 'response-too-large', maxBytes: 1024 * 1024 },
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('accepts a response of exactly the cap (control)', async () => {
     const body = 'x'.repeat(1024 * 1024);
     const fetchImpl = vi.fn(
