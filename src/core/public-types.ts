@@ -29,6 +29,7 @@ export type {
   JsonSchema,
   PaymentMethodName,
   ProtocolName,
+  ProtocolNames,
 } from './domain/common';
 export { PAYMENT_METHOD_NAMES, PROTOCOL_NAMES } from './domain/common';
 export type { CommerceEvent, CommerceEventType, EventSink } from './domain/event';
