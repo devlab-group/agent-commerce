@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { X402_PAYMENT_FLOWS } from '../../payments/x402/payment-flow';
 import { ACP_WELL_KNOWN_PATH } from '../../protocols/acp/constants';
+import { UCP_WELL_KNOWN_PATH } from '../../protocols/ucp/constants';
 import { McpRegistrySchema } from './mcp-registry';
 
 export const SUPPORTED_CONFIG_VERSION = 1;
@@ -94,6 +95,8 @@ const RESERVED_GATEWAY_PATHS = [
   '/.well-known/agent-card.json',
   // Fixed by the ACP specification
   ACP_WELL_KNOWN_PATH,
+  // Fixed by the UCP specification
+  UCP_WELL_KNOWN_PATH,
   '/api/resources',
   '/api/resources/:id/invoke',
   '/api/receipts',
@@ -157,6 +160,10 @@ const AcpDiscoverySchema = z
   })
   .strict();
 
+const UcpPlatformSchema = z
+  .object({ id: z.string(), apiKey: z.string(), profiles: z.array(z.string()) })
+  .strict();
+
 const ProtocolsSchema = z
   .object({
     http: z.object({ enabled: BooleanOrString }).strict(),
@@ -195,6 +202,25 @@ const ProtocolsSchema = z
         idempotency: AcpIdempotencySchema.optional(),
         checkout: AcpCheckoutSchema.optional(),
         discovery: AcpDiscoverySchema.optional(),
+      })
+      .strict()
+      .optional(),
+    // UCP is off by default. When enabled, normalization checks for required
+    // fields and applies the adapter's validation rules to `paymentHandlers`,
+    // `fulfillment` and `signingKeys`.
+    ucp: z
+      .object({
+        enabled: BooleanOrString,
+        mountPath: MountPathSchema.optional(),
+        platforms: z.array(UcpPlatformSchema).optional(),
+        operations: z.record(z.string(), z.string().min(1)).optional(),
+        paymentHandlers: z
+          .record(z.string(), z.array(z.looseObject({ version: z.string() })))
+          .optional(),
+        discount: BooleanOrString.optional(),
+        fulfillment: z.union([BooleanOrString, z.record(z.string(), z.unknown())]).optional(),
+        signingKeys: z.array(z.record(z.string(), z.unknown())).optional(),
+        idempotency: z.object({ retentionHours: NumberOrString.optional() }).strict().optional(),
       })
       .strict()
       .optional(),

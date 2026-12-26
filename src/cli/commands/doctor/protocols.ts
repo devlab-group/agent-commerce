@@ -1,4 +1,4 @@
-// Protocol checks: what is enabled, and the A2A and ACP specifics
+// Report enabled protocols and check the A2A, ACP and UCP settings
 
 // Read protocol constants and support metadata directly to keep protocol SDKs
 // out of the static CLI imports
@@ -13,9 +13,15 @@ import {
   ACP_SPEC_VERSION,
   ACP_WELL_KNOWN_PATH,
 } from '../../../protocols/acp/constants';
+import {
+  UCP_EXTENSIONS,
+  UCP_SPEC_VERSION,
+  UCP_WELL_KNOWN_PATH,
+} from '../../../protocols/ucp/constants';
 import a2aRecord from '../../../support/a2a.json' with { type: 'json' };
 import acpRecord from '../../../support/acp.json' with { type: 'json' };
 import { exclusionNames } from '../../../support/claims';
+import ucpRecord from '../../../support/ucp.json' with { type: 'json' };
 import type { GatewayConfig } from '../../lib/config-client';
 import { type LegacyState, legacyStoreCheck } from './storage';
 import {
@@ -46,12 +52,13 @@ function unencryptedPublicHost(publicBaseUrl: string): string | undefined {
 }
 
 /**
- * The resource mapped to each checkout operation, re-checked against the rules
- * config enforces: present, acp-exposed and free to invoke. Resource ids are
- * printed because an operator needs them to fix a mapping; the mapping is
- * config, not a secret.
+ * Recheck that each mapped resource exists, allows calls through the
+ * protocol and is free to invoke. Include the resource IDs so operators
+ * can find and fix incorrect mappings.
  */
-function acpMappingCheck(
+function mappingCheck(
+  name: string,
+  protocol: 'acp' | 'ucp',
   config: GatewayConfig,
   operations: Readonly<Record<string, string>>,
 ): DoctorCheck {
@@ -64,27 +71,28 @@ function acpMappingCheck(
       problems.push(`${operation} -> "${resourceId}" does not exist`);
       continue;
     }
-    if (!resource.exposedVia.includes('acp')) {
-      problems.push(`${operation} -> "${resourceId}" is not exposed via acp`);
+    if (!resource.exposedVia.includes(protocol)) {
+      problems.push(`${operation} -> "${resourceId}" is not exposed via ${protocol}`);
     }
-    // ACP checkout carries the merchant's own purchase payment; charging for
-    // the invocation as well would put two payment layers on one call
+    // The merchant handles checkout payments. A gateway fee would charge
+    // the buyer separately for the same call.
     if (resource.pricing.type !== 'free' || resource.paymentMethods.length > 0) {
       problems.push(`${operation} -> "${resourceId}" is not free to invoke`);
     }
   }
 
   if (problems.length > 0) {
-    return { name: 'ACP checkout mapping', status: 'FAIL', detail: problems.join('; ') };
+    return { name, status: 'FAIL', detail: problems.join('; ') };
   }
+  const resourceIds = Object.values(operations);
   return {
-    name: 'ACP checkout mapping',
+    name,
     status: 'PASS',
-    detail: `5 operations mapped to free acp-exposed resources (${Object.values(operations).join(', ')})`,
+    detail: `${resourceIds.length} operations mapped to free ${protocol}-exposed resources (${resourceIds.join(', ')})`,
   };
 }
 
-// Protocols, then the A2A and ACP specifics
+/** Check protocol availability, then report details for A2A, ACP and UCP */
 export function protocolChecks(
   config: GatewayConfig | undefined,
   wellKnown: WellKnownResult | undefined,
@@ -112,7 +120,7 @@ export function protocolChecks(
     checks.push({
       name: 'Protocols',
       status: 'PASS',
-      detail: `http=${config.protocols.http.enabled ? 'on' : 'off'} mcp=${config.protocols.mcp.enabled ? `on (${mcpMountPath})` : 'off'} a2a=${config.protocols.a2a.enabled ? `on (${a2aMountPath})` : 'off'} acp=${config.protocols.acp.enabled ? `on (${config.protocols.acp.mountPath})` : 'off'}`,
+      detail: `http=${config.protocols.http.enabled ? 'on' : 'off'} mcp=${config.protocols.mcp.enabled ? `on (${mcpMountPath})` : 'off'} a2a=${config.protocols.a2a.enabled ? `on (${a2aMountPath})` : 'off'} acp=${config.protocols.acp.enabled ? `on (${config.protocols.acp.mountPath})` : 'off'}${config.protocols.ucp !== undefined ? ` ucp=on (${config.protocols.ucp.mountPath})` : ''}`,
     });
   }
 
@@ -180,13 +188,44 @@ export function protocolChecks(
         ` (retention ${acp.idempotency.retentionHours}h)`,
       ),
     );
-    checks.push(acpMappingCheck(config, acp.checkout.operations));
+    checks.push(mappingCheck('ACP checkout mapping', 'acp', config, acp.checkout.operations));
 
     checks.push({
       name: 'ACP unsupported',
       status: 'INFO',
       detail: exclusionNames(acpRecord).join(', '),
     });
+  }
+
+  // 5d. Report UCP settings and the pinned revision only when UCP is enabled.
+  // Show platform IDs and profile counts, never API keys.
+  const ucp = config?.protocols.ucp;
+  if (config !== undefined && ucp !== undefined) {
+    const extensions = UCP_EXTENSIONS.filter((name) => (ucp[name] ?? false) !== false);
+    const capabilities = [
+      'checkout',
+      ...(ucp.operations.getOrder !== undefined ? ['order'] : []),
+      ...extensions,
+    ];
+    checks.push(
+      {
+        name: 'UCP',
+        status: 'PASS',
+        detail: `${ucpRecord.status} · spec ${UCP_SPEC_VERSION} · capabilities ${capabilities.join(', ')} · mount ${ucp.mountPath} · profile ${UCP_WELL_KNOWN_PATH}`,
+      },
+      {
+        name: 'UCP platforms',
+        status: 'PASS',
+        detail: `${ucp.platforms.map(({ id, profiles }) => `${id} (${profiles.length} profile URL(s))`).join(', ')}; API keys not shown`,
+      },
+      {
+        name: 'UCP idempotency',
+        status: 'PASS',
+        detail: `claims in the receipt database (retention ${ucp.idempotency.retentionHours}h)`,
+      },
+      mappingCheck('UCP operation mapping', 'ucp', config, ucp.operations),
+      { name: 'UCP unsupported', status: 'INFO', detail: exclusionNames(ucpRecord).join(', ') },
+    );
   }
   return checks;
 }

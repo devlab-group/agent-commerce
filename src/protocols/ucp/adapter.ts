@@ -24,12 +24,18 @@ import {
 } from '../../core';
 import { toLogInfo } from '../../core/errors';
 import { hasMethodGroup, type StoreGroupMethods } from '../../core/store-method-groups';
+import { descriptorStatus, exclusionNames } from '../../support/claims';
+import record from '../../support/ucp.json' with { type: 'json' };
 import { PACKAGE_VERSION } from '../../version';
 import {
+  UCP_DEFAULT_RETENTION_HOURS,
+  UCP_EXTENSIONS,
+  UCP_MIN_RETENTION_HOURS,
   UCP_OPERATIONS,
   UCP_SPEC_VERSION,
   UCP_WELL_KNOWN_PATH,
   type UcpOperation,
+  type UcpOperationMapping,
 } from './constants';
 import { type UcpAnswer, ucpRefusal, ucpUnavailable } from './errors';
 import { negotiateUcp } from './negotiation';
@@ -42,6 +48,7 @@ import {
   merchantHeaders,
   NOT_FOUND,
   readUcpRequest,
+  setsPlatformIdentity,
   toResourceInput,
   type UcpRequest,
 } from './requests';
@@ -61,10 +68,6 @@ const PROFILE_CACHE_CONTROL = 'public, max-age=300';
 // Shared caches may treat requests authenticated with `X-API-Key` as public
 // and expose personal data from checkouts and orders
 const NO_STORE = { 'cache-control': 'no-store' };
-
-// UCP requires at least 24 hours of key retention and recommends 48
-const MIN_RETENTION_HOURS = 24;
-const DEFAULT_RETENTION_HOURS = 48;
 
 // Startup recovery selects claims by prefix. ACP uses `/` and retries for
 // paid requests use `payment:`.
@@ -98,9 +101,7 @@ export interface UcpAdapterOptions extends Omit<UcpProfileOptions, 'publicBaseUr
    * and serve orders, also map `getOrder` and supply at least one public key
    * in `signingKeys`. Omit both for checkout only.
    */
-  readonly operations: Readonly<Record<Exclude<UcpOperation, 'getOrder'>, string>> & {
-    readonly getOrder?: string;
-  };
+  readonly operations: UcpOperationMapping;
   /** Must support claiming, updating and recovering idempotency keys */
   readonly store: ReceiptStore;
   /** Hours from claiming a key until a completed response expires. Minimum 24, default 48 */
@@ -120,14 +121,7 @@ interface Running {
 export class UcpProtocolAdapter implements HttpProtocolAdapter {
   readonly name = 'ucp' as const;
   readonly mountPath: string;
-  readonly descriptor: AdapterDescriptor = {
-    name: 'ucp',
-    kind: 'protocol',
-    implementationVersion: PACKAGE_VERSION,
-    supportedSpec: UCP_SPEC_VERSION,
-    capabilities: ['rest transport', 'well-known discovery', ...Object.keys(UCP_OPERATIONS)],
-    status: 'planned',
-  };
+  readonly descriptor: AdapterDescriptor;
   readonly additionalHttpRoutes: readonly AdapterHttpRoute[] = [
     {
       method: 'GET',
@@ -141,7 +135,28 @@ export class UcpProtocolAdapter implements HttpProtocolAdapter {
 
   constructor(private readonly options: UcpAdapterOptions) {
     this.mountPath = options.mountPath;
-    this.retentionHours = options.retentionHours ?? DEFAULT_RETENTION_HOURS;
+    this.retentionHours = options.retentionHours ?? UCP_DEFAULT_RETENTION_HOURS;
+    this.descriptor = {
+      name: 'ucp',
+      kind: 'protocol',
+      implementationVersion: PACKAGE_VERSION,
+      supportedSpec: UCP_SPEC_VERSION,
+      // Advertise only the operations and extensions this merchant configured
+      capabilities: [
+        'rest transport',
+        'well-known discovery',
+        'API key authentication',
+        'capability negotiation',
+        ...(Object.keys(UCP_OPERATIONS) as UcpOperation[]).filter(
+          (operation) => options.operations[operation] !== undefined,
+        ),
+        ...UCP_EXTENSIONS.filter((name) => (options[name] ?? false) !== false).map(
+          (name) => `${name} extension`,
+        ),
+      ],
+      status: descriptorStatus(record),
+      unsupported: exclusionNames(record),
+    };
   }
 
   async start(context: ProtocolAdapterContext): Promise<void> {
@@ -156,8 +171,8 @@ export class UcpProtocolAdapter implements HttpProtocolAdapter {
     });
     const identify = createPlatformCheck(platforms, publicBaseUrl);
     const resources = resolveOperations(operations, context);
-    if (!(this.retentionHours >= MIN_RETENTION_HOURS)) {
-      throw invalid('retentionHours', `must be at least ${MIN_RETENTION_HOURS}`);
+    if (!(this.retentionHours >= UCP_MIN_RETENTION_HOURS)) {
+      throw invalid('retentionHours', `must be at least ${UCP_MIN_RETENTION_HOURS}`);
     }
     if (!hasMethodGroup(store, 'idempotency_claims')) {
       throw invalid('store', 'must implement the idempotency methods');
@@ -375,8 +390,7 @@ function resolveOperations(
     if (resource === undefined) {
       throw invalid(`operations.${operation}`, 'must name a resource that is exposed via ucp');
     }
-    // A configured header would override the platform identity on every request
-    if (Object.keys(resource.handler.headers ?? {}).some((name) => /^ucp-agent$/i.test(name))) {
+    if (setsPlatformIdentity(resource)) {
       throw invalid(
         `operations.${operation}`,
         'maps to a resource that sets UCP-Agent, which the gateway fills in for each platform',

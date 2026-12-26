@@ -32,9 +32,9 @@ const PROTOCOL_NAME_KEYS: Record<Exclude<ProtocolName, 'ucp'>, true> = {
 };
 
 /**
- * Config validation and the OpenAPI importer's `--expose` option check this
- * list at runtime. Importing `./ucp` extends {@link ProtocolNames} without
- * changing the list.
+ * The OpenAPI importer accepts these names for `--expose`. Gateway config
+ * also accepts `ucp` when UCP is enabled. Importing `./ucp` extends
+ * {@link ProtocolNames} without changing this runtime list.
  */
 export const PROTOCOL_NAMES: readonly ProtocolName[] = Object.keys(
   PROTOCOL_NAME_KEYS,

@@ -783,7 +783,7 @@ describe.skipIf(!existsSync(libEntry))('the ./ucp entry', () => {
         '-e',
         `import { createUcpAdapter, UCP_SPEC_VERSION } from '@devlab.group/agent-commerce/ucp';
          import { PROTOCOL_NAMES } from '@devlab.group/agent-commerce';
-         const { mountPath } = createUcpAdapter({ mountPath: '/ucp' });
+         const { mountPath } = createUcpAdapter({ mountPath: '/ucp', operations: {} });
          process.stdout.write([mountPath, UCP_SPEC_VERSION, ...PROTOCOL_NAMES].join(' '));`,
       ],
       { cwd: pkgRoot, encoding: 'utf8' },

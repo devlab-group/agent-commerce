@@ -439,9 +439,13 @@ persistence must not fail the commerce flow.
   - The runtime list `PROTOCOL_NAMES` stays the same.
   - Only this package's entry points may add names. Third-party protocol
     registration is unsupported.
-  - The experimental `createUcpAdapter` factory and `UcpAdapterOptions` type
-    are available only from `./ucp`. The `ProtocolAdapter` interface and the
-    main entry point are unchanged.
+  - Only `./ucp` exports the experimental `createUcpAdapter` factory and
+    `UcpAdapterOptions` type. The `ProtocolAdapter` interface is unchanged.
+  - `GatewayConfig.protocols.ucp` and `WellKnownProtocols.ucp` appear only
+    when `protocols.ucp.enabled` is true. This setting also allows `ucp` in
+    `expose`. Programs that don't import `./ucp` can still see `ucp` in
+    `exposedVia` and `Transaction.protocol` at runtime, even though their
+    `ProtocolName` type excludes it.
 
 ### Protocols and gateway
 
@@ -1442,6 +1446,13 @@ export type AcpProtocolConfig =
       readonly discovery?: AcpDiscoveryConfig;
     };
 
+export interface UcpProtocolConfig extends Omit<UcpProfileOptions, 'publicBaseUrl' | 'orders'> {
+  readonly enabled: true;
+  readonly platforms: readonly UcpPlatform[];
+  readonly operations: UcpOperationMapping;
+  readonly idempotency: { readonly retentionHours: number };
+}
+
 /** One resolved x402 option */
 export interface X402OptionConfig {
   readonly network: string;
@@ -1488,6 +1499,7 @@ export interface GatewayConfig {
       readonly tasks?: { readonly retentionHours?: number; readonly maxRetained?: number };
     };
     readonly acp: AcpProtocolConfig;
+    readonly ucp?: UcpProtocolConfig; // experimental; present only when enabled
   };
   readonly resources: readonly CommerceResource[];
   readonly payments: {

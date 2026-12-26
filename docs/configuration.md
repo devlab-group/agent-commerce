@@ -368,6 +368,60 @@ what the merchant should do with it.
 
 See [ACP](protocols/acp.md) for the wire contract.
 
+## `protocols.ucp`
+
+UCP is experimental and off by default. To enable it, set `enabled` to
+`true`, register at least one platform, map the checkout operations and
+provide `paymentHandlers`.
+
+```yaml
+protocols:
+  ucp:
+    enabled: true
+    mountPath: /ucp            # default
+    platforms:                 # requests without a valid API key get a 401
+      - id: example-agent
+        apiKey: ${UCP_EXAMPLE_AGENT_API_KEY}
+        profiles:              # list every profile URL, primary URL first
+          - https://agent.example.com/.well-known/ucp
+    operations:                # one resource per checkout operation
+      createCheckout: ucp_checkout_create
+      getCheckout: ucp_checkout_get
+      updateCheckout: ucp_checkout_update
+      completeCheckout: ucp_checkout_complete
+      cancelCheckout: ucp_checkout_cancel
+      getOrder: ucp_order_get  # optional, requires signingKeys
+    paymentHandlers:           # the public profile includes these values
+      com.example.pay:
+        - id: example_pay
+          version: '2026-01-11'
+    signingKeys:               # public keys for order events, only with getOrder
+      - kid: orders-1
+        kty: EC
+        crv: P-256
+        x: ${UCP_ORDER_KEY_X}
+        y: ${UCP_ORDER_KEY_Y}
+    discount: true             # optional
+    fulfillment: true          # optional, also accepts a UCP fulfillment config object
+    idempotency:               # optional
+      retentionHours: 48       # default 48, minimum 24
+```
+
+The business profile at `/.well-known/ucp` is public. Keep secrets out of
+`paymentHandlers`, `fulfillment` and `signingKeys`. The gateway rejects signing
+keys with private fields when loading the config.
+
+Map each operation to a different resource in `resources`. Each resource
+must list `ucp` in `expose`, use `pricing.type: free`, have no `payments`
+and accept the [input for its operation](protocols/ucp.md#operations).
+Leave `UCP-Agent` out of the backend headers. The gateway sets it to
+identify the caller by its first registered profile URL.
+
+Use HTTPS for `merchant.publicBaseUrl` and all platform profile URLs. For
+local development, the gateway accepts HTTP on `localhost`, `127.0.0.1`
+or `[::1]`. A platform profile can use HTTP only if both its URL and
+`merchant.publicBaseUrl` use one of these hosts.
+
 ## `authorization.ap2`
 
 Experimental, off by default, and absent from a config that predates it. Full
@@ -1054,15 +1108,16 @@ unsupported `version` · unresolved `${VAR}` · duplicate resource ids ·
 `pricing.type: dynamic` · a paid resource with no `payments` · a paid resource
 none of whose listed rails is enabled · a paid resource whose enabled x402 and
 MPP rails use different network kinds (local, testnet, or mainnet) · `expose`
-values outside `[http, mcp, a2a, acp]` (UCP is planned, not supported) ·
-`expose: [mcp]` while `protocols.mcp.enabled` is false (likewise `a2a` and
-`acp`) · enabled A2A with no resource exposed through `a2a` · two enabled
-protocol mounts that overlap · a mount that claims a route the gateway already
-serves, including the A2A Agent Card and ACP discovery paths · a
-`protocols.mcp.registry` value that breaks the field rules above · an ACP checkout
-mapping that is incomplete, names a missing or non-`acp` resource, reuses one
-resource for two operations, or maps a paid one · an ACP idempotency retention
-below 24 hours · a `protocols.a2a.tasks.retentionHours` that is not an integer
+values outside `[http, mcp, a2a, acp, ucp]` · a resource exposed through a
+disabled protocol · enabled A2A with no resource exposed through `a2a` ·
+overlapping mounts for enabled protocols · a mount that conflicts with a
+gateway route, including the A2A Agent Card, ACP discovery and UCP profile
+paths · a `protocols.mcp.registry` value that breaks the field rules above ·
+a missing ACP or UCP operation mapping (only UCP's `getOrder` is optional) ·
+a mapping that reuses a resource or names one that is missing, paid or
+unavailable through that protocol · ACP or UCP idempotency retention below
+24 hours · a violation of the [UCP configuration rules](#protocolsucp) ·
+a `protocols.a2a.tasks.retentionHours` that is not an integer
 from 1 to 8760, or a `protocols.a2a.tasks.maxRetained` that is not an integer
 from 1 to 1,000,000 · an invalid or zero `payTo`/`asset`/`recipient` · an
 `x402.accepts` list that is empty or on a resource that cannot use it · a

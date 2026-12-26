@@ -14,6 +14,7 @@
   <img alt="A2A" src="https://img.shields.io/badge/A2A-supported-2ea44f">
   <img alt="MPP" src="https://img.shields.io/badge/MPP-experimental-f0a30a">
   <img alt="ACP" src="https://img.shields.io/badge/ACP-experimental-f0a30a">
+  <img alt="UCP" src="https://img.shields.io/badge/UCP-experimental-f0a30a">
   <img alt="AP2" src="https://img.shields.io/badge/AP2-experimental-f0a30a">
   <!-- support-record:end -->
 </p>
@@ -316,14 +317,12 @@ See [docs/configuration.md](docs/configuration.md).
 | **MPP**                | Experimental | drafts at `tempoxyz/mpp-specs@806fdb8`; `mppx@0.23.5`                                                             | `charge`/`evm`/EIP-3009 with USDC on Base Sepolia and Base, over HTTP, MCP and A2A                                                                             |
 | **A2A**                | Supported    | v1.0.1; negotiation `1.0`; `JSONRPC` binding                                                                      | Agent Card, `SendMessage` with `returnImmediately`, `GetTask`, `ListTasks`, `CancelTask` and the paid flow                                                     |
 | **ACP**                | Experimental | stable snapshot `2026-04-17`; REST binding                                                                        | discovery and the five checkout operations                                                                                                                     |
+| **UCP**                | Experimental | version `2026-04-08`, commit `9c9d6fc`; REST binding                                                              | business profile, five checkout operations, order retrieval and the `discount` and `fulfillment` extensions                                                    |
 | **AP2**                | Experimental | v0.2.0, tag 2026-04-28, commit `b4587ac`; Direct mode; `jose@6.2.12`, `@sd-jwt/core@0.20.1`, `canonicalize@5.0.0` | closed Checkout Mandate verification before settlement and optional Checkout Receipts                                                                          |
 | **ERC-8409**           | Experimental | draft `SergeevDmitry/ERCs@0ee33230`                                                                               | signed quotes on x402 EVM offers; issuer published in `/.well-known/agent-commerce`                                                                            |
 | **A2A x402 extension** | Experimental | v0.1.0, commit `a5590226`                                                                                         | `TASK_STATE_INPUT_REQUIRED` with x402 v2 requirements, payment by a follow-up message on the task, receipts in the final status; A2A 1.0 wire forms, x402 only |
 
 <!-- support-record:end -->
-
-To try the experimental UCP adapter, import `createUcpAdapter` from
-`@devlab.group/agent-commerce/ucp`.
 
 [AP2](docs/protocols/ap2.md) verifies mandates from trusted issuers before
 settlement. Enable experimental
@@ -337,7 +336,7 @@ records advisory scores for eligible x402 EIP-3009 payments. See
 The experimental entries above are disabled by default and cover documented
 subsets:
 [ACP](docs/protocols/acp.md), [AP2](docs/protocols/ap2.md#not-implemented),
-[MPP](docs/protocols/mpp.md), the
+[MPP](docs/protocols/mpp.md), [UCP](docs/protocols/ucp.md), the
 [a2a-x402 extension](docs/protocols/a2a.md#x402-extension) and
 [ERC-8409 quotes](docs/protocols/x402.md#erc-8409-signed-quotes). Supported
 [MCP](docs/protocols/mcp.md) and [x402](docs/protocols/x402.md) are also scoped.
@@ -346,12 +345,12 @@ converted into a gateway payment proof.
 
 `GET /.well-known/agent-commerce` reports `supportedSpec`, `capabilities` and
 `unsupported` for registered adapters and providers. `agent-commerce doctor`
-prints the `unsupported` lists for A2A, ACP and AP2 when they are enabled.
+lists unsupported features for A2A, ACP, UCP and AP2 when enabled.
 
 ### Versioning
 
 Minor releases may break experimental configurations, integrations or types.
-This includes MPP, ACP, AP2, the
+This applies to MPP, ACP, UCP, AP2, the
 [a2a-x402 extension](docs/protocols/a2a.md#x402-extension), ERC-8409 quotes, the
 [public resource URL](docs/configuration.md#public-resource-url) and
 [Bazaar metadata](docs/configuration.md#bazaar-metadata) in payment
@@ -740,13 +739,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Now** - MCP, x402 v2, settlement on the local chain, Base Sepolia, Base
 mainnet, Solana devnet and Solana mainnet, receipts, doctor, deterministic
-demo, the A2A v1.0.1 adapter, the experimental ACP `2026-04-17` checkout adapter,
-experimental AP2 v0.2.0 mandate verification and Checkout Receipts,
-experimental MPP `charge` payments, and experimental features for OpenAPI
-import, lost-response retries, Sharp Labs scoring of x402 payments, and
-discovery metadata for x402 Bazaar and MCP Registry listings.
+demo and the A2A v1.0.1 adapter.
 
-**Next** - a `doctor` GitHub Action · UCP ·
+**Experimental** - ACP `2026-04-17` checkout, UCP `2026-04-08` checkout and
+order retrieval, AP2 v0.2.0 mandate verification and Checkout Receipts,
+MPP `charge` payments, OpenAPI import, retries after a lost response,
+Sharp Labs scoring of x402 payments, and discovery metadata for x402 Bazaar
+and MCP Registry listings.
+
+**Next** - a `doctor` GitHub Action ·
 autonomous-mode AP2 (open mandates, agent key binding, constraint evaluation) ·
 more of ACP (carts, feed, delegated payment) · Shopify and WooCommerce examples ·
 PostgreSQL · richer observability · multi-file and remote OpenAPI sources.

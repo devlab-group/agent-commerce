@@ -7,8 +7,8 @@ support, payment behavior and area boundaries consistent.
 
 1. **Scope discipline is a release requirement.** Supported: MCP, HTTP, x402
    and A2A. A2A is off by default; its x402 extension is experimental.
-   MPP, ACP and AP2 are experimental and off by default. OpenAPI import is an
-   experimental CLI command. New protocols and rails land after the
+   MPP, ACP, UCP and AP2 are experimental and off by default. The OpenAPI
+   import CLI command is experimental too. New protocols and rails land after the
    adapter model survives real use. Classify every proposal as `BLOCKER` /
    `QUALITY` / `NICE-TO-HAVE` / `POST-1.0` - the default answer to a new
    capability is `POST-1.0`.

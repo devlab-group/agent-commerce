@@ -16,7 +16,16 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 // Also the order every generated table lists the profiles in
-export const SUPPORT_RECORD_NAMES = ['http', 'mcp', 'x402', 'mpp', 'a2a', 'acp', 'ap2'] as const;
+export const SUPPORT_RECORD_NAMES = [
+  'http',
+  'mcp',
+  'x402',
+  'mpp',
+  'a2a',
+  'acp',
+  'ucp',
+  'ap2',
+] as const;
 
 export const REPO_ROOT = join(import.meta.dirname, '..');
 

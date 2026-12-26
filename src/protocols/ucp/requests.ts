@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { CommerceResource } from '../../core';
 import { isUsableIdempotencyKey, MAX_IDEMPOTENCY_KEY_LENGTH } from '../../core/idempotency-key';
 import { isJsonMediaType, readCappedBody, routeSegments } from '../http';
 import { UCP_EXTENSIONS, UCP_OPERATIONS, type UcpExtension, type UcpOperation } from './constants';
@@ -187,6 +188,11 @@ export function merchantHeaders(
     if (typeof value === 'string' && /^[\x20-\x7e]{1,1024}$/.test(value)) forwarded[name] = value;
   }
   return forwarded;
+}
+
+/** Detect a static `UCP-Agent` header that would override the caller's identity */
+export function setsPlatformIdentity({ handler }: CommerceResource): boolean {
+  return Object.keys(handler.headers ?? {}).some((name) => name.toLowerCase() === 'ucp-agent');
 }
 
 function invalidRequest(content: string): UcpRefusal {

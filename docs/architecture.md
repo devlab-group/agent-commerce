@@ -188,6 +188,7 @@ public RPC or real funds.
 | MCP adapter                                                             | `src/protocols/mcp`            |
 | A2A adapter                                                             | `src/protocols/a2a`            |
 | ACP checkout adapter (experimental)                                     | `src/protocols/acp`            |
+| UCP adapter for checkout and order retrieval (experimental)             | `src/protocols/ucp`            |
 | shared bearer check, body reader, URL join                              | `src/protocols/http.ts`        |
 | x402 provider + local/remote facilitator                                | `src/payments/x402`            |
 | MPP provider, settling through an x402 provider                         | `src/payments/mpp`             |

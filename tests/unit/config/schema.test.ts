@@ -1082,31 +1082,17 @@ describe('parseConfig', () => {
     );
   });
 
-  it('rejects an expose value outside the supported protocols, mentioning UCP is planned', () => {
-    const raw = validRawConfig();
-    (raw['resources'] as { weather_basic: { expose: string[] } }).weather_basic.expose = [
-      'http',
-      'ucp',
-    ];
-    expectConfigInvalid(
-      () => parseConfig(raw, {}),
-      'resources.weather_basic.expose',
-      /unsupported protocol "ucp" \(UCP is planned/,
-    );
-  });
-
-  it('rejects an unknown expose value that is not ucp too, without the UCP hint', () => {
+  it('rejects an unknown expose value and lists the supported ones', () => {
     const raw = validRawConfig();
     (raw['resources'] as { weather_basic: { expose: string[] } }).weather_basic.expose = [
       'http',
       'grpc',
     ];
-    const error = expectConfigInvalid(
+    expectConfigInvalid(
       () => parseConfig(raw, {}),
       'resources.weather_basic.expose',
-      'unsupported protocol "grpc"',
+      'unsupported protocol "grpc". Supported: http, mcp, a2a, acp, ucp.',
     );
-    expect(error.message).not.toContain('UCP');
   });
 
   it.each(['mcp', 'http'])(

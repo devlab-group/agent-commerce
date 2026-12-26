@@ -12,6 +12,7 @@ import type { GatewayConfig } from '../../../src/config';
 import { CommerceError, type CommerceResource } from '../../../src/core';
 import { A2A_UNSUPPORTED } from '../../../src/protocols/a2a/descriptor';
 import { ACP_UNSUPPORTED } from '../../../src/protocols/acp/descriptor';
+import ucpRecord from '../../../src/support/ucp.json' with { type: 'json' };
 import {
   createCapturingIo,
   createFakeFetch,
@@ -1947,6 +1948,122 @@ describe('runDoctor: ACP', () => {
     ]) {
       expect(unsupported?.detail).toContain(capability);
     }
+  });
+});
+
+describe('runDoctor: UCP', () => {
+  const OPERATIONS = {
+    createCheckout: 'ucp_create',
+    getCheckout: 'ucp_get',
+    updateCheckout: 'ucp_update',
+    completeCheckout: 'ucp_complete',
+    cancelCheckout: 'ucp_cancel',
+  };
+  const UCP: NonNullable<GatewayConfig['protocols']['ucp']> = {
+    enabled: true,
+    mountPath: '/agents/ucp',
+    platforms: [
+      { id: 'one', apiKey: 'secret-key-one', profiles: ['https://one.example/ucp'] },
+      {
+        id: 'two',
+        apiKey: 'secret-key-two',
+        profiles: ['https://two.example/ucp', 'https://two.example/v2'],
+      },
+    ],
+    operations: OPERATIONS,
+    paymentHandlers: {},
+    idempotency: { retentionHours: 72 },
+  };
+
+  async function ucpReport(
+    ucp: GatewayConfig['protocols']['ucp'],
+    change: (resource: CommerceResource) => CommerceResource = (resource) => resource,
+  ) {
+    const base = makeGatewayConfig();
+    const resources = [...Object.values(OPERATIONS), 'ucp_order'].map((id) =>
+      change({
+        id,
+        name: id,
+        handler: { type: 'http', method: 'POST', url: `http://backend.local/${id}` },
+        pricing: { type: 'free' },
+        exposedVia: ['ucp'],
+        paymentMethods: [],
+      }),
+    );
+    const report = await runDoctor(
+      { gatewayUrl: GATEWAY },
+      {
+        fetchImpl: healthyFetch(),
+        loadConfig: async () => ({
+          ...base,
+          protocols: { ...base.protocols, ...(ucp !== undefined ? { ucp } : {}) },
+          resources,
+        }),
+        createStore: () => makeFakeReceiptStore(),
+      },
+    );
+    return {
+      report,
+      checks: report.checks.filter(({ name }) => name.startsWith('UCP')),
+      protocols: report.checks.find(({ name }) => name === 'Protocols')?.detail,
+    };
+  }
+
+  it('says nothing about UCP when it is off', async () => {
+    const { report } = await ucpReport(undefined);
+    expect(JSON.stringify(report)).not.toMatch(/ucp=|UCP/);
+  });
+
+  it('reports the pins, platforms, retention, mapping and exclusions, never an API key', async () => {
+    const { report, checks, protocols } = await ucpReport({
+      ...UCP,
+      operations: { ...OPERATIONS, getOrder: 'ucp_order' },
+      discount: false,
+      fulfillment: { allows_multi_destination: {} },
+    });
+
+    expect(protocols).toMatch(/ ucp=on \(\/agents\/ucp\)$/);
+    expect(checks).toEqual([
+      {
+        name: 'UCP',
+        status: 'PASS',
+        detail:
+          'experimental · spec 2026-04-08 · capabilities checkout, order, fulfillment · mount /agents/ucp · profile /.well-known/ucp',
+      },
+      {
+        name: 'UCP platforms',
+        status: 'PASS',
+        detail: 'one (1 profile URL(s)), two (2 profile URL(s)); API keys not shown',
+      },
+      {
+        name: 'UCP idempotency',
+        status: 'PASS',
+        detail: 'claims in the receipt database (retention 72h)',
+      },
+      {
+        name: 'UCP operation mapping',
+        status: 'PASS',
+        detail:
+          '6 operations mapped to free ucp-exposed resources (ucp_create, ucp_get, ucp_update, ucp_complete, ucp_cancel, ucp_order)',
+      },
+      {
+        name: 'UCP unsupported',
+        status: 'INFO',
+        detail: ucpRecord.exclusions.map(({ name }) => name).join(', '),
+      },
+    ]);
+    expect(JSON.stringify(report)).not.toContain('secret-key');
+  });
+
+  it('fails the mapping check for a resource that is not exposed via ucp', async () => {
+    const { checks } = await ucpReport(UCP, (resource) =>
+      resource.id === 'ucp_get' ? { ...resource, exposedVia: ['acp'] } : resource,
+    );
+    expect(checks.find(({ name }) => name === 'UCP operation mapping')).toEqual({
+      name: 'UCP operation mapping',
+      status: 'FAIL',
+      detail: 'getCheckout -> "ucp_get" is not exposed via ucp',
+    });
   });
 });
 
