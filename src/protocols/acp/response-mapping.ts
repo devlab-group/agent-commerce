@@ -9,11 +9,8 @@
 import type { CommerceError, DeliveredOutcome } from '../../core';
 import { BackendErrorResponse } from '../../core/execution/backend-http';
 import { isRecord } from '../../core/is-record';
-import {
-  ACP_MERCHANT_RETRY_AFTER_DEFAULT_SECONDS,
-  ACP_MERCHANT_RETRY_AFTER_MAX_SECONDS,
-  type AcpCheckoutOperation,
-} from './constants';
+import { merchantRetryAfterSeconds } from '../merchant-errors';
+import type { AcpCheckoutOperation } from './constants';
 import { type AcpErrorType, type AcpFailure, acpFailure } from './errors';
 import { type AcpDefinition, validateAcpDocument } from './validation';
 
@@ -206,21 +203,6 @@ export function mapCommerceErrorToAcp(
 function fromBackendStatus(error: CommerceError, operation: AcpCheckoutOperation): AcpFailure {
   const failure = statusFailure(error, operation);
   return failure.status < 500 ? withMerchantError(failure, error) : failure;
-}
-
-/** True for merchant 429, which the adapter treats as unprocessed */
-export function isMerchantRateLimit(error: CommerceError): boolean {
-  return error.code === 'BACKEND_ERROR' && error.details?.['status'] === 429;
-}
-
-// Parse whole seconds, cap the delay, and use the default for other forms
-function merchantRetryAfterSeconds(error: CommerceError): number {
-  const value =
-    error.cause instanceof BackendErrorResponse ? error.cause.headers['retry-after'] : undefined;
-  if (value === undefined || !/^\d{1,9}$/.test(value.trim())) {
-    return ACP_MERCHANT_RETRY_AFTER_DEFAULT_SECONDS;
-  }
-  return Math.min(Math.max(Number(value), 1), ACP_MERCHANT_RETRY_AFTER_MAX_SECONDS);
 }
 
 // Limit merchant codes to snake_case and params to short printable text
