@@ -32,7 +32,10 @@ const SpecSchema = z.strictObject({
   source: z.strictObject({
     repo: text,
     commit: COMMIT,
-    // Files read at the pinned commit and checked for changes before release
+    // Override the default branch when upstream maintains this revision separately
+    branch: text.optional(),
+    // Compare these paths against the pinned commit before release. End directory
+    // paths with a slash.
     paths: z.array(text).min(1).optional(),
   }),
   // Whether upstream calls the pinned revision stable; null when unspecified
@@ -422,7 +425,7 @@ function specRows(spec: Spec, prefix: string): string[][] {
             spec.source.paths
               .map(
                 (path) =>
-                  `[\`${path}\`](https://github.com/${spec.source.repo}/blob/${commit}/${path})`,
+                  `[\`${path}\`](https://github.com/${spec.source.repo}/${path.endsWith('/') ? 'tree' : 'blob'}/${commit}/${path})`,
               )
               .join(', '),
           ],
