@@ -77,6 +77,8 @@ export interface UcpStack {
 
 export interface StartUcpStackOptions extends Partial<Omit<UcpAdapterOptions, 'store'>> {
   readonly publicBaseUrl?: string;
+  /** Send requests to this merchant. The built-in recorder's `calls` array stays empty */
+  readonly merchantOrigin?: string;
   /** Profiles by path. Unlisted paths get all four test capabilities */
   readonly profiles?: Readonly<Record<string, unknown>>;
   /** Reuse this SQLite file across gateway restarts */
@@ -140,6 +142,7 @@ export const OPERATIONS = {
 export async function startUcpStack(options: StartUcpStackOptions = {}): Promise<UcpStack> {
   const {
     publicBaseUrl = 'http://127.0.0.1:8080',
+    merchantOrigin: ownMerchant,
     profiles = {},
     storePath,
     storeOverrides,
@@ -207,7 +210,7 @@ export async function startUcpStack(options: StartUcpStackOptions = {}): Promise
   const gateway = await createGateway({
     config: makeGatewayConfig({
       merchant: { id: 'demo-store', name: 'Demo Store', publicBaseUrl },
-      resources: resources(resourcesFor(merchantOrigin, backendTimeoutMs)),
+      resources: resources(resourcesFor(ownMerchant ?? merchantOrigin, backendTimeoutMs)),
       payments: {},
     }),
     store,

@@ -1,0 +1,144 @@
+version: 1
+
+# `serve.ts` starts the proxy on port 8180, the gateway on 8181 and the
+# stub merchant on 3100. The proxy adds the platform API key to UCP requests
+# before forwarding them to the gateway. The suite serves profiles on 8285.
+merchant:
+  id: flower-shop
+  name: Flower Shop
+  publicBaseUrl: http://localhost:8180
+
+server:
+  port: 8181
+  host: 127.0.0.1
+
+storage:
+  receipts:
+    driver: sqlite
+    path: ':memory:'
+
+protocols:
+  http:
+    enabled: false
+  mcp:
+    enabled: false
+    mountPath: /mcp
+  ucp:
+    enabled: true
+    platforms:
+      - id: conformance-suite
+        apiKey: ${UCP_SUITE_API_KEY}
+        profiles:
+          - http://localhost:8285/profiles/agent.json
+          - http://localhost:8285/profiles/agent-unsupported-version.json
+    operations:
+      createCheckout: ucp_checkout_create
+      getCheckout: ucp_checkout_get
+      updateCheckout: ucp_checkout_update
+      completeCheckout: ucp_checkout_complete
+      cancelCheckout: ucp_checkout_cancel
+      getOrder: ucp_order_get
+    paymentHandlers:
+      dev.ucp.mock_payment:
+        - id: mock_payment_handler
+          version: '2026-04-08'
+          spec: https://ucp.dev/2026-04-08/specification/overview/
+          schema: https://ucp.dev/2026-04-08/schemas/payment_handler.json
+    signingKeys:
+      - kid: orders-1
+        kty: EC
+        crv: P-256
+        x: ${UCP_ORDER_KEY_X}
+        y: ${UCP_ORDER_KEY_Y}
+    discount: true
+    fulfillment: true
+
+resources:
+  ucp_checkout_create:
+    name: Create checkout
+    input: &with_body
+      type: object
+      properties:
+        body: { type: object, additionalProperties: true }
+      required: [body]
+    backend:
+      type: http
+      method: POST
+      url: http://127.0.0.1:3100/checkouts
+      inputBindings: { body: body }
+    pricing: { type: free }
+    expose: [ucp]
+
+  ucp_checkout_get:
+    name: Get checkout
+    input: &with_path
+      type: object
+      properties:
+        path:
+          type: object
+          properties:
+            id: { type: string }
+          required: [id]
+      required: [path]
+    backend:
+      type: http
+      method: GET
+      url: http://127.0.0.1:3100/checkouts/{id}
+      inputBindings: { path: path }
+    pricing: { type: free }
+    expose: [ucp]
+
+  ucp_checkout_update:
+    name: Update checkout
+    input: &with_path_and_body
+      type: object
+      properties:
+        path:
+          type: object
+          properties:
+            id: { type: string }
+          required: [id]
+        body: { type: object, additionalProperties: true }
+      required: [path, body]
+    backend:
+      type: http
+      method: PUT
+      url: http://127.0.0.1:3100/checkouts/{id}
+      inputBindings: { path: path, body: body }
+    pricing: { type: free }
+    expose: [ucp]
+
+  ucp_checkout_complete:
+    name: Complete checkout
+    input: *with_path_and_body
+    backend:
+      type: http
+      method: POST
+      url: http://127.0.0.1:3100/checkouts/{id}/complete
+      inputBindings: { path: path, body: body }
+    pricing: { type: free }
+    expose: [ucp]
+
+  ucp_checkout_cancel:
+    name: Cancel checkout
+    input: *with_path
+    backend:
+      type: http
+      method: POST
+      url: http://127.0.0.1:3100/checkouts/{id}/cancel
+      inputBindings: { path: path }
+    pricing: { type: free }
+    expose: [ucp]
+
+  ucp_order_get:
+    name: Get order
+    input: *with_path
+    backend:
+      type: http
+      method: GET
+      url: http://127.0.0.1:3100/orders/{id}
+      inputBindings: { path: path }
+    pricing: { type: free }
+    expose: [ucp]
+
+payments: {}

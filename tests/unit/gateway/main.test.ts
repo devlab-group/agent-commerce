@@ -1,7 +1,6 @@
 // Test the shared runGateway startup through main.ts and `agent-commerce start`.
 // Each child process uses a config in its own temporary directory; the E2E and
 // integration suites construct gateways directly with createGateway.
-import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import * as nodeModule from 'node:module';
@@ -16,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { A2A_X402_EXTENSION_URI } from '../../../src/protocols/a2a/x402-extension';
 import { PACKAGE_VERSION } from '../../../src/version';
 import { CHECKOUT_RESPONSE, CREATE_REQUEST, platformProfile } from '../protocols-ucp/fixtures';
+import { startMain } from './start-main';
 
 const RPC_KEY = 'RPC-KEY-IN-PATH';
 // Nothing listens on port 1, so no provider reaches a chain
@@ -171,68 +171,6 @@ function fullConfig(dir: string) {
   };
   config['authorization'] = ap2Block();
   return config;
-}
-
-// Starts main.ts, or `agent-commerce start --config`, on `config` (JSON is
-// valid YAML) and collects what it prints. An `undefined` in `env` unsets
-// that variable: spawn skips undefined values.
-function startMain(
-  dir: string,
-  config: unknown,
-  env: Record<string, string | undefined> = {},
-  entry: 'main' | 'cli' = 'main',
-) {
-  const path = join(dir, 'config.yaml');
-  writeFileSync(path, JSON.stringify(config));
-  const args =
-    entry === 'main' ? ['src/gateway/main.ts'] : ['src/cli/index.ts', 'start', '--config', path];
-  const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
-    // JSON log lines, one of which carries the bound URL
-    env: {
-      ...process.env,
-      // The CLI gets a path that does not exist, so only --config can find the file
-      AGENT_COMMERCE_CONFIG: entry === 'main' ? path : join(dir, 'absent.yaml'),
-      NODE_ENV: 'production',
-      LOG_LEVEL: 'info',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const output = { stdout: '', stderr: '' };
-  child.stdout.on('data', (chunk: Buffer) => {
-    output.stdout += chunk.toString('utf8');
-  });
-  child.stderr.on('data', (chunk: Buffer) => {
-    output.stderr += chunk.toString('utf8');
-  });
-  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-
-  // Resolves once stdout holds every piece; pino and console.log write separately
-  const printed = (...pieces: string[]) =>
-    Promise.race([
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (pieces.every((piece) => output.stdout.includes(piece))) resolve();
-        };
-        child.stdout.on('data', check);
-        check();
-      }),
-      exited.then((code) => {
-        throw new Error(`gateway exited with ${code}: ${output.stderr}`);
-      }),
-    ]);
-
-  const url = () =>
-    output.stdout
-      .split('\n')
-      .filter((line) => line.startsWith('{') && line.endsWith('}'))
-      .map((line) => JSON.parse(line) as { msg?: string; url?: string })
-      .find((line) => line.msg === 'gateway listening')?.url ?? '';
-
-  const stop = () => {
-    if (child.exitCode === null) child.kill('SIGKILL');
-  };
-  return { child, output, exited, printed, url, stop };
 }
 
 function tempDir(): string {

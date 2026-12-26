@@ -187,6 +187,76 @@ jobs:
             ${{ runner.temp }}/gateway.log
           retention-days: 7
 
+  ucp-suite:
+    name: UCP conformance suite
+    runs-on: ubuntu-latest
+    env:
+      SERVER_URL: http://localhost:8180
+      # The local merchant checks this value before simulating a shipment
+      SIMULATION_SECRET: ci-simulation-secret
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Read the suite revision from the record that defines the expected results
+      - name: Read the suite pin
+        id: pin
+        run: |
+          node -p "'repo=' + require('./src/support/ucp.json').conformance.upstream.repo" >> "$GITHUB_OUTPUT"
+          node -p "'commit=' + require('./src/support/ucp.json').conformance.upstream.commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: ucp-conformance
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.9'
+          python-version: '3.13'
+          enable-cache: true
+          cache-dependency-glob: ucp-conformance/uv.lock
+      - run: uv sync --frozen
+        working-directory: ucp-conformance
+      # The suite calls a local proxy that supplies the platform API key.
+      # serve.ts starts the proxy, gateway and stub merchant on loopback.
+      - name: Start the gateway and the stub merchant
+        run: |
+          npx tsx tests/ucp-suite/serve.ts > "$RUNNER_TEMP/gateway.log" 2>&1 &
+          for _ in $(seq 60); do
+            node -e "fetch('$SERVER_URL/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && break
+            sleep 1
+          done
+          node -e "fetch('$SERVER_URL/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      # The discovery test fetches spec and schema URLs from the profile.
+      # Route external requests to a closed local port. conformance_input.json
+      # allows unreachable HTTPS URLs, so the test can run offline.
+      # Let the JUnit comparison decide whether the job passes. It rejects
+      # missing reports and reports with no test cases.
+      - name: Run the suite on loopback
+        working-directory: ucp-conformance
+        env:
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1
+          FLAGS_conformance_input: ${{ github.workspace }}/tests/ucp-suite/conformance_input.json
+          FLAGS_fixture_config: ${{ github.workspace }}/tests/ucp-suite/test_fixtures.json
+        run: uv run --frozen --offline pytest --junitxml=report.xml || true
+      - name: Compare the run with the record
+        run: npx tsx scripts/tck-compare.ts ucp-conformance/report.xml ucp
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ucp-suite-reports
+          path: |
+            ucp-conformance/report.xml
+            ${{ runner.temp }}/gateway.log
+          retention-days: 7
+
   package:
     name: npm package
     runs-on: ubuntu-latest

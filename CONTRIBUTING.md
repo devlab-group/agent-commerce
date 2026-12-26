@@ -77,6 +77,38 @@ uv run --frozen ./run_tck.py --sut-host http://127.0.0.1:8099 --transport jsonrp
 npx tsx scripts/tck-compare.ts <tck checkout>/reports/junitreport.xml
 ```
 
+### UCP conformance suite
+
+The `ucp-suite` CI job runs the
+[UCP conformance suite](https://github.com/Universal-Commerce-Protocol/conformance)
+against a local gateway. `tests/ucp-suite/serve.ts` starts the gateway, a stub
+merchant and a proxy that supplies the platform's API key.
+
+CI compares failures, skips and shared skip messages in the JUnit report
+with `conformance.upstream` in `src/support/ucp.json`. A mismatch fails the
+job, as does a missing report or one with no test cases. Update the record
+in the same commit as any change to the expected results.
+
+To run locally, install [uv](https://docs.astral.sh/uv/) and check out the
+suite at the commit in that record. The merchant uses port 3100, the proxy
+8180 and the gateway 8181. The suite receives order events on port 8284
+and serves platform profiles on port 8285.
+
+Replace `<this repository>` and `<suite checkout>` with absolute paths.
+Run the comparison even if pytest exits with a nonzero status.
+
+```bash
+SIMULATION_SECRET=local npx tsx tests/ucp-suite/serve.ts &
+# in the suite checkout
+uv sync --frozen
+SERVER_URL=http://localhost:8180 SIMULATION_SECRET=local \
+  FLAGS_conformance_input=<this repository>/tests/ucp-suite/conformance_input.json \
+  FLAGS_fixture_config=<this repository>/tests/ucp-suite/test_fixtures.json \
+  uv run --frozen pytest --junitxml=report.xml
+# back in this repository
+npx tsx scripts/tck-compare.ts <suite checkout>/report.xml ucp
+```
+
 ## Architecture you need to know before writing code
 
 Read, in order:

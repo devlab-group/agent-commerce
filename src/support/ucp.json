@@ -210,14 +210,77 @@
     }
   ],
   "conformance": {
-    "suite": "The conformance tests run the gateway against a simulated merchant and platform. They use the bundled schemas and UCP examples to check the gateway's responsibilities. The merchant obligations section lists what the backend must do.",
+    "suite": "CI runs the upstream UCP suite against the gateway and a stub merchant that tracks checkouts and orders. Local tests cover API key authentication, isolation between platforms and crash recovery during checkout. They also verify order event signatures with the key in the gateway's public profile. See the merchant obligations section for backend requirements.",
     "tests": [
+      "tests/conformance/ucp/crash.test.ts",
       "tests/conformance/ucp/discovery.test.ts",
       "tests/conformance/ucp/idempotency.test.ts",
       "tests/conformance/ucp/operations.test.ts",
+      "tests/conformance/ucp/order-state.test.ts",
       "tests/conformance/ucp/snapshot.test.ts"
     ],
-    "skipped": []
+    "skipped": [],
+    "upstream": {
+      "repo": "Universal-Commerce-Protocol/conformance",
+      "commit": "c30531e47498c2c2ffc34b084e659d80e102add0",
+      "command": "pytest --junitxml=report.xml",
+      "workflow": ".github/workflows/ci.yml",
+      "job": "ucp-suite",
+      "results": [
+        {
+          "test": "common.payments.ap2_test.Ap2MandateTest::test_ap2_mandate_completion",
+          "outcome": "skipped",
+          "message": "Needs a signed SD-JWT+kb checkout mandate fixture",
+          "reason": "The pinned suite always skips this test because it lacks a signed mandate fixture. The gateway also excludes the UCP AP2 mandates extension."
+        },
+        {
+          "test": "shopping.checkout.escalation_test.CheckoutEscalationTest::test_requires_escalation_carries_continue_url_and_buyer_message",
+          "outcome": "skipped",
+          "message": "the business did not return requires_escalation on this path",
+          "reason": "The stub merchant never requests a buyer handoff. `tests/conformance/ucp/operations.test.ts` checks how the gateway handles `requires_escalation`."
+        }
+      ],
+      "skipClasses": [
+        {
+          "reason": "The business profile omits capabilities the gateway doesn't support.",
+          "messages": [
+            "capability not advertised: 'dev.ucp.common.identity_linking' (min_version: any)",
+            "capability not advertised: 'dev.ucp.common.payment.ap2_mandate' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.buyer_consent' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.cart' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.catalog.lookup' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.catalog.search' (min_version: any)"
+          ]
+        },
+        {
+          "reason": "The gateway offers UCP only over REST.",
+          "messages": ["Server does not advertise an MCP shopping service"]
+        },
+        {
+          "reason": "These tests cover requirements or capabilities introduced after UCP 2026-04-08.",
+          "messages": [
+            "capability not advertised: 'dev.ucp.common.payment.terms' (min_version: any)",
+            "not applicable: lost-response fixture requires UCP 2026-08-25 or later",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0010, REQ-SHOPPING-CHECKOUT-0011 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0044 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0086 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-FULFILLMENT-0012, REQ-SHOPPING-FULFILLMENT-0013, REQ-SHOPPING-FULFILLMENT-0015 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state that stored user state needs a user-authenticated request (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08; ucp#976 added these rules on main after v2026-08-25"
+          ]
+        },
+        {
+          "reason": "UCP defines only `GET /orders/{id}`. These tests use the sample server's custom `PUT` endpoint.",
+          "messages": [
+            "not exercised: PUT /orders/{id} returned 405; the spec defines only GET /orders/{id}, so the server is not required to support order updates"
+          ]
+        },
+        {
+          "reason": "The fixture omits saved addresses because the gateway authenticates the platform without verifying the buyer's identity.",
+          "messages": ["no trigger declared: known_customer with stored addresses"]
+        }
+      ]
+    }
   },
   "gaps": [],
   "docs": ["docs/protocols/ucp.md"]
