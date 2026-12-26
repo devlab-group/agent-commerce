@@ -50,6 +50,7 @@ const BUILTINS = new Set([
   'path',
   'url',
   'crypto',
+  'dns',
   'module',
   'child_process',
   'fs/promises',
@@ -753,11 +754,14 @@ describe.skipIf(!existsSync(libEntry))('the ./ucp entry', () => {
   it('adds ucp, and nothing else, for a consumer that imports it', () => {
     expect(
       compile(`import '@devlab.group/agent-commerce/ucp';
+        import { createUcpAdapter, type UcpAdapterOptions } from '@devlab.group/agent-commerce/ucp';
         import { createGateway, type ProtocolName } from '@devlab.group/agent-commerce';
         export const labels: Record<ProtocolName, string> = {
           http: '', mcp: '', a2a: '', acp: '', ucp: '',
         };
-        export const gateway = createGateway;
+        type Options = Parameters<typeof createGateway>[0];
+        export const gateway = (options: Omit<Options, 'protocolAdapters'>, ucp: UcpAdapterOptions) =>
+          createGateway({ ...options, protocolAdapters: [createUcpAdapter(ucp)] });
         // @ts-expect-error
         export const name: ProtocolName = 'other';`),
     ).toBe('');
@@ -767,23 +771,24 @@ describe.skipIf(!existsSync(libEntry))('the ./ucp entry', () => {
     ).toContain("Property 'ucp' is missing");
   }, 60_000);
 
-  it('imports no package, and keeps ucp out of the runtime list', () => {
+  it('imports no optional peer, and keeps ucp out of the runtime list', () => {
     const entry = join(pkgRoot, 'dist', 'ucp.js');
     // The import scanner returns an empty list for a missing entry
     expect(existsSync(entry)).toBe(true);
-    expect(bareImportsOf(entry)).toEqual([]);
+    expect(bareImportsOf(entry)).toEqual(['ajv', 'ajv-formats']);
     const out = execFileSync(
       process.execPath,
       [
         '--input-type=module',
         '-e',
-        `import { UCP_SPEC_VERSION } from '@devlab.group/agent-commerce/ucp';
+        `import { createUcpAdapter, UCP_SPEC_VERSION } from '@devlab.group/agent-commerce/ucp';
          import { PROTOCOL_NAMES } from '@devlab.group/agent-commerce';
-         process.stdout.write([UCP_SPEC_VERSION, ...PROTOCOL_NAMES].join(' '));`,
+         const { mountPath } = createUcpAdapter({ mountPath: '/ucp' });
+         process.stdout.write([mountPath, UCP_SPEC_VERSION, ...PROTOCOL_NAMES].join(' '));`,
       ],
       { cwd: pkgRoot, encoding: 'utf8' },
     );
-    expect(out).toBe('2026-04-08 http mcp a2a acp');
+    expect(out).toBe('/ucp 2026-04-08 http mcp a2a acp');
   });
 });
 

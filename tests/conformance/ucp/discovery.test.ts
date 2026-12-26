@@ -3,51 +3,37 @@
  * Check the profile headers against "Hosting" in UCP's `overview.md`.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { createGateway, type GatewayInstance } from '../../../src/gateway';
-import { createUcpAdapter } from '../../../src/protocols/ucp/adapter';
+import type { UcpProfile } from '../../../src/protocols/ucp/profile';
 import { validateUcpDocument } from '../../../src/protocols/ucp/validation';
-import { createFakeStore, makeGatewayConfig } from '../../unit/gateway/helpers';
 import { EC_KEY } from '../../unit/protocols-ucp/fixtures';
+import {
+  OPERATIONS,
+  PAYMENT_HANDLERS,
+  type StartUcpStackOptions,
+  startUcpStack,
+  type UcpStack,
+} from './support/gateway';
 
-// The gateway defaults to silent logging in tests unless LOG_LEVEL overrides it
-process.env['NODE_ENV'] = 'test';
-
-let gateway: GatewayInstance | undefined;
+let stack: UcpStack | undefined;
 
 afterEach(async () => {
-  await gateway?.close();
-  gateway = undefined;
+  await stack?.close();
+  stack = undefined;
 });
 
-const OPTIONS = {
-  mountPath: '/ucp',
-  paymentHandlers: { 'com.google.pay': [{ id: 'gpay_1234', version: '2026-01-11' }] },
-  orders: true,
-  signingKeys: [EC_KEY],
-};
-
-async function start(adapter = createUcpAdapter(OPTIONS)): Promise<string> {
-  gateway = await createGateway({
-    config: makeGatewayConfig({
-      merchant: {
-        id: 'demo-store',
-        name: 'Demo Store',
-        publicBaseUrl: 'https://shop.example',
-      },
-      resources: [],
-      payments: {},
-    }),
-    store: createFakeStore(),
-    paymentProviders: [],
-    protocolAdapters: [adapter],
+async function start(options: StartUcpStackOptions = {}): Promise<string> {
+  stack = await startUcpStack({
+    publicBaseUrl: 'https://shop.example',
+    platforms: [{ id: 'google', apiKey: 'google-key', profiles: ['https://platform.example/ucp'] }],
+    ...options,
   });
-  return (await gateway.listen()).url;
+  return stack.url;
 }
 
 describe('the UCP profile', () => {
   it('is served to anyone, validates, and names the gateway and the public key', async () => {
     const response = await fetch(`${await start()}/.well-known/ucp`, { redirect: 'error' });
-    const profile = await response.json();
+    const profile = (await response.json()) as UcpProfile;
 
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/json');
@@ -58,10 +44,25 @@ describe('the UCP profile', () => {
         services: {
           'dev.ucp.shopping': [{ transport: 'rest', endpoint: 'https://shop.example/ucp' }],
         },
-        payment_handlers: OPTIONS.paymentHandlers,
+        payment_handlers: PAYMENT_HANDLERS,
       },
       signing_keys: [EC_KEY],
     });
+    expect(Object.keys(profile.ucp.capabilities ?? {}).sort()).toEqual([
+      'dev.ucp.shopping.checkout',
+      'dev.ucp.shopping.discount',
+      'dev.ucp.shopping.fulfillment',
+      'dev.ucp.shopping.order',
+    ]);
+  });
+
+  it('leaves orders and keys out when no order resource is configured', async () => {
+    const { getOrder: _, ...operations } = OPERATIONS;
+    const response = await fetch(`${await start({ operations, signingKeys: [] })}/.well-known/ucp`);
+    const profile = (await response.json()) as UcpProfile;
+
+    expect(profile.ucp.capabilities).not.toHaveProperty(['dev.ucp.shopping.order']);
+    expect(profile).not.toHaveProperty('signing_keys');
   });
 
   it('may be cached by anyone for at least a minute', async () => {
@@ -76,36 +77,81 @@ describe('the UCP profile', () => {
     );
   });
 
-  it('answers 404 in JSON for a path under the mount that is no operation', async () => {
-    const response = await fetch(`${await start()}/ucp/unknown`, { method: 'POST', body: '{}' });
+  it('answers 503 once the adapter has stopped, there and on the operations', async () => {
+    const url = await start();
+    expect((await stack?.adapter.health())?.status).toBe('pass');
+    await stack?.adapter.stop();
+    const profile = await fetch(`${url}/.well-known/ucp`);
+    const operation = await fetch(`${url}/ucp/checkout-sessions`, { method: 'POST' });
 
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({
-      code: 'not_found',
-      content: 'No UCP operation has this path.',
-    });
+    expect((await stack?.adapter.health())?.status).toBe('fail');
+    expect(profile.headers.get('cache-control')).toBeNull();
+    for (const response of [profile, operation]) {
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).toBe('5');
+      expect(await response.json()).toEqual({
+        code: 'service_unavailable',
+        content: 'The UCP adapter is not running.',
+      });
+    }
   });
+});
 
-  it('is absent when the merchant configuration is invalid, and the gateway still runs', async () => {
-    const url = await start(createUcpAdapter({ ...OPTIONS, signingKeys: [] }));
+// If UCP fails to start, the gateway still serves /health
+describe('an invalid setup serves no UCP at all', () => {
+  const withHeader = (name: string): StartUcpStackOptions => ({
+    resources: (all) =>
+      all.map((resource) =>
+        resource.id === 'order'
+          ? { ...resource, handler: { ...resource.handler, headers: { [name]: 'profile="x"' } } }
+          : resource,
+      ),
+  });
+  const cases: readonly (readonly [string, StartUcpStackOptions])[] = [
+    ['an order resource without a signing key', { signingKeys: [] }],
+    [
+      'a signing key without an order resource',
+      { operations: { ...OPERATIONS, getOrder: undefined } as never },
+    ],
+    ['an operation without a resource', { operations: { ...OPERATIONS, cancelCheckout: 'none' } }],
+    [
+      'an operation mapped to a resource that is not exposed via ucp',
+      {
+        resources: (all) =>
+          all.map((resource) =>
+            resource.id === 'get' ? { ...resource, exposedVia: ['http'] } : resource,
+          ),
+      },
+    ],
+    ['a resource that sets its own UCP-Agent', withHeader('UCP-Agent')],
+    [
+      'a repeated API key',
+      {
+        platforms: [
+          { id: 'a', apiKey: 'same', profiles: ['https://a.example/ucp'] },
+          { id: 'b', apiKey: 'same', profiles: ['https://b.example/ucp'] },
+        ],
+      },
+    ],
+    ['responses kept for less than 24 hours', { retentionHours: 23.9 }],
+    ['a retention that is not a number', { retentionHours: Number.NaN }],
+    [
+      'a store without idempotency methods',
+      { storeOverrides: () => ({ claimIdempotencyKey: undefined }) as never },
+    ],
+  ];
+
+  it.each(cases)('%s', async (_label, options) => {
+    const url = await start(options);
 
     expect((await fetch(`${url}/.well-known/ucp`)).status).toBe(404);
+    expect((await fetch(`${url}/ucp/checkout-sessions`, { method: 'POST' })).status).toBe(404);
     expect((await fetch(`${url}/health`)).status).toBe(200);
   });
 
-  it('answers 503 once the adapter has stopped', async () => {
-    const adapter = createUcpAdapter(OPTIONS);
-    const url = await start(adapter);
-    expect((await adapter.health()).status).toBe('pass');
-    await adapter.stop();
-    const response = await fetch(`${url}/.well-known/ucp`);
+  it('starts when a resource sets another header', async () => {
+    const url = await start(withHeader('X-Merchant-Token'));
 
-    expect((await adapter.health()).status).toBe('fail');
-    expect(response.status).toBe(503);
-    expect(response.headers.get('cache-control')).toBeNull();
-    expect(await response.json()).toEqual({
-      code: 'service_unavailable',
-      content: 'The UCP adapter is not running.',
-    });
+    expect((await fetch(`${url}/.well-known/ucp`)).status).toBe(200);
   });
 });

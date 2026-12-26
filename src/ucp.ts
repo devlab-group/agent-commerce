@@ -1,10 +1,13 @@
 /**
+ * The experimental UCP adapter handles checkouts and retrieves orders.
+ * It requires no peer dependencies.
+ *
  * Importing `@devlab.group/agent-commerce/ucp` adds `ucp` to `ProtocolName`
- * throughout your TypeScript program. The separate entry point preserves
- * exhaustive checks in programs that omit the import. It needs no peers.
+ * throughout your TypeScript program. Programs that skip this import can
+ * keep their existing exhaustive checks.
  *
  *   npm install @devlab.group/agent-commerce
- *   import '@devlab.group/agent-commerce/ucp';
+ *   import { createUcpAdapter } from '@devlab.group/agent-commerce/ucp';
  */
 
 // Use the package name here because the declaration build preserves the
@@ -15,6 +18,7 @@ declare module '@devlab.group/agent-commerce' {
   }
 }
 
-// Keep an export so TypeScript treats the built `.d.ts` as a module.
-// Otherwise, the declaration above replaces the package's types.
+// Keep at least one export so the generated `.d.ts` is a module. Otherwise,
+// the declaration above would replace the package's types.
+export { createUcpAdapter, type UcpAdapterOptions } from './protocols/ucp/adapter';
 export { UCP_SPEC_VERSION } from './protocols/ucp/constants';

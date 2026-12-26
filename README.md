@@ -322,7 +322,8 @@ See [docs/configuration.md](docs/configuration.md).
 
 <!-- support-record:end -->
 
-UCP is planned and has no implementation.
+To try the experimental UCP adapter, import `createUcpAdapter` from
+`@devlab.group/agent-commerce/ucp`.
 
 [AP2](docs/protocols/ap2.md) verifies mandates from trusted issuers before
 settlement. Enable experimental

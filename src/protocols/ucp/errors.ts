@@ -1,9 +1,14 @@
-/** Response to return without forwarding the request to the merchant */
-export interface UcpRefusal {
-  readonly ok: false;
+/** UCP response before the adapter adds HTTP headers such as `Content-Type` */
+export interface UcpAnswer {
   readonly status: number;
-  readonly body: Readonly<Record<string, unknown>>;
+  readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** Response to return without forwarding the request to the merchant */
+export interface UcpRefusal extends UcpAnswer {
+  readonly ok: false;
+  readonly body: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -23,4 +28,13 @@ export function ucpRefusal(
     body: { code, content },
     ...(headers !== undefined ? { headers } : {}),
   };
+}
+
+/** Returns a 503 with `Retry-After`, as UCP recommends for 429 and 503 responses */
+export function ucpUnavailable(
+  content: string,
+  retryAfterSeconds: number,
+  code = 'service_unavailable',
+): UcpRefusal {
+  return ucpRefusal(503, code, content, { 'retry-after': String(retryAfterSeconds) });
 }

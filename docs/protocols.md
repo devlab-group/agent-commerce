@@ -22,7 +22,10 @@ subset. Each protocol's page describes that subset in detail.
 <!-- support-record:end -->
 
 Experimental components are disabled unless configured and support only the
-subsets their pages describe. UCP is planned and has no implementation.
+subsets their pages describe.
+
+The experimental UCP adapter handles checkouts and can retrieve orders.
+Register it through the `protocolAdapters` option in `createGateway`.
 
 AP2 is an authorization method, not a transport or payment rail. It appears in
 `authorizationProviders` in gateway discovery and has no AP2-specific mount or
