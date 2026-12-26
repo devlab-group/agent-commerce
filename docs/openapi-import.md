@@ -65,6 +65,7 @@ For example, `POST /users/{userId}/orders?notify=true` with a JSON body becomes:
 
 ```yaml
 resources:
+  # Operation: POST /users/{userId}/orders (operationId: createOrder)
   # REVIEW: pricing and exposure are not inferred from OpenAPI. Add e.g.
   #   pricing: { type: free }   # or { type: fixed, amount: "0.01", currency: USDC } with payments: [x402]
   #   expose: [http]           # http | mcp | a2a | acp
@@ -123,6 +124,13 @@ Resource ids come from normalized `operationId` values, or from
 `<method>_<path>` when no usable operation id exists. They do not use counters
 or random suffixes. If two operations produce the same id, import fails and
 names both operations.
+
+The generated draft is self-contained for review: the header lists every skipped
+operation and its reason, and each resource block carries comments naming the
+source OpenAPI operation (`Operation:`), any warnings that apply to that
+resource (`Warning:`), and any pricing or exposure decisions left to the
+operator (`REVIEW:`). Repeated runs over the same document produce identical
+output.
 
 ## Support matrix
 
