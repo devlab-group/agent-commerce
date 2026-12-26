@@ -45,7 +45,7 @@ export interface ResourceDraft {
   readonly id: string;
   readonly operationId?: string;
   readonly tags: readonly string[];
-  /** `METHOD /path`, for the console summary */
+  /** `METHOD /path`, for the console summary and draft comments */
   readonly source: string;
   /** YAML-ready, in the field order it will be written in */
   readonly resource: Record<string, unknown>;
@@ -99,7 +99,7 @@ export function buildResourceDrafts(
         severity: 'warning',
         code: 'unenforced-schema-constraints',
         operation: candidate.resourceId,
-        message: `${candidate.resourceId}: dropped ${[...dropped].join(', ')} - this gateway validates structure only, and keeping them would advertise checks it never performs`,
+        message: `${candidate.resourceId}: dropped ${[...dropped].sort().join(', ')} - this gateway validates structure only, and keeping them would advertise checks it never performs`,
       });
     }
 
@@ -112,8 +112,8 @@ export function buildResourceDrafts(
         message: `${candidate.resourceId} declares backend authentication. OpenAPI credentials were not imported. Configure backend.headers with environment placeholders before enabling the resource`,
       });
       review.push(
-        'This operation declares backend authentication. No credential was imported.',
-        'Add it under backend.headers with an ${ENV_VAR} placeholder before enabling.',
+        'Warning: This operation declares backend authentication. No credential was imported.',
+        '  Add it under backend.headers with an ${ENV_VAR} placeholder before enabling.',
       );
     }
     if (options.policy?.pricing === undefined || options.policy.expose === undefined) {
@@ -274,22 +274,98 @@ function rank(status: string): number {
   return preferred === -1 ? 100 + Number(status) : preferred;
 }
 
+// Discovery findings that skip an entry while carrying warning severity so
+// `--strict` still treats them as warnings without failing normal imports.
+const SKIPPED_WARNING_CODES = new Set(['unsupported-method', 'invalid-path-key']);
+
+// Already rendered with actionable `${ENV_VAR}` instructions in `draft.review`.
+const REVIEW_OWNED_WARNING_CODES = new Set(['backend-authentication-required']);
+
+function isSkippedDiagnostic(diagnostic: ImportDiagnostic): boolean {
+  return diagnostic.severity === 'error' || SKIPPED_WARNING_CODES.has(diagnostic.code);
+}
+
+// Prevent line breaks in OpenAPI-derived strings from breaking out of a YAML comment.
+function sanitizeComment(text: string): string {
+  return text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+}
+
+function formatOperationOrigin(draft: ResourceDraft): string {
+  const source = sanitizeComment(draft.source);
+  return draft.operationId !== undefined
+    ? `Operation: ${source} (operationId: ${sanitizeComment(draft.operationId)})`
+    : `Operation: ${source}`;
+}
+
+function formatResourceWarning(message: string, resourceId: string): string {
+  const prefix = `${resourceId}: `;
+  const body = message.startsWith(prefix) ? message.slice(prefix.length) : message;
+  return `Warning: ${sanitizeComment(body)}`;
+}
+
+function formatSkippedEntry(diagnostic: ImportDiagnostic): string {
+  const body = diagnostic.message.replace(/^Skipped\s+/, '');
+  return `  - ${sanitizeComment(body)}`;
+}
+
 /**
  * Renders the drafts as a config fragment: the same `resources:` shape
  * `config.yaml` uses, so a reviewed block can be moved across whole
  */
 export function renderResourcesYaml(result: ImportResult): string {
   const resources: Record<string, unknown> = {};
-  for (const draft of result.drafts) resources[draft.id] = draft.resource;
+  const importedIds = new Set<string>();
+  for (const draft of result.drafts) {
+    resources[draft.id] = draft.resource;
+    importedIds.add(draft.id);
+  }
 
-  const doc = new Document({ resources });
-  doc.commentBefore = [
+  const skipped: ImportDiagnostic[] = [];
+  const skippedOperations = new Set<string>();
+  const warningsByResource = new Map<string, ImportDiagnostic[]>();
+  const otherWarnings: ImportDiagnostic[] = [];
+
+  for (const diagnostic of result.diagnostics) {
+    if (isSkippedDiagnostic(diagnostic)) {
+      skipped.push(diagnostic);
+      if (diagnostic.operation !== undefined) skippedOperations.add(diagnostic.operation);
+    }
+  }
+  for (const diagnostic of result.diagnostics) {
+    if (isSkippedDiagnostic(diagnostic)) continue;
+    if (diagnostic.operation !== undefined && importedIds.has(diagnostic.operation)) {
+      if (REVIEW_OWNED_WARNING_CODES.has(diagnostic.code)) continue;
+      const list = warningsByResource.get(diagnostic.operation) ?? [];
+      list.push(diagnostic);
+      warningsByResource.set(diagnostic.operation, list);
+      continue;
+    }
+    if (diagnostic.operation !== undefined && skippedOperations.has(diagnostic.operation)) {
+      continue;
+    }
+    otherWarnings.push(diagnostic);
+  }
+
+  const headerLines = [
     ' Generated by agent-commerce import openapi. Review before use.',
     // win32.basename splits on both / and \
-    ` Source: ${win32.basename(result.sourcePath)} (OpenAPI ${result.version})`,
+    ` Source: ${sanitizeComment(win32.basename(result.sourcePath))} (OpenAPI ${result.version})`,
     ' Merge the resources below into config.yaml once pricing, exposure and',
     ' any backend authentication have been decided.',
-  ].join('\n');
+  ];
+  if (skipped.length > 0) {
+    headerLines.push('', ` Skipped operations (${skipped.length}):`);
+    for (const entry of skipped) headerLines.push(` ${formatSkippedEntry(entry)}`);
+  }
+  if (otherWarnings.length > 0) {
+    headerLines.push('', ` Warnings (${otherWarnings.length}):`);
+    for (const entry of otherWarnings) {
+      headerLines.push(`   - ${sanitizeComment(entry.message)}`);
+    }
+  }
+
+  const doc = new Document({ resources });
+  doc.commentBefore = headerLines.join('\n');
 
   // Comments hang off the key node; a Pair has nowhere to put one. Map items
   // are in insertion order, which is draft order.
@@ -297,8 +373,14 @@ export function renderResourcesYaml(result: ImportResult): string {
   map?.items.forEach((item, index) => {
     const draft = result.drafts[index];
     const key = (item as Pair<Node, unknown>).key;
-    if (draft === undefined || draft.review.length === 0 || key === null) return;
-    key.commentBefore = draft.review.map((line) => ` ${line}`).join('\n');
+    if (draft === undefined || key === null) return;
+    const warnings = warningsByResource.get(draft.id) ?? [];
+    const lines = [
+      formatOperationOrigin(draft),
+      ...warnings.map((entry) => formatResourceWarning(entry.message, draft.id)),
+      ...draft.review,
+    ];
+    key.commentBefore = lines.map((line) => ` ${line}`).join('\n');
   });
 
   // lineWidth 0 disables folding: a wrapped description would otherwise
