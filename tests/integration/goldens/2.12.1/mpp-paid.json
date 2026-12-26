@@ -5,7 +5,7 @@
       "cache-control": "private",
       "content-length": "17",
       "content-type": "application/json; charset=utf-8",
-      "payment-receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJVY1dJbDhTODFJaFNfWEc2WnE1cWhDbXlwaEREbEpEVkg0Tm9IMkhBMVJzIiwiY2hhaW5JZCI6ODQ1MzJ9",
+      "payment-receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiI4RDN4WUlkN0ZHYXdvUDdRTWpwVXlHY3c3R3VtSURGTkdpbU5IXzFtUFI4IiwiY2hhaW5JZCI6ODQ1MzJ9",
       "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyIsImFtb3VudCI6IjEwMDAwIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoibXBwIiwiY3VycmVuY3kiOiJVU0RDIiwiZXh0ZXJuYWxSZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIifQ=="
     },
     "decodedHeaders": {
@@ -14,7 +14,7 @@
         "reference": "0xabababababababababababababababababababababababababababababababab",
         "status": "success",
         "timestamp": "2026-12-18T00:00:00.000Z",
-        "challengeId": "UcWIl8S81IhS_XG6Zq5qhCmyphDDlJDVH4NoH2HA1Rs",
+        "challengeId": "8D3xYId7FGawoP7QMjpUyGcw7GumIDFNGimNH_1mPR8",
         "chainId": 84532
       },
       "payment-response": {
@@ -41,7 +41,7 @@
           "requestId": "req-2",
           "resourceId": "mpp_report",
           "provider": "mpp",
-          "replayKey": "0x3bca26c5cc771954f364a12f8454a0b8a9c7ade92361dd99678d45c621200a42",
+          "replayKey": "0xa104e4ec91999f65faf2741f4bb12fe0e8415413fc85934bb55020128e8c5c9a",
           "status": "settled",
           "amount": "0.01",
           "currency": "USDC",
@@ -114,7 +114,7 @@
                   "reference": "0xabababababababababababababababababababababababababababababababab",
                   "status": "success",
                   "timestamp": "2026-12-18T00:00:00.000Z",
-                  "challengeId": "Jf7q0RI3FzUQyLvqusy9mzNflFxB63GIKlGcK2gC0u8",
+                  "challengeId": "53gX5vPZfjkTn-Ufq9BvLcpMIEA-JLIxcLmzxOP8PMA",
                   "chainId": 84532
                 }
               },
@@ -143,7 +143,7 @@
           "requestId": "mcp-2",
           "resourceId": "mpp_report",
           "provider": "mpp",
-          "replayKey": "0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e",
+          "replayKey": "0x180333012eeac319ee836540d63ddcd0ee4973e653d61d353698ec636ba62b72",
           "status": "settled",
           "amount": "0.01",
           "currency": "USDC",
@@ -241,7 +241,7 @@
           "requestId": "a2a-2",
           "resourceId": "mpp_report",
           "provider": "mpp",
-          "replayKey": "0x9becaf60c9121a2e480a4831ca46a8ad4fa97b7a28c372431239ed2072fbfb2e",
+          "replayKey": "0x975daac161a43280b4505d4da03856d12856c274b0701c12685a0aa15e734167",
           "status": "settled",
           "amount": "0.01",
           "currency": "USDC",

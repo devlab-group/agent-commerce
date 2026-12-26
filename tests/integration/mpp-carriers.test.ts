@@ -6,9 +6,13 @@
  * provider are real; only the x402 HTTP facilitator client is mocked.
  */
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Challenge, Receipt } from 'mppx';
 import { Mppx } from 'mppx/client';
 import { charge as clientCharge } from 'mppx/evm/client';
+import type { LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayConfig } from '../../src/config';
@@ -130,10 +134,13 @@ async function startGateway(
   return gateway;
 }
 
-async function credentialFor(wwwAuthenticate: unknown): Promise<string> {
+async function credentialFor(
+  wwwAuthenticate: unknown,
+  account: LocalAccount = buyer,
+): Promise<string> {
   expect(typeof wwwAuthenticate).toBe('string');
   const challenge = Challenge.deserialize(wwwAuthenticate as string) as unknown as EvmChallenge;
-  const client = clientCharge({ account: buyer, authorization: AUTHORIZATION });
+  const client = clientCharge({ account, authorization: AUTHORIZATION });
   return String(await client.createCredential({ challenge, context: {} }));
 }
 
@@ -540,5 +547,196 @@ describe('MPP over MCP and A2A', () => {
 
     expect(paid).toEqual(REPORT);
     expect(facilitator.settle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('single-use MPP challenges across payers', () => {
+  const secondBuyer = privateKeyToAccount(generatePrivateKey());
+
+  it('refuses a second payer using the same challenge without settling (SQLite)', async () => {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    try {
+      const gw = await startGateway(store);
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+      const first = await invokeHttp(gw, { authorization: firstCred });
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toEqual(REPORT);
+
+      const second = await invokeHttp(gw, { authorization: secondCred });
+      expect(second.statusCode).toBe(402);
+      expect(second.headers['content-type']).toContain('application/problem+json');
+      expect(second.json()).toMatchObject({
+        type: 'https://paymentauth.org/problems/invalid-challenge',
+        title: 'Invalid Challenge',
+        code: 'PAYMENT_INVALID',
+        message: 'challenge_already_used',
+        details: { reason: 'challenge_already_used' },
+      });
+      expect(second.headers['www-authenticate']).toMatch(/^Payment /);
+      expect(second.headers['payment-receipt']).toBeUndefined();
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+      expect(await store.listPaymentAttempts()).toHaveLength(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('allows only one of two concurrent payers racing on the same challenge', async () => {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    try {
+      const gw = await startGateway(store);
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+      const [a, b] = await Promise.all([
+        invokeHttp(gw, { authorization: firstCred }),
+        invokeHttp(gw, { authorization: secondCred }),
+      ]);
+
+      const statuses = [a.statusCode, b.statusCode].sort((x, y) => x - y);
+      expect(statuses).toEqual([200, 402]);
+      const refused = a.statusCode === 402 ? a : b;
+      expect(refused.json()).toMatchObject({
+        type: 'https://paymentauth.org/problems/invalid-challenge',
+        code: 'PAYMENT_INVALID',
+        details: { reason: 'challenge_already_used' },
+      });
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+      expect(await store.listPaymentAttempts()).toHaveLength(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('still refuses a second payer after a gateway restart before challenge expiry', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-commerce-mpp-challenge-'));
+    const dbPath = join(dir, 'receipts.sqlite');
+    try {
+      const firstStore = createSqliteReceiptStore({ path: dbPath });
+      await firstStore.init();
+      const firstGw = await startGateway(firstStore);
+      const challengeHeader = (await invokeHttp(firstGw)).headers['www-authenticate'];
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+      expect((await invokeHttp(firstGw, { authorization: firstCred })).statusCode).toBe(200);
+      await firstGw.close();
+      await firstStore.close();
+      gateway = undefined;
+
+      const reopened = createSqliteReceiptStore({ path: dbPath });
+      await reopened.init();
+      let secondGw: GatewayInstance | undefined;
+      try {
+        secondGw = await startGateway(reopened);
+        const refused = await invokeHttp(secondGw, { authorization: secondCred });
+        expect(refused.statusCode).toBe(402);
+        expect(refused.json()).toMatchObject({
+          type: 'https://paymentauth.org/problems/invalid-challenge',
+          code: 'PAYMENT_INVALID',
+          details: { reason: 'challenge_already_used' },
+        });
+        expect(facilitator.settle).toHaveBeenCalledTimes(1);
+      } finally {
+        await secondGw?.close();
+        gateway = undefined;
+        await reopened.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a second payer even on a store without idempotency claims', async () => {
+    const gw = await startGateway(createFakeStore());
+    const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+    const firstCred = await credentialFor(challengeHeader, buyer);
+    const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+    expect((await invokeHttp(gw, { authorization: firstCred })).statusCode).toBe(200);
+    const second = await invokeHttp(gw, { authorization: secondCred });
+    expect(second.statusCode).toBe(402);
+    expect(second.json()).toMatchObject({
+      code: 'PAYMENT_INVALID',
+      details: { reason: 'challenge_already_used' },
+    });
+    expect(facilitator.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not burn the challenge when an earlier payer fails verification', async () => {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    try {
+      const gw = await startGateway(store);
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const failedCred = await credentialFor(challengeHeader, secondBuyer);
+      const validCred = await credentialFor(challengeHeader, buyer);
+
+      facilitator.verify.mockResolvedValueOnce({
+        isValid: false,
+        invalidReason: 'insufficient_funds',
+      });
+      const failed = await invokeHttp(gw, { authorization: failedCred });
+      expect(failed.statusCode).toBe(402);
+      expect(facilitator.settle).not.toHaveBeenCalled();
+
+      const paid = await invokeHttp(gw, { authorization: validCred });
+      expect(paid.statusCode).toBe(200);
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('refuses a second payer across surfaces (HTTP then A2A)', async () => {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    try {
+      const gw = await startGateway(store);
+      // Use an unbound A2A challenge so both HTTP and A2A accept its digest
+      const challengeHeader = wwwAuthenticateOf(await callA2a(gw, {}));
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+      expect((await invokeHttp(gw, { authorization: firstCred })).statusCode).toBe(200);
+      const refused = await callA2a(gw, { [PAYMENT_INPUT_FIELD]: secondCred });
+      expect(refused).toMatchObject({
+        status: 'error',
+        code: 'PAYMENT_INVALID',
+        details: { reason: 'challenge_already_used' },
+      });
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('fails closed without settling when the challenge claim store throws', async () => {
+    const base = createSqliteReceiptStore({ path: ':memory:' });
+    await base.init();
+    const broken: ReceiptStore = {
+      ...base,
+      claimIdempotencyKey: async () => {
+        throw new Error('disk full');
+      },
+    };
+    try {
+      const gw = await startGateway(broken);
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const cred = await credentialFor(challengeHeader, buyer);
+
+      const res = await invokeHttp(gw, { authorization: cred });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toMatchObject({ code: 'STORAGE_ERROR' });
+      expect(facilitator.settle).not.toHaveBeenCalled();
+    } finally {
+      await base.close();
+    }
   });
 });

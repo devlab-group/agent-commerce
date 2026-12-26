@@ -846,8 +846,19 @@ describe('MPP retries over HTTP', () => {
       'idempotency-key': KEY,
     });
 
+    const challengeTerms = (header: unknown) => {
+      const {
+        id: _id,
+        opaque: _opaque,
+        meta: _meta,
+        ...rest
+      } = Challenge.deserialize(String(header));
+      return rest;
+    };
     expect(optedIn.headers['www-authenticate']).toMatch(/^Payment /);
-    expect(optedIn.headers['www-authenticate']).toBe(notOptedIn.headers['www-authenticate']);
+    expect(challengeTerms(optedIn.headers['www-authenticate'])).toEqual(
+      challengeTerms(notOptedIn.headers['www-authenticate']),
+    );
     expect(optedIn.body).not.toContain('payment-identifier');
     // The internal x402 requirement declares the extension; its proof echoes none
     expect(paid.statusCode).toBe(200);

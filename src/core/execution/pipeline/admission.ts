@@ -21,6 +21,12 @@ import { paidOperationKey } from '../merchant-key';
 import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
 import { type AuthorizeAndReserve, resolveAuthorizationProviders } from './authorization';
 import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
+import {
+  type AdmittedChallengeClaim,
+  type ChallengeClaimOutcome,
+  createChallengeClaimGate,
+  readChallengeClaim,
+} from './challenge-claim';
 import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
 import { assertSettlementOrder, lifecycleOf } from './lifecycle';
 import { assertRetrySupport, type RetryGate } from './retry';
@@ -54,6 +60,7 @@ export function createPaymentAdmission(
   retryGate: RetryGate,
 ): AdmitPayment {
   const { options, safeEmit, buildEvent } = ctx;
+  const challengeGate = createChallengeClaimGate(ctx);
 
   return async function admitPayment(flow, request, resource, pricing, validInput, pipelineStart) {
     // Check retry dependencies before provider calls and before upfront settlement can charge
@@ -268,6 +275,52 @@ export function createPaymentAdmission(
         validInput,
       );
 
+      const challengeClaim = readChallengeClaim(verification);
+      let challengeReservation: AdmittedChallengeClaim | undefined;
+      if (challengeClaim !== undefined) {
+        let claimed: ChallengeClaimOutcome;
+        try {
+          claimed = await challengeGate.reserve(provider.name, challengeClaim, replayKey);
+        } catch (error) {
+          const mapped = toCommerceError(
+            error,
+            'STORAGE_ERROR',
+            'Payment challenge claim could not be recorded',
+          );
+          await hold?.finalize('release');
+          await safeEmit(
+            buildEvent(flow, {
+              type: 'payment.rejected',
+              resourceId: resource.id,
+              adapter: request.protocol,
+              paymentProvider: provider.name,
+              status: 'error',
+              data: { reason: mapped.code },
+            }),
+          );
+          throw mapped;
+        }
+        if (claimed.kind === 'conflict') {
+          await hold?.finalize('release');
+          await safeEmit(
+            buildEvent(flow, {
+              type: 'payment.rejected',
+              resourceId: resource.id,
+              adapter: request.protocol,
+              paymentProvider: provider.name,
+              status: 'error',
+              data: { reason: challengeClaim.reason },
+            }),
+          );
+          throw new CommerceError('PAYMENT_INVALID', challengeClaim.reason, {
+            ...ids,
+            httpStatus: 402,
+            ...retryChallenge(requirement, challengeClaim.reason),
+          });
+        }
+        challengeReservation = claimed;
+      }
+
       try {
         const attempt = await options.store.reservePaymentAttempt({
           requestId: request.requestId,
@@ -296,6 +349,7 @@ export function createPaymentAdmission(
         flow.journaled =
           attempt.transactionId === flow.transactionId &&
           options.store.recordTransactionStep !== undefined;
+        await challengeReservation?.commit();
       } catch (error) {
         // Preserve CommerceError codes, including PAYMENT_REPLAYED; map untyped
         // storage failures to STORAGE_ERROR
@@ -304,6 +358,11 @@ export function createPaymentAdmission(
           'STORAGE_ERROR',
           'Payment attempt could not be recorded',
         );
+        if (mapped.code === 'PAYMENT_REPLAYED') {
+          await challengeReservation?.commit();
+        } else {
+          await challengeReservation?.release();
+        }
         await hold?.finalize('release');
         await safeEmit(
           buildEvent(flow, {

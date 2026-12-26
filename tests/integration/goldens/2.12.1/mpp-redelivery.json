@@ -6,7 +6,7 @@
       "content-length": "17",
       "content-type": "application/json; charset=utf-8",
       "idempotent-replayed": "true",
-      "payment-receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJBanlRTnNqWFlyeDV1VS1JcHA5MnRtbl8wb0V3bUNjZjVsdzFrTjl2VXZJIiwiY2hhaW5JZCI6ODQ1MzJ9",
+      "payment-receipt": "eyJtZXRob2QiOiJldm0iLCJyZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJzdGF0dXMiOiJzdWNjZXNzIiwidGltZXN0YW1wIjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwiY2hhbGxlbmdlSWQiOiJuZkNTTTVpckY3QVRLWS01VkVlSnM0NmVvMjlUbnRtVEpfZVp4ZWpiNnQ0IiwiY2hhaW5JZCI6ODQ1MzJ9",
       "payment-response": "eyJzdWNjZXNzIjp0cnVlLCJ0cmFuc2FjdGlvbiI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIiLCJwYXllciI6IjB4M0M0NENkRGRCNmE5MDBmYTJiNTg1ZGQyOTllMDNkMTJGQTQyOTNCQyIsImFtb3VudCI6IjEwMDAwIiwic3RhdHVzIjoic2V0dGxlZCIsInByb3ZpZGVyIjoibXBwIiwiY3VycmVuY3kiOiJVU0RDIiwiZXh0ZXJuYWxSZWZlcmVuY2UiOiIweGFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIifQ=="
     },
     "decodedHeaders": {
@@ -15,7 +15,7 @@
         "reference": "0xabababababababababababababababababababababababababababababababab",
         "status": "success",
         "timestamp": "2026-12-18T00:00:00.000Z",
-        "challengeId": "AjyQNsjXYrx5uU-Ipp92tmn_0oEwmCcf5lw1kN9vUvI",
+        "challengeId": "nfCSM5irF7ATKY-5VEeJs46eo29TntmTJ_eZxejb6t4",
         "chainId": 84532
       },
       "payment-response": {

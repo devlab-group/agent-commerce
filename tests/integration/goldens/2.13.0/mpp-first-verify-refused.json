@@ -3,9 +3,9 @@
     "status": 402,
     "headers": {
       "cache-control": "no-store",
-      "content-length": "1640",
+      "content-length": "1717",
       "content-type": "application/problem+json; charset=utf-8",
-      "www-authenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\""
+      "www-authenticate": "Payment id=\"iLcixxFF7w_tyyisjt9lWLn-StPRKI9r5WRcG-XZImg\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJfbXBwX25vbmNlIjoicmVxLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\""
     },
     "body": {
       "json": {
@@ -21,18 +21,19 @@
         "details": {
           "provider": "mpp",
           "challenge": {
-            "wwwAuthenticate": "Payment id=\"4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+            "wwwAuthenticate": "Payment id=\"iLcixxFF7w_tyyisjt9lWLn-StPRKI9r5WRcG-XZImg\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", digest=\"sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJfbXBwX25vbmNlIjoicmVxLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
             "challenges": [
               {
                 "digest": "sha-256=:ajgEgBAjKSDgbtduLXS0/+iZL1Ft13NnVcp+Q/REYUs=:",
                 "expires": "2026-12-18T00:05:00.000Z",
-                "id": "4kYbGX0NTntDbam5mFmc4MbXStbRotWMleQLHGyimt4",
+                "id": "iLcixxFF7w_tyyisjt9lWLn-StPRKI9r5WRcG-XZImg",
                 "intent": "charge",
                 "method": "evm",
                 "meta": {
-                  "resource": "mpp_then_x402"
+                  "resource": "mpp_then_x402",
+                  "_mpp_nonce": "req-2"
                 },
-                "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                "opaque": "eyJfbXBwX25vbmNlIjoicmVxLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
                 "realm": "gateway.example",
                 "request": {
                   "amount": "10000",
@@ -101,13 +102,14 @@
                   "challenges": [
                     {
                       "expires": "2026-12-18T00:05:00.000Z",
-                      "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                      "id": "NzleU3NJOKtI9DV8S_vDRC78n0J8GNCJnmqt_0bNNJI",
                       "intent": "charge",
                       "method": "evm",
                       "meta": {
-                        "resource": "mpp_then_x402"
+                        "resource": "mpp_then_x402",
+                        "_mpp_nonce": "mcp-2"
                       },
-                      "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                      "opaque": "eyJfbXBwX25vbmNlIjoibWNwLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
                       "realm": "gateway.example",
                       "request": {
                         "amount": "10000",
@@ -136,7 +138,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"insufficient_funds\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"challenge\":{\"wwwAuthenticate\":\"Payment id=\\\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\\\", realm=\\\"gateway.example\\\", method=\\\"evm\\\", intent=\\\"charge\\\", request=\\\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\\\", expires=\\\"2026-12-18T00:05:00.000Z\\\", opaque=\\\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\\\"\",\"challenges\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\"},\"opaque\":\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}]},\"reason\":\"insufficient_funds\"}}"
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_INVALID\",\"message\":\"insufficient_funds\",\"retryable\":false,\"requestId\":\"mcp-2\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"challenge\":{\"wwwAuthenticate\":\"Payment id=\\\"NzleU3NJOKtI9DV8S_vDRC78n0J8GNCJnmqt_0bNNJI\\\", realm=\\\"gateway.example\\\", method=\\\"evm\\\", intent=\\\"charge\\\", request=\\\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\\\", expires=\\\"2026-12-18T00:05:00.000Z\\\", opaque=\\\"eyJfbXBwX25vbmNlIjoibWNwLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\\\"\",\"challenges\":[{\"expires\":\"2026-12-18T00:05:00.000Z\",\"id\":\"NzleU3NJOKtI9DV8S_vDRC78n0J8GNCJnmqt_0bNNJI\",\"intent\":\"charge\",\"method\":\"evm\",\"meta\":{\"resource\":\"mpp_then_x402\",\"_mpp_nonce\":\"mcp-2\"},\"opaque\":\"eyJfbXBwX25vbmNlIjoibWNwLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\",\"realm\":\"gateway.example\",\"request\":{\"amount\":\"10000\",\"currency\":\"0x036CbD53842c5426634e7929541eC2318f3dCF7e\",\"methodDetails\":{\"chainId\":84532,\"credentialTypes\":[\"authorization\"],\"decimals\":6,\"permit2Address\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"recipient\":\"0x1111111111111111111111111111111111111111\"}}]},\"reason\":\"insufficient_funds\"}}"
                 },
                 {
                   "type": "text",
@@ -153,17 +155,18 @@
                 "details": {
                   "provider": "mpp",
                   "challenge": {
-                    "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+                    "wwwAuthenticate": "Payment id=\"NzleU3NJOKtI9DV8S_vDRC78n0J8GNCJnmqt_0bNNJI\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJfbXBwX25vbmNlIjoibWNwLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
                     "challenges": [
                       {
                         "expires": "2026-12-18T00:05:00.000Z",
-                        "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                        "id": "NzleU3NJOKtI9DV8S_vDRC78n0J8GNCJnmqt_0bNNJI",
                         "intent": "charge",
                         "method": "evm",
                         "meta": {
-                          "resource": "mpp_then_x402"
+                          "resource": "mpp_then_x402",
+                          "_mpp_nonce": "mcp-2"
                         },
-                        "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                        "opaque": "eyJfbXBwX25vbmNlIjoibWNwLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
                         "realm": "gateway.example",
                         "request": {
                           "amount": "10000",
@@ -265,17 +268,18 @@
                       "details": {
                         "provider": "mpp",
                         "challenge": {
-                          "wwwAuthenticate": "Payment id=\"wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
+                          "wwwAuthenticate": "Payment id=\"S1OEW6TdnDe2aE0SH1Po12Z7Qfjd6wYVgxrkKfHD0Qk\", realm=\"gateway.example\", method=\"evm\", intent=\"charge\", request=\"eyJhbW91bnQiOiIxMDAwMCIsImN1cnJlbmN5IjoiMHgwMzZDYkQ1Mzg0MmM1NDI2NjM0ZTc5Mjk1NDFlQzIzMThmM2RDRjdlIiwibWV0aG9kRGV0YWlscyI6eyJjaGFpbklkIjo4NDUzMiwiY3JlZGVudGlhbFR5cGVzIjpbImF1dGhvcml6YXRpb24iXSwiZGVjaW1hbHMiOjYsInBlcm1pdDJBZGRyZXNzIjoiMHgwMDAwMDAwMDAwMjJENDczMDMwRjExNmRERUU5RjZCNDNhQzc4QkEzIn0sInJlY2lwaWVudCI6IjB4MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSJ9\", expires=\"2026-12-18T00:05:00.000Z\", opaque=\"eyJfbXBwX25vbmNlIjoiYTJhLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ\"",
                           "challenges": [
                             {
                               "expires": "2026-12-18T00:05:00.000Z",
-                              "id": "wQ_IYoYDcbibscPySFXDG3Q55CX6JETzxq2cvKElL0M",
+                              "id": "S1OEW6TdnDe2aE0SH1Po12Z7Qfjd6wYVgxrkKfHD0Qk",
                               "intent": "charge",
                               "method": "evm",
                               "meta": {
-                                "resource": "mpp_then_x402"
+                                "resource": "mpp_then_x402",
+                                "_mpp_nonce": "a2a-2"
                               },
-                              "opaque": "eyJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
+                              "opaque": "eyJfbXBwX25vbmNlIjoiYTJhLTIiLCJyZXNvdXJjZSI6Im1wcF90aGVuX3g0MDIifQ",
                               "realm": "gateway.example",
                               "request": {
                                 "amount": "10000",

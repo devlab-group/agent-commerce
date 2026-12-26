@@ -30,6 +30,8 @@ import {
   RECONCILIATION_METADATA_KEY,
   systemClock,
 } from '../../core';
+import { sha256Hex } from '../../core/execution/merchant-key';
+import { CHALLENGE_CLAIM_METADATA_KEY } from '../../core/execution/pipeline/challenge-claim';
 import { SETTLE_AFTER_BACKEND_METADATA_KEY } from '../../core/execution/settlement-order';
 import { parseCanonicalAmount } from '../x402/amount';
 import { eip3009Locator } from '../x402/locator';
@@ -221,9 +223,10 @@ export function createMppProviderWithSettlement(
       // Present for an HTTP request with a body. MCP and A2A carry the proof
       // in the body itself, so their challenges bind none.
       ...(typeof digest === 'string' ? { digest } : {}),
-      // Bound by the challenge HMAC, so a challenge for one resource cannot pay
-      // for another at the same price
-      meta: { resource: context.resource.id },
+      // Bound by the challenge HMAC: `resource` stops cross-resource reuse and
+      // `_mpp_nonce` (mppx's reserved issuance nonce) keeps concurrent
+      // challenges issued in the same millisecond distinct
+      meta: { resource: context.resource.id, _mpp_nonce: context.requestId },
       request: {
         amount: context.amount,
         currency: asset,
@@ -285,7 +288,8 @@ export function createMppProviderWithSettlement(
     }
     const binding = bindingMismatch(echoed, issued, resource.id);
     if (binding) return refused(binding);
-    if (!echoed.expires || new Date(echoed.expires).getTime() <= clock.now().getTime()) {
+    const expiresMs = echoed.expires ? Date.parse(echoed.expires) : Number.NaN;
+    if (!Number.isFinite(expiresMs) || expiresMs <= clock.now().getTime()) {
       return refused('challenge_expired');
     }
     if ((credential.payload as { type?: unknown } | null)?.type !== MPP_PROFILE.credentialType) {
@@ -342,8 +346,16 @@ export function createMppProviderWithSettlement(
       network,
       asset,
       replayKey,
-      // Share x402's locator builder so both rails identify the same authorization
-      metadata: { [RECONCILIATION_METADATA_KEY]: eip3009Locator(network, asset, authorization) },
+      // Share x402's locator builder so both rails identify the same authorization,
+      // and bind the challenge id across payers so one challenge is single-use
+      metadata: {
+        [RECONCILIATION_METADATA_KEY]: eip3009Locator(network, asset, authorization),
+        [CHALLENGE_CLAIM_METADATA_KEY]: {
+          key: sha256Hex(JSON.stringify([network, asset, echoed.realm, echoed.id])),
+          expiresAt: new Date(expiresMs).toISOString(),
+          reason: 'challenge_already_used',
+        },
+      },
     };
   }
 
