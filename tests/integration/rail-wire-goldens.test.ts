@@ -17,6 +17,10 @@
  * resources. At that version, the gateway served each two-rail resource on
  * its first rail. Record every buyer-visible change to these snapshots in
  * the commit that updates them.
+ *
+ * The 2.14.0 baseline covers the remaining routes before the UCP adapter:
+ * health, readiness, the operator ledger, ACP with the requests its merchant
+ * receives, and the paths UCP uses, which answer 404 while UCP is off.
  */
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -42,12 +46,20 @@ import { A2A_X402_EXTENSION_URI } from '../../src/protocols/a2a/x402-extension';
 import { createMcpAdapter } from '../../src/protocols/mcp';
 import { createSqliteReceiptStore } from '../../src/storage/receipts';
 import { PACKAGE_VERSION } from '../../src/version';
+import {
+  acpHeaders,
+  COMPLETE_REQUEST,
+  CREATE_REQUEST,
+  startAcpStack,
+  UPDATE_REQUEST,
+} from '../conformance/acp/support/gateway';
 import { createFakeIdGenerator } from '../unit/core/execution/helpers';
 
 process.env['NODE_ENV'] = 'test';
 
 const GOLDEN = './goldens/2.12.1';
 const TWO_RAIL_GOLDEN = './goldens/2.13.0';
+const ROUTE_GOLDEN = './goldens/2.14.0';
 const NOW = new Date('2026-12-18T00:00:00.000Z');
 const NETWORK = 'eip155:84532';
 const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
@@ -218,8 +230,10 @@ interface Running {
   readonly store: ReceiptStore;
 }
 
-async function startGateway(): Promise<Running> {
-  const config = goldenConfig();
+async function startGateway(adminToken?: string): Promise<Running> {
+  const base = goldenConfig();
+  const config =
+    adminToken === undefined ? base : { ...base, server: { ...base.server, adminToken } };
   const store = createSqliteReceiptStore({ path: ':memory:' });
   await store.init();
   const gw = await createGateway({
@@ -665,6 +679,159 @@ describe('2.13.0 goldens: a resource that lists both rails', () => {
     } finally {
       await gw.close();
       await store.close();
+    }
+  });
+});
+
+const ADMIN_TOKEN = 'golden-admin-token';
+
+// Added by Node's HTTP client, whose values change between Node versions
+const CLIENT_HEADERS = new Set([
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'connection',
+  'content-length',
+  'host',
+  'sec-fetch-mode',
+  'user-agent',
+]);
+
+// UCP's paths at a mount and at the root, which exist only with the adapter on
+const UCP_PATHS = [
+  ['GET', '/.well-known/ucp'],
+  ['POST', '/ucp/checkout-sessions'],
+  ['GET', '/ucp/orders/order_1'],
+  ['POST', '/checkout-sessions'],
+  ['GET', '/orders/order_1'],
+] as const;
+
+describe('2.14.0 goldens: the remaining routes', () => {
+  it('health, readiness, the operator ledger after a purchase, and the UCP paths', async () => {
+    Object.assign(state, { verify: 'ok', settle: 'ok', backend: 'ok' });
+    const { gw, store } = await startGateway(ADMIN_TOKEN);
+    try {
+      const paid = await pay(gw, 'x402', 'http', RESOURCES.x402.authorization);
+      expect(paid.status).toBe(200);
+      const [attempt] = await store.listPaymentAttempts();
+      const [transaction] = (await store.listTransactions?.({}))?.transactions ?? [];
+      if (attempt === undefined || transaction === undefined) throw new Error('no purchase');
+
+      const answers: Record<string, Answer> = {};
+      const authorization = `Bearer ${ADMIN_TOKEN}`;
+      const capture = async (method: 'GET' | 'POST', url: string, payload?: object) => {
+        answers[`${method} ${url}`] = answerOf(
+          await gw.server.inject({
+            method,
+            url,
+            headers: { authorization },
+            ...(payload !== undefined ? { payload } : {}),
+          }),
+        );
+      };
+      answers['GET /api/receipts without the admin token'] = answerOf(
+        await gw.server.inject({ method: 'GET', url: '/api/receipts' }),
+      );
+      for (const url of [
+        '/health',
+        '/ready',
+        '/api/receipts',
+        '/api/receipts?undelivered=true',
+        '/api/events',
+        '/api/payment-attempts',
+        '/api/payment-attempts?uncertain=true',
+        '/api/transactions',
+        '/api/transactions?state=no_such_state',
+        '/api/transactions?limit=0',
+        `/api/transactions/${transaction.id}`,
+        '/api/transactions/no_such_transaction',
+      ]) {
+        await capture('GET', url);
+      }
+      const resolution = { status: 'settled', actor: 'golden', reason: 'golden' };
+      await capture('POST', `/api/payment-attempts/${attempt.id}/resolve`, resolution);
+      await capture('POST', '/api/payment-attempts/no_such_attempt/resolve', resolution);
+      await capture('POST', '/api/resources/no_such_resource/invoke', INPUT);
+      for (const [method, url] of UCP_PATHS) {
+        await capture(method, url, method === 'POST' ? {} : undefined);
+        expect(answers[`${method} ${url}`]?.status).toBe(404);
+      }
+      expect(answers['GET /api/transactions']?.status).toBe(200);
+      expect(answers['GET /api/receipts without the admin token']?.status).toBe(401);
+      // Events hold a measured duration, whose digits also change the content length
+      const stable = normalized(answers)
+        .replaceAll(/"durationMs": \d+/g, '"durationMs": "<ms>"')
+        .replaceAll(/"content-length": "\d+"/g, '"content-length": "<bytes>"');
+      await expect(stable).toMatchFileSnapshot(`${ROUTE_GOLDEN}/routes.json`);
+    } finally {
+      await gw.close();
+      await store.close();
+    }
+  });
+
+  it('ACP: discovery, one checkout lifecycle, refusals and the merchant requests', async () => {
+    const stack = await startAcpStack({ stateful: true });
+    try {
+      const answers: Record<string, Answer> = {};
+      const call = async (
+        name: string,
+        method: string,
+        path: string,
+        body?: unknown,
+        headers: Record<string, string> = {},
+      ) => {
+        const res = await fetch(`${stack.url}${path}`, {
+          method,
+          headers: acpHeaders({ 'idempotency-key': `golden-${name}`, ...headers }),
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+        answers[name] = answerOf({
+          statusCode: res.status,
+          headers: Object.fromEntries(res.headers),
+          body: await res.text(),
+        });
+      };
+      const sessions = '/acp/checkout_sessions';
+      const create = { 'idempotency-key': 'golden-create' };
+      await call('discovery', 'GET', '/.well-known/acp.json');
+      await call('create', 'POST', sessions, CREATE_REQUEST, { 'request-id': 'golden-request' });
+      await call('create replayed', 'POST', sessions, CREATE_REQUEST, create);
+      await call(
+        'create key reused',
+        'POST',
+        sessions,
+        { ...CREATE_REQUEST, currency: 'eur' },
+        create,
+      );
+      await call('update', 'POST', `${sessions}/cs_1`, UPDATE_REQUEST);
+      await call('get', 'GET', `${sessions}/cs_1`);
+      await call('complete', 'POST', `${sessions}/cs_1/complete`, COMPLETE_REQUEST);
+      await call('cancel refused by the merchant', 'POST', `${sessions}/cs_1/cancel`);
+      await call('second create', 'POST', sessions, CREATE_REQUEST);
+      await call('cancel', 'POST', `${sessions}/cs_2/cancel`);
+      await call('unknown session', 'GET', `${sessions}/cs_9`);
+      await call('wrong token', 'GET', `${sessions}/cs_1`, undefined, {
+        authorization: 'Bearer x',
+      });
+      await call('wrong version', 'GET', `${sessions}/cs_1`, undefined, {
+        'api-version': '2026-01-01',
+      });
+      await call('wrong method', 'DELETE', `${sessions}/cs_1`);
+      await call('unknown path', 'POST', '/acp/carts', {});
+      const merchantRequests = stack.calls.map((sent) => ({
+        ...sent,
+        headers: Object.fromEntries(
+          Object.entries(sent.headers).filter(([name]) => !CLIENT_HEADERS.has(name)),
+        ),
+      }));
+
+      expect(answers['create key reused']?.status).toBe(422);
+      expect(answers['complete']?.status).toBe(200);
+      await expect(normalized({ answers, merchantRequests })).toMatchFileSnapshot(
+        `${ROUTE_GOLDEN}/acp.json`,
+      );
+    } finally {
+      await stack.close();
     }
   });
 });

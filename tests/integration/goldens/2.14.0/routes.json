@@ -1,0 +1,635 @@
+{
+  "GET /api/receipts without the admin token": {
+    "status": 401,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "UNAUTHORIZED",
+        "message": "Admin token required"
+      }
+    }
+  },
+  "GET /health": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "ok"
+      }
+    }
+  },
+  "GET /ready": {
+    "status": 503,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "ready": false,
+        "store": {
+          "name": "store",
+          "status": "pass"
+        },
+        "adapters": [
+          {
+            "name": "mcp",
+            "status": "pass"
+          },
+          {
+            "name": "a2a",
+            "status": "pass"
+          }
+        ],
+        "paymentProviders": [
+          {
+            "name": "x402",
+            "status": "fail",
+            "detail": "payment-provider-unreachable"
+          },
+          {
+            "name": "mpp",
+            "status": "fail",
+            "detail": "payment-provider-unreachable"
+          }
+        ],
+        "authorizationProviders": []
+      }
+    }
+  },
+  "GET /api/receipts": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "receipts": [
+          {
+            "id": "receipt-1",
+            "requestId": "req-2",
+            "resourceId": "x402_report",
+            "deliveredAt": "2026-12-18T00:00:00.000Z",
+            "backendStatus": 200,
+            "payment": {
+              "status": "settled",
+              "provider": "x402",
+              "externalReference": "0xabababababababababababababababababababababababababababababababab",
+              "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "payee": "0x1111111111111111111111111111111111111111",
+              "amount": "0.01",
+              "currency": "USDC",
+              "network": "eip155:84532",
+              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+              "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+              "settledAt": "2026-12-18T00:00:00.000Z",
+              "metadata": {
+                "amountBaseUnits": "10000"
+              }
+            },
+            "durationMs": "<ms>",
+            "protocol": "http",
+            "transactionId": "txn-2"
+          }
+        ]
+      }
+    }
+  },
+  "GET /api/receipts?undelivered=true": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "receipts": []
+      }
+    }
+  },
+  "GET /api/events": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "events": [
+          {
+            "id": "evt-7",
+            "type": "resource.delivered",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "durationMs": "<ms>",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-6",
+            "type": "payment.settled",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "paymentProvider": "x402",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-5",
+            "type": "backend.called",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "durationMs": "<ms>",
+            "status": "ok",
+            "data": {
+              "status": 200
+            },
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-4",
+            "type": "payment.verified",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "paymentProvider": "x402",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-3",
+            "type": "resource.requested",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-2",
+            "type": "payment.required",
+            "requestId": "req-1",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "paymentProvider": "x402",
+            "transactionId": "txn-1"
+          },
+          {
+            "id": "evt-1",
+            "type": "resource.requested",
+            "requestId": "req-1",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "transactionId": "txn-1"
+          }
+        ]
+      }
+    }
+  },
+  "GET /api/payment-attempts": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "paymentAttempts": [
+          {
+            "id": "attempt_<uuid>",
+            "requestId": "req-2",
+            "resourceId": "x402_report",
+            "provider": "x402",
+            "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+            "status": "settled",
+            "amount": "0.01",
+            "currency": "USDC",
+            "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "payee": "0x1111111111111111111111111111111111111111",
+            "externalReference": "0xabababababababababababababababababababababababababababababababab",
+            "createdAt": "2026-12-18T00:00:00.000Z",
+            "updatedAt": "2026-12-18T00:00:00.000Z",
+            "transactionId": "txn-2"
+          }
+        ]
+      }
+    }
+  },
+  "GET /api/payment-attempts?uncertain=true": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "paymentAttempts": []
+      }
+    }
+  },
+  "GET /api/transactions": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "transactions": [
+          {
+            "id": "txn-2",
+            "requestId": "req-2",
+            "resourceId": "x402_report",
+            "protocol": "http",
+            "state": "delivered",
+            "payment": {
+              "provider": "x402",
+              "attemptId": "attempt_<uuid>",
+              "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+              "status": "settled",
+              "amount": "0.01",
+              "currency": "USDC",
+              "network": "eip155:84532",
+              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+              "payee": "0x1111111111111111111111111111111111111111",
+              "externalReference": "0xabababababababababababababababababababababababababababababababab",
+              "locator": {
+                "v": 1,
+                "network": "eip155:84532",
+                "method": "eip3009",
+                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                "from": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+                "to": "0x1111111111111111111111111111111111111111",
+                "value": "10000",
+                "nonce": "0x4242424242424242424242424242424242424242424242424242424242424242",
+                "validAfter": "0",
+                "validBefore": "4102444800",
+                "expiresAt": "2100-01-01T00:00:00.000Z"
+              },
+              "settlingAt": "2026-12-18T00:00:00.000Z",
+              "expiresAt": "2100-01-01T00:00:00.000Z"
+            },
+            "backend": {
+              "dispatchedAt": "2026-12-18T00:00:00.000Z",
+              "deadlineAt": "2026-12-18T00:00:15.000Z",
+              "status": 200
+            },
+            "receiptId": "receipt-1",
+            "inputDigest": "sha256:6a38048010232920e06ed76e2d74b4ffe8992f516dd7736755ca7e43f444614b",
+            "configDigest": "sha256:d1f279b052ff22dc9b1460b00e5f57878925d4d770cfa17a4eedc6646b24eded",
+            "createdAt": "2026-12-18T00:00:00.000Z",
+            "updatedAt": "2026-12-18T00:00:00.000Z",
+            "completedAt": "2026-12-18T00:00:00.000Z",
+            "ageSeconds": 0
+          }
+        ]
+      }
+    }
+  },
+  "GET /api/transactions?state=no_such_state": {
+    "status": 400,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "INPUT_INVALID",
+        "message": "Unknown transaction state \"no_such_state\"",
+        "retryable": false,
+        "details": {
+          "field": "state"
+        }
+      }
+    }
+  },
+  "GET /api/transactions?limit=0": {
+    "status": 400,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "INPUT_INVALID",
+        "message": "Query parameter \"limit\" must be a positive integer (got 0)",
+        "retryable": false,
+        "details": {
+          "field": "limit"
+        }
+      }
+    }
+  },
+  "GET /api/transactions/txn-2": {
+    "status": 200,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "transaction": {
+          "id": "txn-2",
+          "requestId": "req-2",
+          "resourceId": "x402_report",
+          "protocol": "http",
+          "state": "delivered",
+          "payment": {
+            "provider": "x402",
+            "attemptId": "attempt_<uuid>",
+            "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+            "status": "settled",
+            "amount": "0.01",
+            "currency": "USDC",
+            "network": "eip155:84532",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "payee": "0x1111111111111111111111111111111111111111",
+            "externalReference": "0xabababababababababababababababababababababababababababababababab",
+            "locator": {
+              "v": 1,
+              "network": "eip155:84532",
+              "method": "eip3009",
+              "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+              "from": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "to": "0x1111111111111111111111111111111111111111",
+              "value": "10000",
+              "nonce": "0x4242424242424242424242424242424242424242424242424242424242424242",
+              "validAfter": "0",
+              "validBefore": "4102444800",
+              "expiresAt": "2100-01-01T00:00:00.000Z"
+            },
+            "settlingAt": "2026-12-18T00:00:00.000Z",
+            "expiresAt": "2100-01-01T00:00:00.000Z"
+          },
+          "backend": {
+            "dispatchedAt": "2026-12-18T00:00:00.000Z",
+            "deadlineAt": "2026-12-18T00:00:15.000Z",
+            "status": 200
+          },
+          "receiptId": "receipt-1",
+          "inputDigest": "sha256:6a38048010232920e06ed76e2d74b4ffe8992f516dd7736755ca7e43f444614b",
+          "configDigest": "sha256:d1f279b052ff22dc9b1460b00e5f57878925d4d770cfa17a4eedc6646b24eded",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "completedAt": "2026-12-18T00:00:00.000Z",
+          "ageSeconds": 0
+        },
+        "attempt": {
+          "id": "attempt_<uuid>",
+          "requestId": "req-2",
+          "resourceId": "x402_report",
+          "provider": "x402",
+          "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+          "status": "settled",
+          "amount": "0.01",
+          "currency": "USDC",
+          "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+          "payee": "0x1111111111111111111111111111111111111111",
+          "externalReference": "0xabababababababababababababababababababababababababababababababab",
+          "createdAt": "2026-12-18T00:00:00.000Z",
+          "updatedAt": "2026-12-18T00:00:00.000Z",
+          "transactionId": "txn-2"
+        },
+        "receipt": {
+          "id": "receipt-1",
+          "requestId": "req-2",
+          "resourceId": "x402_report",
+          "deliveredAt": "2026-12-18T00:00:00.000Z",
+          "backendStatus": 200,
+          "payment": {
+            "status": "settled",
+            "provider": "x402",
+            "externalReference": "0xabababababababababababababababababababababababababababababababab",
+            "payer": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+            "payee": "0x1111111111111111111111111111111111111111",
+            "amount": "0.01",
+            "currency": "USDC",
+            "network": "eip155:84532",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "replayKey": "0xbcd417ec1bf0c5f5302e05fc5f4526829a0d10faf8a438eaa79b87b8822bde72",
+            "settledAt": "2026-12-18T00:00:00.000Z",
+            "metadata": {
+              "amountBaseUnits": "10000"
+            }
+          },
+          "durationMs": "<ms>",
+          "protocol": "http",
+          "transactionId": "txn-2"
+        },
+        "events": [
+          {
+            "id": "evt-7",
+            "type": "resource.delivered",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "durationMs": "<ms>",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-6",
+            "type": "payment.settled",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "paymentProvider": "x402",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-5",
+            "type": "backend.called",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "durationMs": "<ms>",
+            "status": "ok",
+            "data": {
+              "status": 200
+            },
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-4",
+            "type": "payment.verified",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "paymentProvider": "x402",
+            "status": "ok",
+            "transactionId": "txn-2"
+          },
+          {
+            "id": "evt-3",
+            "type": "resource.requested",
+            "requestId": "req-2",
+            "at": "2026-12-18T00:00:00.000Z",
+            "resourceId": "x402_report",
+            "adapter": "http",
+            "transactionId": "txn-2"
+          }
+        ]
+      }
+    }
+  },
+  "GET /api/transactions/no_such_transaction": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "RESOURCE_NOT_FOUND",
+        "message": "Transaction \"no_such_transaction\" was not found",
+        "retryable": false
+      }
+    }
+  },
+  "POST /api/payment-attempts/attempt_<uuid>/resolve": {
+    "status": 409,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "INPUT_INVALID",
+        "message": "Only reserved, settlement-uncertain and failed payment attempts can be resolved",
+        "retryable": false,
+        "details": {
+          "reason": "not_resolvable",
+          "attemptStatus": "settled"
+        }
+      }
+    }
+  },
+  "POST /api/payment-attempts/no_such_attempt/resolve": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "RESOURCE_NOT_FOUND",
+        "message": "Payment attempt \"no_such_attempt\" was not found",
+        "retryable": false
+      }
+    }
+  },
+  "POST /api/resources/no_such_resource/invoke": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "status": "error",
+        "code": "RESOURCE_NOT_FOUND",
+        "message": "Resource \"no_such_resource\" was not found",
+        "retryable": false,
+        "requestId": "req-18",
+        "resourceId": "no_such_resource"
+      }
+    }
+  },
+  "GET /.well-known/ucp": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "message": "Route GET:/.well-known/ucp not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "POST /ucp/checkout-sessions": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "message": "Route POST:/ucp/checkout-sessions not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "GET /ucp/orders/order_1": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "message": "Route GET:/ucp/orders/order_1 not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "POST /checkout-sessions": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "message": "Route POST:/checkout-sessions not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "GET /orders/order_1": {
+    "status": 404,
+    "headers": {
+      "content-length": "<bytes>",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "json": {
+        "message": "Route GET:/orders/order_1 not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  }
+}
