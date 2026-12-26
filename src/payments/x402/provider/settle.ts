@@ -10,6 +10,7 @@ import { redactedErrorText } from '../../../core/errors';
 import { isTransactionReference } from '../addresses';
 import { decodePaymentSubmission, forFacilitator } from '../payload';
 import type { BazaarForwarding } from './bazaar-forwarding';
+import { HEALTH_TIMEOUT_MS } from './constants';
 import {
   isNearVerdict,
   isOnChainRevertError,
@@ -30,7 +31,9 @@ type Charge = (context: PaymentSettlementContext) => Promise<PaymentChargeOutcom
 /**
  * x402 verifies without moving funds, then charges in a separate facilitator
  * call. It reports `not-submitted` only for recognized NEAR pre-submission
- * failures. Each chain still enforces its replay rules on reclaimed attempts.
+ * failures and for a Nano node that could not be read (a Nano buyer already
+ * sent the block, so nothing is submitted). Each chain still enforces its
+ * replay rules on reclaimed attempts.
  */
 export const X402_LIFECYCLE: PaymentLifecycle = Object.freeze({
   verification: 'separate',
@@ -70,7 +73,7 @@ function unconfirmed(
  * treats throws as `unconfirmed`.
  */
 export function createCharge(ctx: ProviderContext, bazaar: BazaarForwarding): Charge {
-  const { offersFor, clock, logger } = ctx;
+  const { offersFor, clock, logger, nano } = ctx;
 
   async function charge(context: PaymentSettlementContext): Promise<PaymentChargeOutcome> {
     const { requirement, submission, verification } = context;
@@ -115,6 +118,63 @@ export function createCharge(ctx: ProviderContext, bazaar: BazaarForwarding): Ch
       ...(verification.replayKey !== undefined ? { replayKey: verification.replayKey } : {}),
       rejectionReason,
     });
+
+    // Nano: the buyer already sent the payment. Settling reads the block again
+    // under the replay reservation the pipeline now holds; nothing is sent.
+    if (offer.family === 'nano') {
+      const nanoModule = await nano();
+      const inspected = nanoModule.inspectNanoPayload(payload.payload, offer.network);
+      if (typeof inspected === 'string') {
+        return { status: 'rejected', result: rejectedSettlement(inspected) };
+      }
+      let sent: Awaited<ReturnType<typeof nanoModule.checkNanoSend>>;
+      try {
+        sent = await nanoModule.checkNanoSend(
+          nanoModule.createNanoRpc(offer.rpcUrl, HEALTH_TIMEOUT_MS),
+          {
+            blockHash: inspected.blockHash,
+            payTo: offer.payTo,
+            amount: BigInt(requirements.amount),
+          },
+        );
+      } catch (err) {
+        // Nothing was submitted, so the attempt is released for a retry
+        return {
+          status: 'not-submitted',
+          reason: 'nano_rpc_unavailable',
+          cause: new CommerceError(
+            'PAYMENT_PROVIDER_UNAVAILABLE',
+            'x402 provider: the Nano node could not be read during settle()',
+            {
+              cause: err,
+              details: { settlementNotSubmitted: true, reason: 'nano_rpc_unavailable' },
+            },
+          ),
+        };
+      }
+      if (typeof sent === 'string') return { status: 'rejected', result: rejectedSettlement(sent) };
+      const settledNano: PaymentResult = {
+        status: 'settled',
+        provider: 'x402',
+        externalReference: inspected.blockHash,
+        payer: sent.payer,
+        payee: offer.payTo,
+        amount: verification.amount,
+        currency: verification.currency,
+        network: offer.network,
+        ...(verification.asset !== undefined ? { asset: verification.asset } : {}),
+        replayKey: inspected.replayKey,
+        settledAt: clock.nowIso(),
+        metadata: {
+          // What the block sent: exactly the offer, checked above
+          amountBaseUnits: sent.amount.toString(),
+          ...(verification.currency !== requirement.currency
+            ? { quote: { amount: requirement.amount, currency: requirement.currency } }
+            : {}),
+        },
+      };
+      return { status: 'settled', result: settledNano };
+    }
 
     const issued = await bazaar.issuedFor(
       requirement.challenge.envelope as PaymentRequired | undefined,

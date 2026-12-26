@@ -640,6 +640,44 @@ payments:
   slow backend call is refused at settlement, and the client signs again; use
   `upfront` for handlers that can outlast `maxTimeoutSeconds`.
 
+### Nano
+
+Experimental. Nano options settle the native coin, XNO, which has no fees and
+no tokens. The buyer publishes a send block to `payTo` first and presents its
+hash; the gateway reads that block from a Nano node at `rpcUrl`. It holds no
+key, signs nothing and broadcasts nothing, and no facilitator is called, though
+the `facilitator` block and the mainnet guardrails still apply to the rail.
+
+```yaml
+payments:
+  x402:
+    network: nano:mainnet
+    rpcUrl: ${NANO_RPC_URL} # a node's HTTP RPC
+    payTo: ${NANO_MERCHANT_ADDRESS} # nano_...; no asset fields: XNO
+```
+
+- `payTo` is a `nano_` (or legacy `xrb_`) address with a valid checksum.
+  `asset` may be omitted or set to `XNO`; `assetDecimals` is 30, so a price of
+  `0.001` is 10^27 raw.
+- The gateway has no XNO exchange rate. A resource with a Nano offer must be
+  priced in `XNO`, and its offer list may hold only Nano offers; give it its
+  own [`x402.accepts`](#a-resources-own-offers) to keep USDC offers on the
+  other resources.
+- Verification requires a confirmed (cemented) `state` block of subtype `send`
+  whose `link_as_account` is `payTo` and whose amount is exactly the price. A
+  send of more or less is refused, and the gateway cannot refund it.
+  A block not yet confirmed or not yet seen is refused, and the client can
+  present it again. A node that does not answer is
+  `PAYMENT_PROVIDER_UNAVAILABLE`.
+- The block hash is the replay key, so one send pays for one request, on any
+  resource. The payment is not bound to the buyer or the order: a send is
+  public once published and the payload carries no signature, so whoever
+  presents an unused send of the exact price first is served, and the buyer
+  then gets `PAYMENT_REPLAYED`. Use a `payTo` that receives nothing but
+  payments for this gateway; that narrows the exposure, but an observer of the
+  ledger can still front-run a buyer.
+- Health checks that the node answers `version` for the `live` network.
+
 ### Several options
 
 Use `options` to offer x402 resources on several networks or in several
@@ -927,6 +965,7 @@ records `timeout` and continues processing the payment.
 | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` | Solana Devnet     | testnet | [remote facilitator only](#solana)         |
 | `near:mainnet`                            | NEAR              | mainnet | [remote facilitator only](#near)           |
 | `near:testnet`                            | NEAR Testnet      | testnet | [remote facilitator only](#near)           |
+| `nano:mainnet`                            | Nano              | mainnet | [experimental; no facilitator](#nano)      |
 
 Every built-in EVM network is supported: the signing code is the same on
 each, and on 2026-10-10 each network's USDC signing domain matched the chain
