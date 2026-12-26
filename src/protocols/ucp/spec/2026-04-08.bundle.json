@@ -1,0 +1,4706 @@
+{
+  "https://ucp.dev/discovery/profile_schema.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/discovery/profile_schema.json",
+    "title": "UCP Discovery Profile",
+    "description": "Schema for UCP discovery profiles. Business profiles are hosted at /.well-known/ucp; platform profiles are hosted at URIs advertised in request headers.",
+    "anyOf": [
+      {
+        "$ref": "#/$defs/platform_profile"
+      },
+      {
+        "$ref": "#/$defs/business_profile"
+      }
+    ],
+    "$defs": {
+      "signing_key": {
+        "type": "object",
+        "required": [
+          "kid",
+          "kty"
+        ],
+        "description": "Public JSON Web Key used for HTTP Message Signatures and signed webhook verification. UCP profiles publish public keys only; private key material MUST NOT appear in a profile. Well-known key types: EC (ECDSA P-256, P-384) and OKP (EdDSA Ed25519); OKP keys are RECOMMENDED for signers opting into Web Bot Auth (WBA) interop on HTTP transport. A single profile MAY publish keys of either or both types; consumers select keys by kid. The kty, crv, and alg vocabularies are OPEN: verifiers MUST tolerate key types, curves, and algorithms they do not recognize, selecting keys by kid at verification time. An unsupported key affects only the signature that references it (algorithm_unsupported) and MUST NOT cause whole-profile rejection. Additional public JWK members are permitted; consumers ignore unknown members.",
+        "properties": {
+          "kid": {
+            "type": "string",
+            "description": "Key identifier referenced by Signature-Input keyid. For keys used in dual-audience (Web Bot Auth) signatures, the kid MUST be the key's JWK SHA-256 Thumbprint (RFC 7638) so UCP-Agent and Signature-Agent lookups resolve the same key; otherwise the kid MAY be any stable string."
+          },
+          "kty": {
+            "type": "string",
+            "examples": [
+              "EC",
+              "OKP"
+            ],
+            "description": "JWK key type. Well-known values: EC for ECDSA (P-256, P-384); OKP for EdDSA (Ed25519). Open vocabulary; verifiers tolerate unrecognized types and select keys by kid."
+          },
+          "crv": {
+            "type": "string",
+            "examples": [
+              "P-256",
+              "P-384",
+              "Ed25519"
+            ],
+            "description": "Curve name. Well-known values: P-256, P-384 (EC); Ed25519 (OKP). Open vocabulary."
+          },
+          "x": {
+            "type": "string",
+            "description": "Public key value, base64url-encoded. For EC, the x coordinate (RFC 7518 §6.2); for OKP, the public key (RFC 8037 §2)."
+          },
+          "y": {
+            "type": "string",
+            "description": "EC public key y coordinate, base64url-encoded (RFC 7518 §6.2). Not used by OKP keys."
+          },
+          "n": {
+            "type": "string",
+            "description": "Modulus for RSA public keys (base64url encoded)."
+          },
+          "e": {
+            "type": "string",
+            "description": "Exponent for RSA public keys (base64url encoded)."
+          },
+          "use": {
+            "type": "string",
+            "enum": [
+              "sig",
+              "enc"
+            ],
+            "description": "Key usage. Should be 'sig' for signing keys."
+          },
+          "alg": {
+            "type": "string",
+            "examples": [
+              "ES256",
+              "ES384",
+              "EdDSA"
+            ],
+            "description": "JWA algorithm associated with this public key. Optional; verifiers derive the algorithm from crv when alg is omitted. When present for a well-known curve it MUST match: ES256 with P-256, ES384 with P-384, EdDSA with Ed25519."
+          }
+        },
+        "allOf": [
+          {
+            "title": "EC keys carry crv, x, y",
+            "if": {
+              "properties": {
+                "kty": {
+                  "const": "EC"
+                }
+              },
+              "required": [
+                "kty"
+              ]
+            },
+            "then": {
+              "required": [
+                "crv",
+                "x",
+                "y"
+              ]
+            }
+          },
+          {
+            "title": "OKP keys carry crv, x",
+            "if": {
+              "properties": {
+                "kty": {
+                  "const": "OKP"
+                }
+              },
+              "required": [
+                "kty"
+              ]
+            },
+            "then": {
+              "required": [
+                "crv",
+                "x"
+              ]
+            }
+          },
+          {
+            "title": "P-256 pairs with ES256",
+            "if": {
+              "properties": {
+                "crv": {
+                  "const": "P-256"
+                }
+              },
+              "required": [
+                "crv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "alg": {
+                  "const": "ES256"
+                }
+              }
+            }
+          },
+          {
+            "title": "P-384 pairs with ES384",
+            "if": {
+              "properties": {
+                "crv": {
+                  "const": "P-384"
+                }
+              },
+              "required": [
+                "crv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "alg": {
+                  "const": "ES384"
+                }
+              }
+            }
+          },
+          {
+            "title": "Ed25519 pairs with EdDSA",
+            "if": {
+              "properties": {
+                "crv": {
+                  "const": "Ed25519"
+                }
+              },
+              "required": [
+                "crv"
+              ]
+            },
+            "then": {
+              "properties": {
+                "alg": {
+                  "const": "EdDSA"
+                }
+              }
+            }
+          }
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "d"
+              ]
+            },
+            {
+              "required": [
+                "p"
+              ]
+            },
+            {
+              "required": [
+                "q"
+              ]
+            },
+            {
+              "required": [
+                "dp"
+              ]
+            },
+            {
+              "required": [
+                "dq"
+              ]
+            },
+            {
+              "required": [
+                "qi"
+              ]
+            },
+            {
+              "required": [
+                "oth"
+              ]
+            },
+            {
+              "required": [
+                "k"
+              ]
+            }
+          ]
+        }
+      },
+      "base": {
+        "description": "Base discovery profile with shared properties for all profile types.",
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "ucp"
+        ],
+        "properties": {
+          "ucp": {
+            "$ref": "../schemas/ucp.json#/$defs/base"
+          },
+          "signing_keys": {
+            "type": "array",
+            "description": "Canonical UCP profile field for publishing signing keys. When a profile publishes signing keys, they MUST appear here; this is where every UCP verifier reads them. A future UCP version will promote keys[] to canonical and deprecate signing_keys[]; profiles wanting WBA interop today MAY publish both arrays as mirrors.",
+            "items": {
+              "$ref": "#/$defs/signing_key"
+            }
+          },
+          "keys": {
+            "type": "array",
+            "description": "Optional top-level JWK Set per RFC 7517, mirroring signing_keys[]. When present, makes the UCP profile a valid JWK Set that a signer can reuse as its Web Bot Auth key source. A WBA-shape verifier resolving via Signature-Agent type=jwks_uri pointed at this profile reads these keys; UCP-default verifiers read signing_keys[]; the cimd and directory variants reach keys through their own documents. When both arrays are published, they MUST list the same set of kid values, and entries sharing a kid MUST be semantically equivalent — identical RFC 7638 base64url JWK SHA-256 Thumbprints (serialization differences such as member order are not significant). See the Deployment Patterns for WBA Interop section in the overview for hosting patterns.",
+            "items": {
+              "$ref": "#/$defs/signing_key"
+            }
+          }
+        }
+      },
+      "platform_profile": {
+        "title": "UCP Platform Discovery Profile",
+        "description": "Full discovery profile for platforms. Exposes complete service, capability, and payment handler registries.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "ucp": {
+                "$ref": "../schemas/ucp.json#/$defs/platform_schema"
+              }
+            }
+          }
+        ]
+      },
+      "business_profile": {
+        "title": "UCP Business Discovery Profile",
+        "description": "Discovery profile for businesses/merchants. Subset of platform profile with business-specific configuration.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "ucp": {
+                "$ref": "../schemas/ucp.json#/$defs/business_schema"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/capability.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/capability.json",
+    "title": "UCP Capability",
+    "description": "Schema for UCP capabilities and extensions. Extensions are capabilities with an 'extends' field. Uses reverse-domain naming for governance.",
+    "$defs": {
+      "base": {
+        "allOf": [
+          {
+            "$ref": "ucp.json#/$defs/entity"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "extends": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+                    },
+                    "minItems": 1
+                  }
+                ],
+                "description": "Parent capability(s) this extends. Present for extensions, absent for root capabilities. Use array for multi-parent extensions."
+              }
+            }
+          }
+        ]
+      },
+      "platform_schema": {
+        "title": "Capability (Platform Schema)",
+        "description": "Full capability declaration for platform-level discovery. Includes spec/schema URLs for agent fetching.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "spec",
+              "schema"
+            ]
+          }
+        ]
+      },
+      "business_schema": {
+        "title": "Capability (Business Schema)",
+        "description": "Capability configuration for business/merchant level. May include business-specific config overrides.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          }
+        ]
+      },
+      "response_schema": {
+        "title": "Capability (Response Schema)",
+        "description": "Capability reference in responses. Only name/version required to confirm active capabilities.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/payment_handler.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/payment_handler.json",
+    "title": "Payment Handler",
+    "description": "Schema for UCP payment handlers. Handlers define how payment instruments are processed.",
+    "$defs": {
+      "base": {
+        "allOf": [
+          {
+            "$ref": "ucp.json#/$defs/entity"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "available_instruments": {
+                "type": "array",
+                "items": {
+                  "$ref": "shopping/types/available_payment_instrument.json"
+                },
+                "description": "Instrument types this handler supports, with optional constraints. When absent, every instrument should be considered available.",
+                "minItems": 1
+              }
+            }
+          }
+        ]
+      },
+      "platform_schema": {
+        "title": "Payment Handler (Platform Schema)",
+        "description": "Platform declaration for discovery profiles. May include partial config state required for discovery.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "spec",
+              "schema"
+            ]
+          }
+        ]
+      },
+      "business_schema": {
+        "title": "Payment Handler (Business Schema)",
+        "description": "Business declaration for discovery profiles. May include partial config state required for discovery.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          }
+        ]
+      },
+      "response_schema": {
+        "title": "Payment Handler (Response Schema)",
+        "description": "Handler reference in responses. May include full config state for runtime usage of the handler.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/service.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/service.json",
+    "title": "UCP Service",
+    "description": "Service binding for a specific transport. Each transport binding is a separate entry in the service array.",
+    "$defs": {
+      "base": {
+        "allOf": [
+          {
+            "$ref": "ucp.json#/$defs/entity"
+          },
+          {
+            "type": "object",
+            "required": [
+              "transport"
+            ],
+            "properties": {
+              "transport": {
+                "type": "string",
+                "enum": [
+                  "rest",
+                  "mcp",
+                  "a2a",
+                  "embedded"
+                ],
+                "description": "Transport protocol for this service binding."
+              },
+              "endpoint": {
+                "type": "string",
+                "format": "uri",
+                "description": "Endpoint URL for this transport binding."
+              }
+            }
+          }
+        ]
+      },
+      "platform_schema": {
+        "title": "Service (Platform Schema)",
+        "description": "Full service declaration for platform-level discovery. All transports require `version`, `spec`, and `transport`. REST, MCP, and embedded additionally require `schema`.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "spec"
+            ]
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "transport": {
+                    "const": "rest"
+                  }
+                },
+                "required": [
+                  "schema"
+                ]
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "mcp"
+                  }
+                },
+                "required": [
+                  "schema"
+                ]
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "a2a"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "embedded"
+                  }
+                },
+                "required": [
+                  "schema"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "business_schema": {
+        "title": "Service (Business Schema)",
+        "description": "Service binding for business/merchant configuration. May override platform endpoints.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "transport": {
+                    "const": "rest"
+                  }
+                },
+                "required": [
+                  "endpoint"
+                ]
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "mcp"
+                  }
+                },
+                "required": [
+                  "endpoint"
+                ]
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "a2a"
+                  }
+                },
+                "required": [
+                  "endpoint"
+                ]
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "embedded"
+                  },
+                  "config": {
+                    "$ref": "transports/embedded_config.json"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "response_schema": {
+        "title": "Service (Response Schema)",
+        "description": "Service binding in API responses. Includes per-resource transport configuration via typed config.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "transport": {
+                    "const": "rest"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "mcp"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "a2a"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "transport": {
+                    "const": "embedded"
+                  },
+                  "config": {
+                    "$ref": "transports/embedded_config.json"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/checkout.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/checkout.json",
+    "name": "dev.ucp.shopping.checkout",
+    "title": "Checkout",
+    "description": "Base checkout schema. Extensions compose onto this using allOf.",
+    "type": "object",
+    "required": [
+      "ucp",
+      "id",
+      "line_items",
+      "status",
+      "currency",
+      "totals",
+      "links"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "ucp": {
+        "$ref": "../ucp.json#/$defs/response_checkout_schema",
+        "ucp_request": "omit"
+      },
+      "id": {
+        "type": "string",
+        "description": "Unique identifier of the checkout session.",
+        "ucp_request": "omit"
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "$ref": "types/line_item.json"
+        },
+        "description": "List of line items being checked out.",
+        "ucp_request": {
+          "create": "required",
+          "update": "required",
+          "complete": "omit"
+        }
+      },
+      "buyer": {
+        "$ref": "types/buyer.json",
+        "description": "Representation of the buyer.",
+        "ucp_request": {
+          "create": "optional",
+          "update": "optional",
+          "complete": "omit"
+        }
+      },
+      "context": {
+        "$ref": "types/context.json",
+        "ucp_request": {
+          "create": "optional",
+          "update": "optional",
+          "complete": "omit"
+        }
+      },
+      "signals": {
+        "$ref": "types/signals.json",
+        "ucp_request": "optional"
+      },
+      "attribution": {
+        "$ref": "types/attribution.json",
+        "ucp_request": "optional"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "incomplete",
+          "requires_escalation",
+          "ready_for_complete",
+          "complete_in_progress",
+          "completed",
+          "canceled"
+        ],
+        "description": "Checkout state indicating the current phase and required action. See Checkout Status lifecycle documentation for state transition details.",
+        "ucp_request": "omit"
+      },
+      "currency": {
+        "type": "string",
+        "description": "ISO 4217 currency code reflecting the merchant's market determination. Derived from address, context, and geo IP—buyers provide signals, merchants determine currency.",
+        "ucp_request": "omit"
+      },
+      "totals": {
+        "$ref": "types/totals.json",
+        "description": "Different cart totals.",
+        "ucp_request": "omit"
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "types/message.json"
+        },
+        "description": "List of messages with error and info about the checkout session state.",
+        "ucp_request": "omit"
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "$ref": "types/link.json"
+        },
+        "description": "Links to be displayed by the platform (Privacy Policy, TOS). Mandatory for legal compliance.",
+        "ucp_request": "omit"
+      },
+      "expires_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "RFC 3339 expiry timestamp. Default TTL is 6 hours from creation if not sent.",
+        "ucp_request": "omit"
+      },
+      "continue_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "URL for checkout handoff and session recovery. MUST be provided when status is requires_escalation. See specification for format and availability requirements.",
+        "ucp_request": "omit"
+      },
+      "payment": {
+        "$ref": "payment.json",
+        "ucp_request": {
+          "create": "optional",
+          "update": "optional",
+          "complete": "required"
+        }
+      },
+      "order": {
+        "$ref": "types/order_confirmation.json",
+        "description": "Details about an order created for this checkout session.",
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/discount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/discount.json",
+    "name": "dev.ucp.shopping.discount",
+    "title": "Discount Extension",
+    "description": "Extends Cart and Checkout with discount support, including discount codes, automatic discounts, and eligibility-triggered provisional discounts.",
+    "$defs": {
+      "allocation": {
+        "type": "object",
+        "description": "Breakdown of how a discount amount was allocated to a specific target.",
+        "required": [
+          "path",
+          "amount"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "JSONPath to the allocation target (e.g., '$.line_items[0]', '$.totals.shipping')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Amount allocated to this target in ISO 4217 minor units."
+          }
+        }
+      },
+      "applied_discount": {
+        "type": "object",
+        "description": "A discount that was successfully applied.",
+        "required": [
+          "title",
+          "amount"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The discount code. Omitted for automatic discounts."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable discount name (e.g., 'Summer Sale 20% Off')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Total discount amount in ISO 4217 minor units."
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if applied automatically by merchant rules (no code required)."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "each",
+              "across"
+            ],
+            "description": "Allocation method. 'each' = applied independently per item. 'across' = split proportionally by value."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Stacking order for discount calculation. Lower numbers applied first (1 = first)."
+          },
+          "provisional": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if this discount requires additional verification."
+          },
+          "eligibility": {
+            "$ref": "types/reverse_domain_name.json",
+            "description": "The eligibility claim accepted by the Business for this discount. Corresponds to a value from context.eligibility. Omitted for code-based and non-eligibility automatic discounts."
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/allocation"
+            },
+            "description": "Breakdown of where this discount was allocated. Sum of allocation amounts equals total amount."
+          }
+        }
+      },
+      "discounts_object": {
+        "type": "object",
+        "description": "Discount codes input and applied discounts output.",
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Discount codes to apply. Case-insensitive. Replaces previously submitted codes. Send empty array to clear."
+          },
+          "applied": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/applied_discount"
+            },
+            "description": "Discounts successfully applied (code-based and automatic).",
+            "ucp_request": "omit"
+          }
+        }
+      },
+      "dev.ucp.shopping.cart": {
+        "title": "Cart with Discount",
+        "description": "Cart extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "cart.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object",
+                "ucp_request": {
+                  "create": "optional",
+                  "update": "optional"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Discount",
+        "description": "Checkout extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object",
+                "ucp_request": {
+                  "create": "optional",
+                  "update": "optional",
+                  "complete": "omit"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/fulfillment.json",
+    "name": "dev.ucp.shopping.fulfillment",
+    "title": "Fulfillment Extension",
+    "description": "Extends Checkout with fulfillment support using methods, destinations, and groups.",
+    "$defs": {
+      "fulfillment_option": {
+        "$ref": "types/fulfillment_option.json"
+      },
+      "fulfillment_group": {
+        "$ref": "types/fulfillment_group.json"
+      },
+      "fulfillment_method": {
+        "$ref": "types/fulfillment_method.json"
+      },
+      "fulfillment_available_method": {
+        "$ref": "types/fulfillment_available_method.json"
+      },
+      "fulfillment": {
+        "$ref": "types/fulfillment.json"
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Fulfillment",
+        "description": "Checkout extended with hierarchical fulfillment.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fulfillment": {
+                "$ref": "#/$defs/fulfillment",
+                "description": "Fulfillment details.",
+                "ucp_request": {
+                  "create": "optional",
+                  "update": "optional",
+                  "complete": "omit"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.fulfillment": {
+        "platform_schema": {
+          "title": "Fulfillment Capability (Platform)",
+          "description": "Platform-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/platform_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/platform_fulfillment_config.json",
+                  "description": "Platform fulfillment configuration"
+                }
+              }
+            }
+          ]
+        },
+        "business_schema": {
+          "title": "Fulfillment Capability (Business)",
+          "description": "Business-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/business_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/business_fulfillment_config.json",
+                  "description": "Business fulfillment configuration"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/order.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/order.json",
+    "name": "dev.ucp.shopping.order",
+    "title": "Order",
+    "description": "Order schema with line items, buyer-facing fulfillment expectations, and event logs.",
+    "$defs": {
+      "platform_schema": {
+        "title": "Platform Order Schema",
+        "description": "Platform's order capability configuration.",
+        "type": "object",
+        "required": [
+          "webhook_url"
+        ],
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL where merchant sends order lifecycle events (webhooks)."
+          }
+        }
+      }
+    },
+    "type": "object",
+    "required": [
+      "ucp",
+      "id",
+      "checkout_id",
+      "permalink_url",
+      "line_items",
+      "fulfillment",
+      "currency",
+      "totals"
+    ],
+    "properties": {
+      "ucp": {
+        "$ref": "../ucp.json#/$defs/response_order_schema"
+      },
+      "id": {
+        "type": "string",
+        "description": "Unique order identifier."
+      },
+      "label": {
+        "type": "string",
+        "description": "Human-readable label for identifying the order. MUST only be provided by the business."
+      },
+      "checkout_id": {
+        "type": "string",
+        "description": "Associated checkout ID for reconciliation."
+      },
+      "permalink_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Permalink to access the order on merchant site."
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "$ref": "types/order_line_item.json"
+        },
+        "description": "Line items representing what was purchased — can change post-order via edits or exchanges."
+      },
+      "fulfillment": {
+        "type": "object",
+        "properties": {
+          "expectations": {
+            "type": "array",
+            "items": {
+              "$ref": "types/expectation.json"
+            },
+            "description": "Buyer-facing groups representing when/how items will be delivered. Can be split, merged, or adjusted post-order."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "types/fulfillment_event.json"
+            },
+            "description": "Append-only event log of actual shipments. Each event references line items by ID."
+          }
+        },
+        "description": "Fulfillment data: buyer expectations and what actually happened."
+      },
+      "adjustments": {
+        "type": "array",
+        "items": {
+          "$ref": "types/adjustment.json"
+        },
+        "description": "Post-order events (refunds, returns, credits, disputes, cancellations, etc.) that exist independently of fulfillment."
+      },
+      "currency": {
+        "type": "string",
+        "description": "ISO 4217 currency code. MUST match the currency from the originating checkout session.",
+        "ucp_request": "omit"
+      },
+      "totals": {
+        "$ref": "types/totals.json",
+        "description": "Different totals for the order."
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "types/message.json"
+        },
+        "description": "Business outcome messages (errors, warnings, informational). Present when the business needs to communicate status or issues to the platform."
+      },
+      "attribution": {
+        "$ref": "types/attribution.json",
+        "description": "Snapshot of the attribution associated with the originating checkout. Read-only on the order.",
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/payment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/payment.json",
+    "title": "Payment",
+    "description": "Payment configuration containing handlers.",
+    "type": "object",
+    "properties": {
+      "instruments": {
+        "type": "array",
+        "items": {
+          "$ref": "types/payment_instrument.json#/$defs/selected_payment_instrument"
+        },
+        "description": "The payment instruments available for this payment. Each instrument is associated with a specific handler via the handler_id field. Handlers can extend the base payment_instrument schema to add handler-specific fields."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/adjustment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/adjustment.json",
+    "title": "Adjustment",
+    "description": "Post-order event that exists independently of fulfillment. Typically represents money movements but can be any post-order change. Polymorphic type that can optionally reference line items.",
+    "type": "object",
+    "required": [
+      "id",
+      "type",
+      "occurred_at",
+      "status"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Adjustment event identifier."
+      },
+      "type": {
+        "type": "string",
+        "description": "Type of adjustment (open string). Typically money-related like: refund, return, credit, price_adjustment, dispute, cancellation. Can be any value that makes sense for the merchant's business."
+      },
+      "occurred_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "RFC 3339 timestamp when this adjustment occurred."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "completed",
+          "failed"
+        ],
+        "description": "Adjustment status."
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "quantity"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Line item ID reference."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Signed quantity affected by this adjustment. Negative values represent reductions (e.g. returns); positive values represent additions (e.g. exchanges)."
+            }
+          }
+        },
+        "description": "Which line items and quantities are affected (optional)."
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "total.json"
+        },
+        "description": "Adjustment totals breakdown. Signed values - negative for money returned to buyer (refunds, credits), positive for additional charges (exchanges)."
+      },
+      "description": {
+        "type": "string",
+        "description": "Human-readable reason or description (e.g., 'Defective item', 'Customer requested')."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/amount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/amount.json",
+    "title": "Amount",
+    "description": "Monetary amount in the currency's minor unit as defined by ISO 4217. Refer to the currency's exponent to determine minor-to-major ratio (e.g., 2 for USD, 0 for JPY, 3 for KWD).",
+    "type": "integer",
+    "minimum": 0
+  },
+  "https://ucp.dev/schemas/shopping/types/attribution.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/attribution.json",
+    "title": "Attribution",
+    "description": "Platform-emitted referral and conversion-event context — campaign identifiers, click IDs, source/medium markers, etc. The same parameters platforms communicate via URL query parameters in browser-based flows.",
+    "type": "object",
+    "additionalProperties": {
+      "type": "string",
+      "description": "URL-style parameter value, encoded as a string. Numeric or boolean values MUST be string-encoded as they would be in a URL query string."
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/available_payment_instrument.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/available_payment_instrument.json",
+    "title": "Available Payment Instrument",
+    "description": "An instrument type available from a payment handler with optional constraints.",
+    "type": "object",
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "The instrument type identifier (e.g., 'card', 'gift_card'). References an instrument schema's type constant."
+      },
+      "constraints": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Constraints on this instrument type. Structure depends on instrument type and active capabilities.",
+        "minProperties": 1
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/business_fulfillment_config.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/business_fulfillment_config.json",
+    "title": "Business Fulfillment Config",
+    "description": "Business's fulfillment configuration.",
+    "type": "object",
+    "properties": {
+      "allows_multi_destination": {
+        "type": "object",
+        "description": "Permits multiple destinations per method type.",
+        "properties": {
+          "shipping": {
+            "type": "boolean",
+            "description": "Multiple shipping destinations allowed."
+          },
+          "pickup": {
+            "type": "boolean",
+            "description": "Multiple pickup locations allowed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "allows_method_combinations": {
+        "type": "array",
+        "description": "Allowed method type combinations.",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "shipping",
+              "pickup"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/buyer.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/buyer.json",
+    "title": "Buyer",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "first_name": {
+        "type": "string",
+        "description": "First name of the buyer."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Last name of the buyer."
+      },
+      "email": {
+        "type": "string",
+        "description": "Email of the buyer."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "E.164 standard."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/context.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/context.json",
+    "title": "Context",
+    "description": "Provisional buyer signals for relevance and localization—not authoritative data. Businesses SHOULD use these values when verified inputs (e.g., shipping address) are absent, and MAY ignore or down-rank them if inconsistent with higher-confidence signals (authenticated account, risk detection) or regulatory constraints (export controls). Eligibility and policy enforcement MUST occur at checkout time using binding transaction data. Context SHOULD be non-identifying and can be disclosed progressively—coarse signals early, finer resolution as the session progresses. Higher-resolution data (shipping address, billing address) supersedes context.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used. Optional hint for market context (currency, availability, pricing)—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. For example, California or another appropriate first-level Administrative division. Optional hint for progressive localization—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043. Optional hint for regional refinement—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "intent": {
+        "type": "string",
+        "description": "Background context describing buyer's intent (e.g., 'looking for a gift under $50', 'need something durable for outdoor use'). Informs relevance, recommendations, and personalization."
+      },
+      "language": {
+        "type": "string",
+        "description": "Preferred language for content. Use IETF BCP 47 language tags (e.g., 'en', 'fr-CA', 'zh-Hans'). For REST, equivalent to Accept-Language header—platforms SHOULD fall back to Accept-Language when this field is absent; when provided, overrides Accept-Language. Businesses MAY return content in a different language if unavailable."
+      },
+      "currency": {
+        "type": "string",
+        "description": "Preferred currency (ISO 4217, e.g., 'EUR', 'USD'). Businesses determine presentment currency from context and authoritative signals; this hint MAY inform selection in multi-currency markets. Also serves as the denomination for price filter values — platforms SHOULD include this field when sending price filters. Response prices include explicit currency confirming the resolution."
+      },
+      "eligibility": {
+        "type": "array",
+        "description": "Buyer claims about eligible benefits such as loyalty membership, payment instrument perks, and similar. Recognized claims MAY inform the Business response (e.g., member-only product availability, adjusted pricing in catalog, provisional discounts at cart or checkout). Businesses MUST ignore unrecognized values without error. Values MUST use reverse-domain naming (e.g., 'com.example.loyalty_gold', 'org.school.student') and MUST be non-identifying.",
+        "uniqueItems": true,
+        "items": {
+          "$ref": "reverse_domain_name.json"
+        }
+      },
+      "payment": {
+        "type": "array",
+        "description": "Buyer-preferred payment handlers in priority order (most preferred first). Each entry names a handler advertised in the Business profile's `ucp.payment_handlers`, optionally narrowed to preferred instrument types. The Business SHOULD use it to preselect or prioritize the handler (and type, when given) and MAY ignore unavailable or ineligible entries; unrecognized values MUST be ignored without error.",
+        "items": {
+          "type": "object",
+          "required": [
+            "handler"
+          ],
+          "properties": {
+            "handler": {
+              "$ref": "reverse_domain_name.json",
+              "description": "Handler registry key advertised in the Business profile's `ucp.payment_handlers`."
+            },
+            "types": {
+              "type": "array",
+              "description": "Optional preferred instrument types for this handler, in priority order, aligned with the handler's advertised `payment_instrument.type` values (for example `card` or `bank`). Unrecognized values MUST be ignored.",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/error_code.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/error_code.json",
+    "title": "Error Code",
+    "description": "Error code identifying the type of error. Standard errors are defined in specification (see examples), and have standardized semantics; freeform codes are permitted.",
+    "type": "string",
+    "examples": [
+      "not_found",
+      "out_of_stock",
+      "item_unavailable",
+      "address_undeliverable",
+      "payment_failed",
+      "eligibility_invalid",
+      "identity_required",
+      "insufficient_scope"
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/error_response.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/error_response.json",
+    "title": "Error Response",
+    "description": "Generic error response when business logic prevents resource creation or failed to retrieve resource. Used when no valid resource can be established.",
+    "type": "object",
+    "required": [
+      "ucp",
+      "messages"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "ucp": {
+        "$ref": "../../ucp.json#/$defs/error",
+        "description": "UCP protocol metadata. Status MUST be 'error' for error response."
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "message.json"
+        },
+        "minItems": 1,
+        "description": "Array of messages describing why the operation failed."
+      },
+      "continue_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "URL for buyer handoff or session recovery."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/expectation.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/expectation.json",
+    "title": "Expectation",
+    "description": "Buyer-facing fulfillment expectation representing logical groupings of items (e.g., 'package'). Can be split, merged, or adjusted post-order to set buyer expectations for when/how items arrive.",
+    "type": "object",
+    "required": [
+      "id",
+      "line_items",
+      "method_type",
+      "destination"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Expectation identifier."
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "quantity"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Line item ID reference."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Quantity of this item in this expectation."
+            }
+          }
+        },
+        "description": "Which line items and quantities are in this expectation."
+      },
+      "method_type": {
+        "type": "string",
+        "enum": [
+          "shipping",
+          "pickup",
+          "digital"
+        ],
+        "description": "Delivery method type (shipping, pickup, digital)."
+      },
+      "destination": {
+        "$ref": "postal_address.json",
+        "description": "Delivery destination address."
+      },
+      "description": {
+        "type": "string",
+        "description": "Human-readable delivery description (e.g., 'Arrives in 5-8 business days')."
+      },
+      "fulfillable_on": {
+        "type": "string",
+        "description": "When this expectation can be fulfilled: 'now' or ISO 8601 timestamp for future date (backorder, pre-order)."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment.json",
+    "title": "Fulfillment",
+    "description": "Container for fulfillment methods and availability.",
+    "type": "object",
+    "ucp_shared_request": true,
+    "properties": {
+      "methods": {
+        "type": "array",
+        "description": "Fulfillment methods for cart items.",
+        "items": {
+          "$ref": "fulfillment_method.json"
+        }
+      },
+      "available_methods": {
+        "type": "array",
+        "description": "Inventory availability hints.",
+        "items": {
+          "$ref": "fulfillment_available_method.json"
+        },
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_available_method.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_available_method.json",
+    "title": "Fulfillment Available Method",
+    "description": "Inventory availability hint for a fulfillment method type.",
+    "type": "object",
+    "ucp_shared_request": true,
+    "required": [
+      "type",
+      "line_item_ids"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "type": {
+        "type": "string",
+        "enum": [
+          "shipping",
+          "pickup"
+        ],
+        "description": "Fulfillment method type this availability applies to.",
+        "ucp_request": "omit"
+      },
+      "line_item_ids": {
+        "type": "array",
+        "description": "Line items available for this fulfillment method.",
+        "items": {
+          "type": "string"
+        },
+        "ucp_request": "omit"
+      },
+      "fulfillable_on": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "'now' for immediate availability, or ISO 8601 date for future (preorders, transfers).",
+        "ucp_request": "omit"
+      },
+      "description": {
+        "type": "string",
+        "description": "Human-readable availability info (e.g., 'Available for pickup at Downtown Store today').",
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_destination.json",
+    "title": "Fulfillment Destination",
+    "description": "A destination for fulfillment.",
+    "type": "object",
+    "ucp_shared_request": true,
+    "oneOf": [
+      {
+        "$ref": "shipping_destination.json"
+      },
+      {
+        "$ref": "retail_location.json"
+      }
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_event.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_event.json",
+    "title": "Fulfillment Event",
+    "description": "Append-only fulfillment event representing an actual shipment. References line items by ID.",
+    "type": "object",
+    "required": [
+      "id",
+      "occurred_at",
+      "type",
+      "line_items"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Fulfillment event identifier."
+      },
+      "occurred_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "RFC 3339 timestamp when this fulfillment event occurred."
+      },
+      "type": {
+        "type": "string",
+        "description": "Fulfillment event type. Common values include: processing (preparing to ship), shipped (handed to carrier), in_transit (in delivery network), delivered (received by buyer), failed_attempt (delivery attempt failed), canceled (fulfillment canceled), undeliverable (cannot be delivered), returned_to_sender (returned to merchant)."
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "quantity"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Line item ID reference."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Quantity fulfilled in this event."
+            }
+          }
+        },
+        "description": "Which line items and quantities are fulfilled in this event."
+      },
+      "tracking_number": {
+        "type": "string",
+        "description": "Carrier tracking number (required if type != processing)."
+      },
+      "tracking_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "URL to track this shipment (required if type != processing)."
+      },
+      "carrier": {
+        "type": "string",
+        "description": "Carrier name (e.g., 'FedEx', 'USPS')."
+      },
+      "description": {
+        "type": "string",
+        "description": "Human-readable description of the shipment status or delivery information (e.g., 'Delivered to front door', 'Out for delivery')."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_group.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_group.json",
+    "title": "Fulfillment Group",
+    "description": "A merchant-generated package/group of line items with fulfillment options.",
+    "type": "object",
+    "required": [
+      "id",
+      "line_item_ids"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Group identifier for referencing merchant-generated groups in updates.",
+        "ucp_request": {
+          "create": "omit",
+          "update": "required"
+        }
+      },
+      "line_item_ids": {
+        "type": "array",
+        "description": "Line item IDs included in this group/package.",
+        "items": {
+          "type": "string"
+        },
+        "ucp_request": "omit"
+      },
+      "options": {
+        "type": "array",
+        "description": "Available fulfillment options for this group.",
+        "items": {
+          "$ref": "fulfillment_option.json"
+        },
+        "ucp_request": "omit"
+      },
+      "selected_option_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected fulfillment option for this group."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_method.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_method.json",
+    "title": "Fulfillment Method",
+    "description": "A fulfillment method (shipping or pickup) with destinations and groups.",
+    "type": "object",
+    "required": [
+      "id",
+      "type",
+      "line_item_ids"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Unique fulfillment method identifier.",
+        "ucp_request": {
+          "create": "omit",
+          "update": "optional"
+        }
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "shipping",
+          "pickup"
+        ],
+        "description": "Fulfillment method type.",
+        "ucp_request": {
+          "create": "required",
+          "update": "optional"
+        }
+      },
+      "line_item_ids": {
+        "type": "array",
+        "description": "Line item IDs fulfilled via this method.",
+        "items": {
+          "type": "string"
+        },
+        "ucp_request": {
+          "create": "optional",
+          "update": "required"
+        }
+      },
+      "destinations": {
+        "type": "array",
+        "description": "Available destinations. For shipping: addresses. For pickup: retail locations.",
+        "items": {
+          "$ref": "fulfillment_destination.json"
+        }
+      },
+      "selected_destination_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected destination."
+      },
+      "groups": {
+        "type": "array",
+        "description": "Fulfillment groups for selecting options. Agent sets selected_option_id on groups to choose shipping method.",
+        "items": {
+          "$ref": "fulfillment_group.json"
+        }
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/fulfillment_option.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/fulfillment_option.json",
+    "title": "Fulfillment Option",
+    "description": "A fulfillment option within a group (e.g., Standard Shipping $5, Express $15).",
+    "type": "object",
+    "ucp_shared_request": true,
+    "required": [
+      "id",
+      "title",
+      "totals"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Unique fulfillment option identifier.",
+        "ucp_request": "omit"
+      },
+      "title": {
+        "type": "string",
+        "description": "Short label (e.g., 'Express Shipping', 'Curbside Pickup').",
+        "ucp_request": "omit"
+      },
+      "description": {
+        "type": "string",
+        "description": "Complete context for buyer decision (e.g., 'Arrives Dec 12-15 via FedEx').",
+        "ucp_request": "omit"
+      },
+      "carrier": {
+        "type": "string",
+        "description": "Carrier name (for shipping).",
+        "ucp_request": "omit"
+      },
+      "earliest_fulfillment_time": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Earliest fulfillment date.",
+        "ucp_request": "omit"
+      },
+      "latest_fulfillment_time": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Latest fulfillment date.",
+        "ucp_request": "omit"
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "total.json"
+        },
+        "description": "Fulfillment option totals breakdown.",
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/info_code.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/info_code.json",
+    "title": "Info Code",
+    "description": "Info code identifying the type of informational message. Standard codes are defined in capability specs (see examples), and have standardized semantics; freeform codes are permitted.",
+    "type": "string",
+    "examples": [
+      "identity_optional",
+      "signal",
+      "free_shipping",
+      "not_found"
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/item.json",
+    "title": "Item",
+    "type": "object",
+    "required": [
+      "id",
+      "title",
+      "price"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The product identifier, often the SKU, required to resolve the product details associated with this line item. Should be recognized by both the Platform, and the Business."
+      },
+      "title": {
+        "type": "string",
+        "description": "Product title.",
+        "ucp_request": "omit"
+      },
+      "price": {
+        "$ref": "amount.json",
+        "description": "Unit price in ISO 4217 minor units.",
+        "ucp_request": "omit"
+      },
+      "image_url": {
+        "type": "string",
+        "description": "Product image URI.",
+        "format": "uri",
+        "ucp_request": "omit"
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/line_item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/line_item.json",
+    "title": "Line Item",
+    "type": "object",
+    "description": "Line item object. Expected to use the currency of the parent object.",
+    "required": [
+      "id",
+      "item",
+      "quantity",
+      "totals"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "ucp_request": {
+          "create": "omit",
+          "update": "optional"
+        }
+      },
+      "item": {
+        "$ref": "item.json"
+      },
+      "quantity": {
+        "type": "integer",
+        "description": "Quantity of the item being purchased.",
+        "minimum": 1
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "total.json"
+        },
+        "description": "Line item totals breakdown.",
+        "ucp_request": "omit"
+      },
+      "parent_id": {
+        "type": "string",
+        "description": "Parent line item identifier for any nested structures.",
+        "ucp_request": {
+          "create": "omit",
+          "update": "optional"
+        }
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/link.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/link.json",
+    "title": "Link",
+    "type": "object",
+    "required": [
+      "type",
+      "url"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "Type of link. Well-known values: `privacy_policy`, `terms_of_service`, `refund_policy`, `shipping_policy`, `faq`. Consumers SHOULD handle unknown values gracefully by displaying them using the `title` field or omitting the link."
+      },
+      "url": {
+        "type": "string",
+        "description": "The actual URL pointing to the content to be displayed.",
+        "format": "uri"
+      },
+      "title": {
+        "type": "string",
+        "description": "Optional display text for the link. When provided, use this instead of generating from type."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/message.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/message.json",
+    "title": "Message",
+    "type": "object",
+    "description": "Container for error, warning, or info messages.",
+    "oneOf": [
+      {
+        "$ref": "message_error.json"
+      },
+      {
+        "$ref": "message_warning.json"
+      },
+      {
+        "$ref": "message_info.json"
+      }
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/message_error.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/message_error.json",
+    "title": "Message Error",
+    "type": "object",
+    "required": [
+      "type",
+      "code",
+      "content",
+      "severity"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "error",
+        "description": "Message type discriminator."
+      },
+      "code": {
+        "$ref": "error_code.json"
+      },
+      "path": {
+        "type": "string",
+        "description": "RFC 9535 JSONPath to the component the message refers to (e.g., $.items[1])."
+      },
+      "content_type": {
+        "type": "string",
+        "enum": [
+          "plain",
+          "markdown"
+        ],
+        "default": "plain",
+        "description": "Content format, default = plain."
+      },
+      "content": {
+        "type": "string",
+        "description": "Human-readable message."
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "recoverable",
+          "requires_buyer_input",
+          "requires_buyer_review",
+          "unrecoverable"
+        ],
+        "description": "Reflects the resource state and recommended action. 'recoverable': platform can resolve by modifying inputs and retrying via API. 'requires_buyer_input': merchant requires information their API doesn't support collecting programmatically (checkout incomplete). 'requires_buyer_review': buyer must authorize before order placement due to policy, regulatory, or entitlement rules. 'unrecoverable': no valid resource exists to act on, retry with new resource or inputs. Errors with 'requires_*' severity contribute to 'status: requires_escalation'."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/message_info.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/message_info.json",
+    "title": "Message Info",
+    "type": "object",
+    "required": [
+      "type",
+      "content"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "info",
+        "description": "Message type discriminator."
+      },
+      "path": {
+        "type": "string",
+        "description": "RFC 9535 JSONPath to the component the message refers to."
+      },
+      "code": {
+        "$ref": "info_code.json"
+      },
+      "content_type": {
+        "type": "string",
+        "enum": [
+          "plain",
+          "markdown"
+        ],
+        "default": "plain",
+        "description": "Content format, default = plain."
+      },
+      "content": {
+        "type": "string",
+        "description": "Human-readable message."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/message_warning.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/message_warning.json",
+    "title": "Message Warning",
+    "type": "object",
+    "required": [
+      "type",
+      "code",
+      "content"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "warning",
+        "description": "Message type discriminator."
+      },
+      "path": {
+        "type": "string",
+        "description": "JSONPath (RFC 9535) to related field (e.g., $.line_items[0])."
+      },
+      "code": {
+        "$ref": "warning_code.json"
+      },
+      "content": {
+        "type": "string",
+        "description": "Human-readable warning message that MUST be displayed."
+      },
+      "content_type": {
+        "type": "string",
+        "enum": [
+          "plain",
+          "markdown"
+        ],
+        "default": "plain",
+        "description": "Content format, default = plain."
+      },
+      "presentation": {
+        "type": "string",
+        "default": "notice",
+        "description": "Rendering contract for this warning. 'notice' (default): platform MUST display, MAY dismiss. 'disclosure': platform MUST display in proximity to the path-referenced component, MUST NOT hide or auto-dismiss. See specification for full contract."
+      },
+      "image_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "URL to a required visual element (e.g., warning symbol, energy class label)."
+      },
+      "url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Reference URL for more information (e.g., regulatory site, registry entry, policy page)."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/order_confirmation.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/order_confirmation.json",
+    "title": "Order Confirmation",
+    "description": "Order details available at the time of checkout completion.",
+    "type": "object",
+    "required": [
+      "id",
+      "permalink_url"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Unique order identifier."
+      },
+      "label": {
+        "type": "string",
+        "description": "Human-readable label for identifying the order. MUST only be provided by the business."
+      },
+      "permalink_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Permalink to access the order on merchant site."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/order_line_item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/order_line_item.json",
+    "title": "Order Line Item",
+    "type": "object",
+    "required": [
+      "id",
+      "item",
+      "quantity",
+      "totals",
+      "status"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Line item identifier."
+      },
+      "item": {
+        "$ref": "item.json",
+        "description": "Product data (id, title, price, image_url)."
+      },
+      "quantity": {
+        "type": "object",
+        "required": [
+          "total",
+          "fulfilled"
+        ],
+        "properties": {
+          "original": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Quantity from the original checkout."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current total active quantity. May differ from original due to post-order modifications (e.g., returns or cancellations)."
+          },
+          "fulfilled": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Quantity fulfilled so far."
+          }
+        },
+        "description": "Quantity tracking for the line item."
+      },
+      "totals": {
+        "type": "array",
+        "items": {
+          "$ref": "total.json"
+        },
+        "description": "Line item totals breakdown."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "processing",
+          "partial",
+          "fulfilled",
+          "removed"
+        ],
+        "description": "Derived status: removed if quantity.total == 0, fulfilled if quantity.total > 0 and quantity.fulfilled == quantity.total, partial if quantity.total > 0 and quantity.fulfilled > 0, otherwise processing."
+      },
+      "parent_id": {
+        "type": "string",
+        "description": "Parent line item identifier for any nested structures."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/payment_credential.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/payment_credential.json",
+    "title": "Payment Credential",
+    "description": "The base definition for any payment credential. Handlers define specific credential types.",
+    "type": "object",
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "The credential type discriminator. Specific schemas will constrain this to a constant value."
+      }
+    },
+    "additionalProperties": true
+  },
+  "https://ucp.dev/schemas/shopping/types/payment_instrument.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/payment_instrument.json",
+    "title": "Payment Instrument",
+    "description": "The base definition for any payment instrument. It links the instrument to a specific payment handler.",
+    "type": "object",
+    "required": [
+      "id",
+      "handler_id",
+      "type"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "A unique identifier for this instrument instance, assigned by the platform."
+      },
+      "handler_id": {
+        "type": "string",
+        "description": "The unique identifier for the handler instance that produced this instrument. This corresponds to the 'id' field in the Payment Handler definition."
+      },
+      "type": {
+        "type": "string",
+        "description": "The broad category of the instrument (e.g., 'card', 'tokenized_card'). Specific schemas will constrain this to a constant value."
+      },
+      "billing_address": {
+        "$ref": "postal_address.json",
+        "description": "The billing address associated with this payment method."
+      },
+      "credential": {
+        "$ref": "payment_credential.json"
+      },
+      "display": {
+        "type": "object",
+        "description": "Display information for this payment instrument. Each payment instrument schema defines its specific display properties, as outlined by the payment handler."
+      }
+    },
+    "additionalProperties": true,
+    "$defs": {
+      "selected_payment_instrument": {
+        "title": "Selected Payment Instrument",
+        "description": "A payment instrument with selection state.",
+        "allOf": [
+          {
+            "$ref": "#"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "selected": {
+                "type": "boolean",
+                "description": "Whether this instrument is selected by the user."
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/postal_address.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/postal_address.json",
+    "title": "Postal Address",
+    "type": "object",
+    "properties": {
+      "extended_address": {
+        "type": "string",
+        "description": "An address extension such as an apartment number, C/O or alternative name."
+      },
+      "street_address": {
+        "type": "string",
+        "description": "The street address."
+      },
+      "address_locality": {
+        "type": "string",
+        "description": "The locality in which the street address is, and which is in the region. For example, Mountain View."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. Required for applicable countries (i.e. state in US, province in CA). For example, California or another appropriate first-level Administrative division."
+      },
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043."
+      },
+      "first_name": {
+        "type": "string",
+        "description": "Optional. First name of the contact associated with the address."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Optional. Last name of the contact associated with the address."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "Optional. Phone number of the contact associated with the address."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/retail_location.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/retail_location.json",
+    "title": "Retail Location",
+    "description": "A pickup location (retail store, locker, etc.).",
+    "type": "object",
+    "ucp_shared_request": true,
+    "required": [
+      "id",
+      "name"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Unique location identifier.",
+        "ucp_request": "omit"
+      },
+      "name": {
+        "type": "string",
+        "description": "Location name (e.g., store name)."
+      },
+      "address": {
+        "$ref": "postal_address.json",
+        "description": "Physical address of the location."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/shopping/types/reverse_domain_name.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/reverse_domain_name.json",
+    "title": "Reverse Domain Name",
+    "description": "Reverse-domain identifier used for collision-safe namespacing of capabilities, services, handlers, eligibility claims, and extension-contributed keys. Must contain at least two dot-separated segments (e.g., 'dev.ucp.shopping.checkout', 'com.example.loyalty_gold').",
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+  },
+  "https://ucp.dev/schemas/shopping/types/shipping_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/shipping_destination.json",
+    "title": "Shipping Destination",
+    "description": "Shipping destination.",
+    "type": "object",
+    "ucp_shared_request": true,
+    "allOf": [
+      {
+        "$ref": "postal_address.json"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID specific to this shipping destination.",
+            "ucp_request": "optional"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/signals.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/signals.json",
+    "title": "Signals",
+    "description": "Environment data provided by the platform to support authorization and abuse prevention. Values MUST NOT be buyer-asserted claims — platforms provide signals based on direct observation or independently verifiable third-party attestations. All signal keys MUST use reverse-domain naming to ensure provenance and prevent collisions when multiple extensions contribute to the shared namespace.",
+    "type": "object",
+    "propertyNames": {
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$",
+      "description": "Reverse-domain identifier (e.g., dev.ucp.buyer_ip, com.example.device_id)."
+    },
+    "properties": {
+      "dev.ucp.buyer_ip": {
+        "type": "string",
+        "description": "Client's IP address (IPv4 or IPv6)."
+      },
+      "dev.ucp.user_agent": {
+        "type": "string",
+        "description": "Client's HTTP User-Agent header or equivalent."
+      }
+    },
+    "additionalProperties": true
+  },
+  "https://ucp.dev/schemas/shopping/types/signed_amount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/signed_amount.json",
+    "title": "Signed Amount",
+    "description": "Monetary amount in the currency's minor unit as defined by ISO 4217. Refer to the currency's exponent to determine minor-to-major ratio (e.g., 2 for USD, 0 for JPY, 3 for KWD). May be negative — the sign is intrinsic to the value (e.g., discounts are negative, charges are positive).",
+    "type": "integer"
+  },
+  "https://ucp.dev/schemas/shopping/types/total.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/total.json",
+    "title": "Total",
+    "description": "A cost breakdown entry with a category, amount, and optional display text.",
+    "type": "object",
+    "required": [
+      "type",
+      "amount"
+    ],
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "Cost category. Well-known values: subtotal, items_discount, discount, fulfillment, tax, fee, total. Businesses MAY use additional values.",
+        "ucp_request": "omit"
+      },
+      "display_text": {
+        "type": "string",
+        "description": "Text to display against the amount. Should reflect appropriate method (e.g., 'Shipping', 'Delivery').",
+        "ucp_request": "omit"
+      },
+      "amount": {
+        "$ref": "signed_amount.json",
+        "ucp_request": "omit"
+      }
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "enum": [
+                "discount",
+                "items_discount"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "amount": {
+              "exclusiveMaximum": 0
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "type": {
+              "enum": [
+                "subtotal",
+                "fulfillment",
+                "tax",
+                "fee"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "properties": {
+            "amount": {
+              "minimum": 0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/totals.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/totals.json",
+    "title": "Totals",
+    "description": "Pricing breakdown provided by the business. MUST contain exactly one subtotal and one total entry. Detail types (tax, fee, discount, fulfillment) may appear multiple times for itemization. Platforms MUST render all entries in order using display_text and amount.",
+    "type": "array",
+    "items": {
+      "allOf": [
+        {
+          "$ref": "total.json"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "display_text",
+                  "amount"
+                ],
+                "properties": {
+                  "display_text": {
+                    "type": "string",
+                    "description": "Human-readable label for this sub-line."
+                  },
+                  "amount": {
+                    "$ref": "signed_amount.json"
+                  }
+                },
+                "description": "Sub-line entry. Additional metadata MAY be included."
+              },
+              "description": "Optional itemized breakdown. The parent entry is always rendered; lines are supplementary. Sum of line amounts MUST equal the parent entry amount.",
+              "ucp_request": "omit"
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "not": {
+                  "enum": [
+                    "subtotal",
+                    "items_discount",
+                    "discount",
+                    "fulfillment",
+                    "tax",
+                    "fee",
+                    "total"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "display_text"
+            ]
+          }
+        }
+      ]
+    },
+    "allOf": [
+      {
+        "contains": {
+          "properties": {
+            "type": {
+              "const": "subtotal"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "minContains": 1,
+        "maxContains": 1
+      },
+      {
+        "contains": {
+          "properties": {
+            "type": {
+              "const": "total"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "minContains": 1,
+        "maxContains": 1
+      }
+    ]
+  },
+  "https://ucp.dev/schemas/shopping/types/warning_code.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/shopping/types/warning_code.json",
+    "title": "Warning Code",
+    "description": "Warning code identifying the type of warning. Standard codes are defined in capability specs (see examples), and have standardized semantics; freeform codes are permitted.",
+    "type": "string",
+    "examples": [
+      "final_sale",
+      "prop65",
+      "fulfillment_changed",
+      "age_restricted"
+    ]
+  },
+  "https://ucp.dev/schemas/transports/embedded_config.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/transports/embedded_config.json",
+    "title": "Embedded Transport Config",
+    "description": "Per-session configuration for embedded transport binding. Allows businesses to vary EP availability and delegations based on cart contents, agent authorization, or policy.",
+    "type": "object",
+    "properties": {
+      "delegate": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Delegations the business allows. At service-level, declares available delegations. In UCP responses, confirms accepted delegations for this session."
+      },
+      "color_scheme": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "description": "Color schemes the business supports. Hosts use ec_color_scheme query parameter to request a scheme from this list."
+      }
+    }
+  },
+  "https://ucp.dev/schemas/ucp.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/schemas/ucp.json",
+    "title": "UCP Metadata",
+    "description": "Protocol metadata for discovery profiles and responses. Uses slim schema pattern with context-specific required fields.",
+    "$defs": {
+      "version": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "UCP version in YYYY-MM-DD format."
+      },
+      "version_constraint": {
+        "type": "object",
+        "description": "Version range requirement with minimum and optional maximum.",
+        "properties": {
+          "min": {
+            "$ref": "#/$defs/version",
+            "description": "Minimum required version (inclusive)."
+          },
+          "max": {
+            "$ref": "#/$defs/version",
+            "description": "Maximum compatible version (inclusive). When absent, no upper bound."
+          }
+        },
+        "required": [
+          "min"
+        ],
+        "additionalProperties": true
+      },
+      "requires": {
+        "type": "object",
+        "description": "Version requirements for extension schemas. Declares minimum (and optionally maximum) protocol and capability versions needed for correct operation.",
+        "properties": {
+          "protocol": {
+            "$ref": "#/$defs/version_constraint",
+            "description": "Required protocol version."
+          },
+          "capabilities": {
+            "type": "object",
+            "description": "Required capability versions, keyed by capability name. Keys must be a subset of the extension's $defs keys.",
+            "propertyNames": {
+              "$ref": "shopping/types/reverse_domain_name.json"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/version_constraint"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "entity": {
+        "type": "object",
+        "description": "Shared foundation for all UCP entities.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "$ref": "#/$defs/version",
+            "description": "Entity version in YYYY-MM-DD format."
+          },
+          "spec": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL to human-readable specification document."
+          },
+          "schema": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL to JSON Schema defining this entity's structure and payloads."
+          },
+          "id": {
+            "type": "string",
+            "description": "Unique identifier for this entity instance. Used to disambiguate when multiple instances exist."
+          },
+          "config": {
+            "type": "object",
+            "description": "Entity-specific configuration. Structure defined by each entity's schema.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "base": {
+        "description": "Base UCP metadata with shared properties for all schema types.",
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "error"
+            ],
+            "default": "success",
+            "description": "Application-level status of the UCP operation."
+          },
+          "services": {
+            "type": "object",
+            "description": "Service registry keyed by reverse-domain name.",
+            "propertyNames": {
+              "$ref": "shopping/types/reverse_domain_name.json"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "service.json#/$defs/base"
+              }
+            }
+          },
+          "capabilities": {
+            "type": "object",
+            "description": "Capability registry keyed by reverse-domain name.",
+            "propertyNames": {
+              "$ref": "shopping/types/reverse_domain_name.json"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "capability.json#/$defs/base"
+              }
+            }
+          },
+          "payment_handlers": {
+            "type": "object",
+            "description": "Payment handler registry keyed by reverse-domain name.",
+            "propertyNames": {
+              "$ref": "shopping/types/reverse_domain_name.json"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "payment_handler.json#/$defs/base"
+              }
+            }
+          }
+        }
+      },
+      "success": {
+        "description": "UCP metadata with status 'success'. Use for response branches that carry the expected payload.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "status": {
+                "const": "success"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        ]
+      },
+      "error": {
+        "description": "UCP metadata with status 'error'. Use for response branches that carry error information.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "status": {
+                "const": "error"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        ]
+      },
+      "platform_schema": {
+        "title": "UCP Platform Schema",
+        "description": "Full UCP metadata for platform-level configuration. Hosted at a URI advertised by the platform in request headers.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "services",
+              "payment_handlers"
+            ],
+            "properties": {
+              "services": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "service.json#/$defs/platform_schema"
+                  }
+                }
+              },
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/platform_schema"
+                  }
+                }
+              },
+              "payment_handlers": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "payment_handler.json#/$defs/platform_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "business_schema": {
+        "title": "UCP Business Schema",
+        "description": "UCP metadata for business/merchant-level configuration. Subset of platform schema with business-specific settings.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "services",
+              "payment_handlers"
+            ],
+            "properties": {
+              "supported_versions": {
+                "type": "object",
+                "description": "Previous protocol versions this business supports, mapped to profile URIs. Businesses that support older protocol versions SHOULD advertise each version and link to its profile. Each URI points to a complete, self-contained profile for that version. When omitted, only `version` is supported.",
+                "propertyNames": {
+                  "$ref": "#/$defs/version"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "services": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "service.json#/$defs/business_schema"
+                  }
+                }
+              },
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/business_schema"
+                  }
+                }
+              },
+              "payment_handlers": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "payment_handler.json#/$defs/business_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response_checkout_schema": {
+        "title": "UCP Checkout Response Schema",
+        "description": "UCP metadata for checkout responses.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "required": [
+              "payment_handlers"
+            ],
+            "properties": {
+              "services": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "service.json#/$defs/response_schema"
+                  }
+                }
+              },
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/response_schema"
+                  }
+                }
+              },
+              "payment_handlers": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "payment_handler.json#/$defs/response_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response_order_schema": {
+        "title": "UCP Order Response Schema",
+        "description": "UCP metadata for order responses. No payment handlers needed post-purchase.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/response_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response_cart_schema": {
+        "title": "UCP Cart Response Schema",
+        "description": "UCP metadata for cart responses. No payment handlers needed pre-checkout.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/response_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response_catalog_schema": {
+        "title": "UCP Catalog Response Schema",
+        "description": "UCP metadata for catalog responses.",
+        "allOf": [
+          {
+            "$ref": "#/$defs/base"
+          },
+          {
+            "properties": {
+              "capabilities": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "capability.json#/$defs/response_schema"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/checkout.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/checkout.json",
+    "name": "dev.ucp.shopping.checkout",
+    "title": "Checkout",
+    "description": "Base checkout schema. Extensions compose onto this using allOf.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "line_items": {
+        "type": "array",
+        "items": {
+          "$ref": "types/line_item.json"
+        },
+        "description": "List of line items being checked out."
+      },
+      "buyer": {
+        "$ref": "types/buyer.json",
+        "description": "Representation of the buyer."
+      },
+      "context": {
+        "$ref": "types/context.json"
+      },
+      "signals": {
+        "$ref": "types/signals.json"
+      },
+      "attribution": {
+        "$ref": "types/attribution.json"
+      },
+      "payment": {
+        "$ref": "payment.json"
+      }
+    },
+    "required": [
+      "line_items"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/line_item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/line_item.json",
+    "title": "Line Item",
+    "type": "object",
+    "description": "Line item object. Expected to use the currency of the parent object.",
+    "properties": {
+      "item": {
+        "$ref": "item.json"
+      },
+      "quantity": {
+        "type": "integer",
+        "description": "Quantity of the item being purchased.",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "item",
+      "quantity"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/item.json",
+    "title": "Item",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The product identifier, often the SKU, required to resolve the product details associated with this line item. Should be recognized by both the Platform, and the Business."
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/buyer.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/buyer.json",
+    "title": "Buyer",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "first_name": {
+        "type": "string",
+        "description": "First name of the buyer."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Last name of the buyer."
+      },
+      "email": {
+        "type": "string",
+        "description": "Email of the buyer."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "E.164 standard."
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/context.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/context.json",
+    "title": "Context",
+    "description": "Provisional buyer signals for relevance and localization—not authoritative data. Businesses SHOULD use these values when verified inputs (e.g., shipping address) are absent, and MAY ignore or down-rank them if inconsistent with higher-confidence signals (authenticated account, risk detection) or regulatory constraints (export controls). Eligibility and policy enforcement MUST occur at checkout time using binding transaction data. Context SHOULD be non-identifying and can be disclosed progressively—coarse signals early, finer resolution as the session progresses. Higher-resolution data (shipping address, billing address) supersedes context.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used. Optional hint for market context (currency, availability, pricing)—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. For example, California or another appropriate first-level Administrative division. Optional hint for progressive localization—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043. Optional hint for regional refinement—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "intent": {
+        "type": "string",
+        "description": "Background context describing buyer's intent (e.g., 'looking for a gift under $50', 'need something durable for outdoor use'). Informs relevance, recommendations, and personalization."
+      },
+      "language": {
+        "type": "string",
+        "description": "Preferred language for content. Use IETF BCP 47 language tags (e.g., 'en', 'fr-CA', 'zh-Hans'). For REST, equivalent to Accept-Language header—platforms SHOULD fall back to Accept-Language when this field is absent; when provided, overrides Accept-Language. Businesses MAY return content in a different language if unavailable."
+      },
+      "currency": {
+        "type": "string",
+        "description": "Preferred currency (ISO 4217, e.g., 'EUR', 'USD'). Businesses determine presentment currency from context and authoritative signals; this hint MAY inform selection in multi-currency markets. Also serves as the denomination for price filter values — platforms SHOULD include this field when sending price filters. Response prices include explicit currency confirming the resolution."
+      },
+      "eligibility": {
+        "type": "array",
+        "description": "Buyer claims about eligible benefits such as loyalty membership, payment instrument perks, and similar. Recognized claims MAY inform the Business response (e.g., member-only product availability, adjusted pricing in catalog, provisional discounts at cart or checkout). Businesses MUST ignore unrecognized values without error. Values MUST use reverse-domain naming (e.g., 'com.example.loyalty_gold', 'org.school.student') and MUST be non-identifying.",
+        "uniqueItems": true,
+        "items": {
+          "$ref": "reverse_domain_name.json"
+        }
+      },
+      "payment": {
+        "type": "array",
+        "description": "Buyer-preferred payment handlers in priority order (most preferred first). Each entry names a handler advertised in the Business profile's `ucp.payment_handlers`, optionally narrowed to preferred instrument types. The Business SHOULD use it to preselect or prioritize the handler (and type, when given) and MAY ignore unavailable or ineligible entries; unrecognized values MUST be ignored without error.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "handler": {
+              "$ref": "reverse_domain_name.json",
+              "description": "Handler registry key advertised in the Business profile's `ucp.payment_handlers`."
+            },
+            "types": {
+              "type": "array",
+              "description": "Optional preferred instrument types for this handler, in priority order, aligned with the handler's advertised `payment_instrument.type` values (for example `card` or `bank`). Unrecognized values MUST be ignored.",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "handler"
+          ]
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/reverse_domain_name.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/reverse_domain_name.json",
+    "title": "Reverse Domain Name",
+    "description": "Reverse-domain identifier used for collision-safe namespacing of capabilities, services, handlers, eligibility claims, and extension-contributed keys. Must contain at least two dot-separated segments (e.g., 'dev.ucp.shopping.checkout', 'com.example.loyalty_gold').",
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+  },
+  "https://ucp.dev/requests/create/shopping/types/signals.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/signals.json",
+    "title": "Signals",
+    "description": "Environment data provided by the platform to support authorization and abuse prevention. Values MUST NOT be buyer-asserted claims — platforms provide signals based on direct observation or independently verifiable third-party attestations. All signal keys MUST use reverse-domain naming to ensure provenance and prevent collisions when multiple extensions contribute to the shared namespace.",
+    "type": "object",
+    "propertyNames": {
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$",
+      "description": "Reverse-domain identifier (e.g., dev.ucp.buyer_ip, com.example.device_id)."
+    },
+    "properties": {
+      "dev.ucp.buyer_ip": {
+        "type": "string",
+        "description": "Client's IP address (IPv4 or IPv6)."
+      },
+      "dev.ucp.user_agent": {
+        "type": "string",
+        "description": "Client's HTTP User-Agent header or equivalent."
+      }
+    },
+    "additionalProperties": true
+  },
+  "https://ucp.dev/requests/create/shopping/types/attribution.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/attribution.json",
+    "title": "Attribution",
+    "description": "Platform-emitted referral and conversion-event context — campaign identifiers, click IDs, source/medium markers, etc. The same parameters platforms communicate via URL query parameters in browser-based flows.",
+    "type": "object",
+    "additionalProperties": {
+      "type": "string",
+      "description": "URL-style parameter value, encoded as a string. Numeric or boolean values MUST be string-encoded as they would be in a URL query string."
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/payment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/payment.json",
+    "title": "Payment",
+    "description": "Payment configuration containing handlers.",
+    "type": "object",
+    "properties": {
+      "instruments": {
+        "type": "array",
+        "items": {
+          "$ref": "types/payment_instrument.json#/$defs/selected_payment_instrument"
+        },
+        "description": "The payment instruments available for this payment. Each instrument is associated with a specific handler via the handler_id field. Handlers can extend the base payment_instrument schema to add handler-specific fields."
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/payment_instrument.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/payment_instrument.json",
+    "title": "Payment Instrument",
+    "description": "The base definition for any payment instrument. It links the instrument to a specific payment handler.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "A unique identifier for this instrument instance, assigned by the platform."
+      },
+      "handler_id": {
+        "type": "string",
+        "description": "The unique identifier for the handler instance that produced this instrument. This corresponds to the 'id' field in the Payment Handler definition."
+      },
+      "type": {
+        "type": "string",
+        "description": "The broad category of the instrument (e.g., 'card', 'tokenized_card'). Specific schemas will constrain this to a constant value."
+      },
+      "billing_address": {
+        "$ref": "postal_address.json",
+        "description": "The billing address associated with this payment method."
+      },
+      "credential": {
+        "$ref": "payment_credential.json"
+      },
+      "display": {
+        "type": "object",
+        "description": "Display information for this payment instrument. Each payment instrument schema defines its specific display properties, as outlined by the payment handler."
+      }
+    },
+    "additionalProperties": true,
+    "$defs": {
+      "selected_payment_instrument": {
+        "title": "Selected Payment Instrument",
+        "description": "A payment instrument with selection state.",
+        "allOf": [
+          {
+            "$ref": "#"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "selected": {
+                "type": "boolean",
+                "description": "Whether this instrument is selected by the user."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "handler_id",
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/postal_address.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/postal_address.json",
+    "title": "Postal Address",
+    "type": "object",
+    "properties": {
+      "extended_address": {
+        "type": "string",
+        "description": "An address extension such as an apartment number, C/O or alternative name."
+      },
+      "street_address": {
+        "type": "string",
+        "description": "The street address."
+      },
+      "address_locality": {
+        "type": "string",
+        "description": "The locality in which the street address is, and which is in the region. For example, Mountain View."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. Required for applicable countries (i.e. state in US, province in CA). For example, California or another appropriate first-level Administrative division."
+      },
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043."
+      },
+      "first_name": {
+        "type": "string",
+        "description": "Optional. First name of the contact associated with the address."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Optional. Last name of the contact associated with the address."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "Optional. Phone number of the contact associated with the address."
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/payment_credential.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/payment_credential.json",
+    "title": "Payment Credential",
+    "description": "The base definition for any payment credential. Handlers define specific credential types.",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "The credential type discriminator. Specific schemas will constrain this to a constant value."
+      }
+    },
+    "additionalProperties": true,
+    "required": [
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/discount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/discount.json",
+    "name": "dev.ucp.shopping.discount",
+    "title": "Discount Extension",
+    "description": "Extends Cart and Checkout with discount support, including discount codes, automatic discounts, and eligibility-triggered provisional discounts.",
+    "$defs": {
+      "allocation": {
+        "type": "object",
+        "description": "Breakdown of how a discount amount was allocated to a specific target.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "JSONPath to the allocation target (e.g., '$.line_items[0]', '$.totals.shipping')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Amount allocated to this target in ISO 4217 minor units."
+          }
+        },
+        "required": [
+          "path",
+          "amount"
+        ]
+      },
+      "applied_discount": {
+        "type": "object",
+        "description": "A discount that was successfully applied.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The discount code. Omitted for automatic discounts."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable discount name (e.g., 'Summer Sale 20% Off')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Total discount amount in ISO 4217 minor units."
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if applied automatically by merchant rules (no code required)."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "each",
+              "across"
+            ],
+            "description": "Allocation method. 'each' = applied independently per item. 'across' = split proportionally by value."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Stacking order for discount calculation. Lower numbers applied first (1 = first)."
+          },
+          "provisional": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if this discount requires additional verification."
+          },
+          "eligibility": {
+            "$ref": "types/reverse_domain_name.json",
+            "description": "The eligibility claim accepted by the Business for this discount. Corresponds to a value from context.eligibility. Omitted for code-based and non-eligibility automatic discounts."
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/allocation"
+            },
+            "description": "Breakdown of where this discount was allocated. Sum of allocation amounts equals total amount."
+          }
+        },
+        "required": [
+          "title",
+          "amount"
+        ]
+      },
+      "discounts_object": {
+        "type": "object",
+        "description": "Discount codes input and applied discounts output.",
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Discount codes to apply. Case-insensitive. Replaces previously submitted codes. Send empty array to clear."
+          }
+        }
+      },
+      "dev.ucp.shopping.cart": {
+        "title": "Cart with Discount",
+        "description": "Cart extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "cart.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object"
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Discount",
+        "description": "Checkout extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/fulfillment.json",
+    "name": "dev.ucp.shopping.fulfillment",
+    "title": "Fulfillment Extension",
+    "description": "Extends Checkout with fulfillment support using methods, destinations, and groups.",
+    "$defs": {
+      "fulfillment_option": {
+        "$ref": "types/fulfillment_option.json"
+      },
+      "fulfillment_group": {
+        "$ref": "types/fulfillment_group.json"
+      },
+      "fulfillment_method": {
+        "$ref": "types/fulfillment_method.json"
+      },
+      "fulfillment_available_method": {
+        "$ref": "types/fulfillment_available_method.json"
+      },
+      "fulfillment": {
+        "$ref": "types/fulfillment.json"
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Fulfillment",
+        "description": "Checkout extended with hierarchical fulfillment.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fulfillment": {
+                "$ref": "#/$defs/fulfillment",
+                "description": "Fulfillment details."
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.fulfillment": {
+        "platform_schema": {
+          "title": "Fulfillment Capability (Platform)",
+          "description": "Platform-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/platform_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/platform_fulfillment_config.json",
+                  "description": "Platform fulfillment configuration"
+                }
+              }
+            }
+          ]
+        },
+        "business_schema": {
+          "title": "Fulfillment Capability (Business)",
+          "description": "Business-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/business_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/business_fulfillment_config.json",
+                  "description": "Business fulfillment configuration"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/fulfillment.json",
+    "title": "Fulfillment",
+    "description": "Container for fulfillment methods and availability.",
+    "type": "object",
+    "properties": {
+      "methods": {
+        "type": "array",
+        "description": "Fulfillment methods for cart items.",
+        "items": {
+          "$ref": "fulfillment_method.json"
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/create/shopping/types/fulfillment_method.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/fulfillment_method.json",
+    "title": "Fulfillment Method",
+    "description": "A fulfillment method (shipping or pickup) with destinations and groups.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "type": {
+        "type": "string",
+        "enum": [
+          "shipping",
+          "pickup"
+        ],
+        "description": "Fulfillment method type."
+      },
+      "line_item_ids": {
+        "type": "array",
+        "description": "Line item IDs fulfilled via this method.",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destinations": {
+        "type": "array",
+        "description": "Available destinations. For shipping: addresses. For pickup: retail locations.",
+        "items": {
+          "$ref": "fulfillment_destination.json"
+        }
+      },
+      "selected_destination_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected destination."
+      },
+      "groups": {
+        "type": "array",
+        "description": "Fulfillment groups for selecting options. Agent sets selected_option_id on groups to choose shipping method.",
+        "items": {
+          "$ref": "fulfillment_group.json"
+        }
+      }
+    },
+    "required": [
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/fulfillment_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/fulfillment_destination.json",
+    "title": "Fulfillment Destination",
+    "description": "A destination for fulfillment.",
+    "type": "object",
+    "oneOf": [
+      {
+        "$ref": "shipping_destination.json"
+      },
+      {
+        "$ref": "retail_location.json"
+      }
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/shipping_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/shipping_destination.json",
+    "title": "Shipping Destination",
+    "description": "Shipping destination.",
+    "type": "object",
+    "allOf": [
+      {
+        "$ref": "postal_address.json"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID specific to this shipping destination."
+          }
+        }
+      }
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/retail_location.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/retail_location.json",
+    "title": "Retail Location",
+    "description": "A pickup location (retail store, locker, etc.).",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Location name (e.g., store name)."
+      },
+      "address": {
+        "$ref": "postal_address.json",
+        "description": "Physical address of the location."
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "https://ucp.dev/requests/create/shopping/types/fulfillment_group.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/create/shopping/types/fulfillment_group.json",
+    "title": "Fulfillment Group",
+    "description": "A merchant-generated package/group of line items with fulfillment options.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "selected_option_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected fulfillment option for this group."
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/checkout.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/checkout.json",
+    "name": "dev.ucp.shopping.checkout",
+    "title": "Checkout",
+    "description": "Base checkout schema. Extensions compose onto this using allOf.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "line_items": {
+        "type": "array",
+        "items": {
+          "$ref": "types/line_item.json"
+        },
+        "description": "List of line items being checked out."
+      },
+      "buyer": {
+        "$ref": "types/buyer.json",
+        "description": "Representation of the buyer."
+      },
+      "context": {
+        "$ref": "types/context.json"
+      },
+      "signals": {
+        "$ref": "types/signals.json"
+      },
+      "attribution": {
+        "$ref": "types/attribution.json"
+      },
+      "payment": {
+        "$ref": "payment.json"
+      }
+    },
+    "required": [
+      "line_items"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/line_item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/line_item.json",
+    "title": "Line Item",
+    "type": "object",
+    "description": "Line item object. Expected to use the currency of the parent object.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "item": {
+        "$ref": "item.json"
+      },
+      "quantity": {
+        "type": "integer",
+        "description": "Quantity of the item being purchased.",
+        "minimum": 1
+      },
+      "parent_id": {
+        "type": "string",
+        "description": "Parent line item identifier for any nested structures."
+      }
+    },
+    "required": [
+      "item",
+      "quantity"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/item.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/item.json",
+    "title": "Item",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The product identifier, often the SKU, required to resolve the product details associated with this line item. Should be recognized by both the Platform, and the Business."
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/buyer.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/buyer.json",
+    "title": "Buyer",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "first_name": {
+        "type": "string",
+        "description": "First name of the buyer."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Last name of the buyer."
+      },
+      "email": {
+        "type": "string",
+        "description": "Email of the buyer."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "E.164 standard."
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/context.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/context.json",
+    "title": "Context",
+    "description": "Provisional buyer signals for relevance and localization—not authoritative data. Businesses SHOULD use these values when verified inputs (e.g., shipping address) are absent, and MAY ignore or down-rank them if inconsistent with higher-confidence signals (authenticated account, risk detection) or regulatory constraints (export controls). Eligibility and policy enforcement MUST occur at checkout time using binding transaction data. Context SHOULD be non-identifying and can be disclosed progressively—coarse signals early, finer resolution as the session progresses. Higher-resolution data (shipping address, billing address) supersedes context.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used. Optional hint for market context (currency, availability, pricing)—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. For example, California or another appropriate first-level Administrative division. Optional hint for progressive localization—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043. Optional hint for regional refinement—higher-resolution data (e.g., shipping address) supersedes this value."
+      },
+      "intent": {
+        "type": "string",
+        "description": "Background context describing buyer's intent (e.g., 'looking for a gift under $50', 'need something durable for outdoor use'). Informs relevance, recommendations, and personalization."
+      },
+      "language": {
+        "type": "string",
+        "description": "Preferred language for content. Use IETF BCP 47 language tags (e.g., 'en', 'fr-CA', 'zh-Hans'). For REST, equivalent to Accept-Language header—platforms SHOULD fall back to Accept-Language when this field is absent; when provided, overrides Accept-Language. Businesses MAY return content in a different language if unavailable."
+      },
+      "currency": {
+        "type": "string",
+        "description": "Preferred currency (ISO 4217, e.g., 'EUR', 'USD'). Businesses determine presentment currency from context and authoritative signals; this hint MAY inform selection in multi-currency markets. Also serves as the denomination for price filter values — platforms SHOULD include this field when sending price filters. Response prices include explicit currency confirming the resolution."
+      },
+      "eligibility": {
+        "type": "array",
+        "description": "Buyer claims about eligible benefits such as loyalty membership, payment instrument perks, and similar. Recognized claims MAY inform the Business response (e.g., member-only product availability, adjusted pricing in catalog, provisional discounts at cart or checkout). Businesses MUST ignore unrecognized values without error. Values MUST use reverse-domain naming (e.g., 'com.example.loyalty_gold', 'org.school.student') and MUST be non-identifying.",
+        "uniqueItems": true,
+        "items": {
+          "$ref": "reverse_domain_name.json"
+        }
+      },
+      "payment": {
+        "type": "array",
+        "description": "Buyer-preferred payment handlers in priority order (most preferred first). Each entry names a handler advertised in the Business profile's `ucp.payment_handlers`, optionally narrowed to preferred instrument types. The Business SHOULD use it to preselect or prioritize the handler (and type, when given) and MAY ignore unavailable or ineligible entries; unrecognized values MUST be ignored without error.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "handler": {
+              "$ref": "reverse_domain_name.json",
+              "description": "Handler registry key advertised in the Business profile's `ucp.payment_handlers`."
+            },
+            "types": {
+              "type": "array",
+              "description": "Optional preferred instrument types for this handler, in priority order, aligned with the handler's advertised `payment_instrument.type` values (for example `card` or `bank`). Unrecognized values MUST be ignored.",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "handler"
+          ]
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/reverse_domain_name.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/reverse_domain_name.json",
+    "title": "Reverse Domain Name",
+    "description": "Reverse-domain identifier used for collision-safe namespacing of capabilities, services, handlers, eligibility claims, and extension-contributed keys. Must contain at least two dot-separated segments (e.g., 'dev.ucp.shopping.checkout', 'com.example.loyalty_gold').",
+    "type": "string",
+    "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+  },
+  "https://ucp.dev/requests/update/shopping/types/signals.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/signals.json",
+    "title": "Signals",
+    "description": "Environment data provided by the platform to support authorization and abuse prevention. Values MUST NOT be buyer-asserted claims — platforms provide signals based on direct observation or independently verifiable third-party attestations. All signal keys MUST use reverse-domain naming to ensure provenance and prevent collisions when multiple extensions contribute to the shared namespace.",
+    "type": "object",
+    "propertyNames": {
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$",
+      "description": "Reverse-domain identifier (e.g., dev.ucp.buyer_ip, com.example.device_id)."
+    },
+    "properties": {
+      "dev.ucp.buyer_ip": {
+        "type": "string",
+        "description": "Client's IP address (IPv4 or IPv6)."
+      },
+      "dev.ucp.user_agent": {
+        "type": "string",
+        "description": "Client's HTTP User-Agent header or equivalent."
+      }
+    },
+    "additionalProperties": true
+  },
+  "https://ucp.dev/requests/update/shopping/types/attribution.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/attribution.json",
+    "title": "Attribution",
+    "description": "Platform-emitted referral and conversion-event context — campaign identifiers, click IDs, source/medium markers, etc. The same parameters platforms communicate via URL query parameters in browser-based flows.",
+    "type": "object",
+    "additionalProperties": {
+      "type": "string",
+      "description": "URL-style parameter value, encoded as a string. Numeric or boolean values MUST be string-encoded as they would be in a URL query string."
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/payment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/payment.json",
+    "title": "Payment",
+    "description": "Payment configuration containing handlers.",
+    "type": "object",
+    "properties": {
+      "instruments": {
+        "type": "array",
+        "items": {
+          "$ref": "types/payment_instrument.json#/$defs/selected_payment_instrument"
+        },
+        "description": "The payment instruments available for this payment. Each instrument is associated with a specific handler via the handler_id field. Handlers can extend the base payment_instrument schema to add handler-specific fields."
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/payment_instrument.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/payment_instrument.json",
+    "title": "Payment Instrument",
+    "description": "The base definition for any payment instrument. It links the instrument to a specific payment handler.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "A unique identifier for this instrument instance, assigned by the platform."
+      },
+      "handler_id": {
+        "type": "string",
+        "description": "The unique identifier for the handler instance that produced this instrument. This corresponds to the 'id' field in the Payment Handler definition."
+      },
+      "type": {
+        "type": "string",
+        "description": "The broad category of the instrument (e.g., 'card', 'tokenized_card'). Specific schemas will constrain this to a constant value."
+      },
+      "billing_address": {
+        "$ref": "postal_address.json",
+        "description": "The billing address associated with this payment method."
+      },
+      "credential": {
+        "$ref": "payment_credential.json"
+      },
+      "display": {
+        "type": "object",
+        "description": "Display information for this payment instrument. Each payment instrument schema defines its specific display properties, as outlined by the payment handler."
+      }
+    },
+    "additionalProperties": true,
+    "$defs": {
+      "selected_payment_instrument": {
+        "title": "Selected Payment Instrument",
+        "description": "A payment instrument with selection state.",
+        "allOf": [
+          {
+            "$ref": "#"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "selected": {
+                "type": "boolean",
+                "description": "Whether this instrument is selected by the user."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "handler_id",
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/postal_address.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/postal_address.json",
+    "title": "Postal Address",
+    "type": "object",
+    "properties": {
+      "extended_address": {
+        "type": "string",
+        "description": "An address extension such as an apartment number, C/O or alternative name."
+      },
+      "street_address": {
+        "type": "string",
+        "description": "The street address."
+      },
+      "address_locality": {
+        "type": "string",
+        "description": "The locality in which the street address is, and which is in the region. For example, Mountain View."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. Required for applicable countries (i.e. state in US, province in CA). For example, California or another appropriate first-level Administrative division."
+      },
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043."
+      },
+      "first_name": {
+        "type": "string",
+        "description": "Optional. First name of the contact associated with the address."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Optional. Last name of the contact associated with the address."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "Optional. Phone number of the contact associated with the address."
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/payment_credential.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/payment_credential.json",
+    "title": "Payment Credential",
+    "description": "The base definition for any payment credential. Handlers define specific credential types.",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "The credential type discriminator. Specific schemas will constrain this to a constant value."
+      }
+    },
+    "additionalProperties": true,
+    "required": [
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/discount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/discount.json",
+    "name": "dev.ucp.shopping.discount",
+    "title": "Discount Extension",
+    "description": "Extends Cart and Checkout with discount support, including discount codes, automatic discounts, and eligibility-triggered provisional discounts.",
+    "$defs": {
+      "allocation": {
+        "type": "object",
+        "description": "Breakdown of how a discount amount was allocated to a specific target.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "JSONPath to the allocation target (e.g., '$.line_items[0]', '$.totals.shipping')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Amount allocated to this target in ISO 4217 minor units."
+          }
+        },
+        "required": [
+          "path",
+          "amount"
+        ]
+      },
+      "applied_discount": {
+        "type": "object",
+        "description": "A discount that was successfully applied.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The discount code. Omitted for automatic discounts."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable discount name (e.g., 'Summer Sale 20% Off')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Total discount amount in ISO 4217 minor units."
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if applied automatically by merchant rules (no code required)."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "each",
+              "across"
+            ],
+            "description": "Allocation method. 'each' = applied independently per item. 'across' = split proportionally by value."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Stacking order for discount calculation. Lower numbers applied first (1 = first)."
+          },
+          "provisional": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if this discount requires additional verification."
+          },
+          "eligibility": {
+            "$ref": "types/reverse_domain_name.json",
+            "description": "The eligibility claim accepted by the Business for this discount. Corresponds to a value from context.eligibility. Omitted for code-based and non-eligibility automatic discounts."
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/allocation"
+            },
+            "description": "Breakdown of where this discount was allocated. Sum of allocation amounts equals total amount."
+          }
+        },
+        "required": [
+          "title",
+          "amount"
+        ]
+      },
+      "discounts_object": {
+        "type": "object",
+        "description": "Discount codes input and applied discounts output.",
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Discount codes to apply. Case-insensitive. Replaces previously submitted codes. Send empty array to clear."
+          }
+        }
+      },
+      "dev.ucp.shopping.cart": {
+        "title": "Cart with Discount",
+        "description": "Cart extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "cart.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object"
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Discount",
+        "description": "Checkout extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/fulfillment.json",
+    "name": "dev.ucp.shopping.fulfillment",
+    "title": "Fulfillment Extension",
+    "description": "Extends Checkout with fulfillment support using methods, destinations, and groups.",
+    "$defs": {
+      "fulfillment_option": {
+        "$ref": "types/fulfillment_option.json"
+      },
+      "fulfillment_group": {
+        "$ref": "types/fulfillment_group.json"
+      },
+      "fulfillment_method": {
+        "$ref": "types/fulfillment_method.json"
+      },
+      "fulfillment_available_method": {
+        "$ref": "types/fulfillment_available_method.json"
+      },
+      "fulfillment": {
+        "$ref": "types/fulfillment.json"
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Fulfillment",
+        "description": "Checkout extended with hierarchical fulfillment.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fulfillment": {
+                "$ref": "#/$defs/fulfillment",
+                "description": "Fulfillment details."
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.fulfillment": {
+        "platform_schema": {
+          "title": "Fulfillment Capability (Platform)",
+          "description": "Platform-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/platform_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/platform_fulfillment_config.json",
+                  "description": "Platform fulfillment configuration"
+                }
+              }
+            }
+          ]
+        },
+        "business_schema": {
+          "title": "Fulfillment Capability (Business)",
+          "description": "Business-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/business_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/business_fulfillment_config.json",
+                  "description": "Business fulfillment configuration"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/fulfillment.json",
+    "title": "Fulfillment",
+    "description": "Container for fulfillment methods and availability.",
+    "type": "object",
+    "properties": {
+      "methods": {
+        "type": "array",
+        "description": "Fulfillment methods for cart items.",
+        "items": {
+          "$ref": "fulfillment_method.json"
+        }
+      }
+    }
+  },
+  "https://ucp.dev/requests/update/shopping/types/fulfillment_method.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/fulfillment_method.json",
+    "title": "Fulfillment Method",
+    "description": "A fulfillment method (shipping or pickup) with destinations and groups.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Unique fulfillment method identifier."
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "shipping",
+          "pickup"
+        ],
+        "description": "Fulfillment method type."
+      },
+      "line_item_ids": {
+        "type": "array",
+        "description": "Line item IDs fulfilled via this method.",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destinations": {
+        "type": "array",
+        "description": "Available destinations. For shipping: addresses. For pickup: retail locations.",
+        "items": {
+          "$ref": "fulfillment_destination.json"
+        }
+      },
+      "selected_destination_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected destination."
+      },
+      "groups": {
+        "type": "array",
+        "description": "Fulfillment groups for selecting options. Agent sets selected_option_id on groups to choose shipping method.",
+        "items": {
+          "$ref": "fulfillment_group.json"
+        }
+      }
+    },
+    "required": [
+      "line_item_ids"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/fulfillment_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/fulfillment_destination.json",
+    "title": "Fulfillment Destination",
+    "description": "A destination for fulfillment.",
+    "type": "object",
+    "oneOf": [
+      {
+        "$ref": "shipping_destination.json"
+      },
+      {
+        "$ref": "retail_location.json"
+      }
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/shipping_destination.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/shipping_destination.json",
+    "title": "Shipping Destination",
+    "description": "Shipping destination.",
+    "type": "object",
+    "allOf": [
+      {
+        "$ref": "postal_address.json"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID specific to this shipping destination."
+          }
+        }
+      }
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/retail_location.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/retail_location.json",
+    "title": "Retail Location",
+    "description": "A pickup location (retail store, locker, etc.).",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Location name (e.g., store name)."
+      },
+      "address": {
+        "$ref": "postal_address.json",
+        "description": "Physical address of the location."
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "https://ucp.dev/requests/update/shopping/types/fulfillment_group.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/update/shopping/types/fulfillment_group.json",
+    "title": "Fulfillment Group",
+    "description": "A merchant-generated package/group of line items with fulfillment options.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Group identifier for referencing merchant-generated groups in updates."
+      },
+      "selected_option_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the selected fulfillment option for this group."
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
+  "https://ucp.dev/requests/complete/shopping/checkout.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/checkout.json",
+    "name": "dev.ucp.shopping.checkout",
+    "title": "Checkout",
+    "description": "Base checkout schema. Extensions compose onto this using allOf.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+      "signals": {
+        "$ref": "types/signals.json"
+      },
+      "attribution": {
+        "$ref": "types/attribution.json"
+      },
+      "payment": {
+        "$ref": "payment.json"
+      }
+    },
+    "required": [
+      "payment"
+    ]
+  },
+  "https://ucp.dev/requests/complete/shopping/types/signals.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/types/signals.json",
+    "title": "Signals",
+    "description": "Environment data provided by the platform to support authorization and abuse prevention. Values MUST NOT be buyer-asserted claims — platforms provide signals based on direct observation or independently verifiable third-party attestations. All signal keys MUST use reverse-domain naming to ensure provenance and prevent collisions when multiple extensions contribute to the shared namespace.",
+    "type": "object",
+    "propertyNames": {
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$",
+      "description": "Reverse-domain identifier (e.g., dev.ucp.buyer_ip, com.example.device_id)."
+    },
+    "properties": {
+      "dev.ucp.buyer_ip": {
+        "type": "string",
+        "description": "Client's IP address (IPv4 or IPv6)."
+      },
+      "dev.ucp.user_agent": {
+        "type": "string",
+        "description": "Client's HTTP User-Agent header or equivalent."
+      }
+    },
+    "additionalProperties": true
+  },
+  "https://ucp.dev/requests/complete/shopping/types/attribution.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/types/attribution.json",
+    "title": "Attribution",
+    "description": "Platform-emitted referral and conversion-event context — campaign identifiers, click IDs, source/medium markers, etc. The same parameters platforms communicate via URL query parameters in browser-based flows.",
+    "type": "object",
+    "additionalProperties": {
+      "type": "string",
+      "description": "URL-style parameter value, encoded as a string. Numeric or boolean values MUST be string-encoded as they would be in a URL query string."
+    }
+  },
+  "https://ucp.dev/requests/complete/shopping/payment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/payment.json",
+    "title": "Payment",
+    "description": "Payment configuration containing handlers.",
+    "type": "object",
+    "properties": {
+      "instruments": {
+        "type": "array",
+        "items": {
+          "$ref": "types/payment_instrument.json#/$defs/selected_payment_instrument"
+        },
+        "description": "The payment instruments available for this payment. Each instrument is associated with a specific handler via the handler_id field. Handlers can extend the base payment_instrument schema to add handler-specific fields."
+      }
+    }
+  },
+  "https://ucp.dev/requests/complete/shopping/types/payment_instrument.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/types/payment_instrument.json",
+    "title": "Payment Instrument",
+    "description": "The base definition for any payment instrument. It links the instrument to a specific payment handler.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "A unique identifier for this instrument instance, assigned by the platform."
+      },
+      "handler_id": {
+        "type": "string",
+        "description": "The unique identifier for the handler instance that produced this instrument. This corresponds to the 'id' field in the Payment Handler definition."
+      },
+      "type": {
+        "type": "string",
+        "description": "The broad category of the instrument (e.g., 'card', 'tokenized_card'). Specific schemas will constrain this to a constant value."
+      },
+      "billing_address": {
+        "$ref": "postal_address.json",
+        "description": "The billing address associated with this payment method."
+      },
+      "credential": {
+        "$ref": "payment_credential.json"
+      },
+      "display": {
+        "type": "object",
+        "description": "Display information for this payment instrument. Each payment instrument schema defines its specific display properties, as outlined by the payment handler."
+      }
+    },
+    "additionalProperties": true,
+    "$defs": {
+      "selected_payment_instrument": {
+        "title": "Selected Payment Instrument",
+        "description": "A payment instrument with selection state.",
+        "allOf": [
+          {
+            "$ref": "#"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "selected": {
+                "type": "boolean",
+                "description": "Whether this instrument is selected by the user."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "handler_id",
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/complete/shopping/types/postal_address.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/types/postal_address.json",
+    "title": "Postal Address",
+    "type": "object",
+    "properties": {
+      "extended_address": {
+        "type": "string",
+        "description": "An address extension such as an apartment number, C/O or alternative name."
+      },
+      "street_address": {
+        "type": "string",
+        "description": "The street address."
+      },
+      "address_locality": {
+        "type": "string",
+        "description": "The locality in which the street address is, and which is in the region. For example, Mountain View."
+      },
+      "address_region": {
+        "type": "string",
+        "description": "The region in which the locality is, and which is in the country. Required for applicable countries (i.e. state in US, province in CA). For example, California or another appropriate first-level Administrative division."
+      },
+      "address_country": {
+        "type": "string",
+        "description": "The country. Recommended to be in 2-letter ISO 3166-1 alpha-2 format, for example \"US\". For backward compatibility, a 3-letter ISO 3166-1 alpha-3 country code such as \"SGP\" or a full country name such as \"Singapore\" can also be used."
+      },
+      "postal_code": {
+        "type": "string",
+        "description": "The postal code. For example, 94043."
+      },
+      "first_name": {
+        "type": "string",
+        "description": "Optional. First name of the contact associated with the address."
+      },
+      "last_name": {
+        "type": "string",
+        "description": "Optional. Last name of the contact associated with the address."
+      },
+      "phone_number": {
+        "type": "string",
+        "description": "Optional. Phone number of the contact associated with the address."
+      }
+    }
+  },
+  "https://ucp.dev/requests/complete/shopping/types/payment_credential.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/types/payment_credential.json",
+    "title": "Payment Credential",
+    "description": "The base definition for any payment credential. Handlers define specific credential types.",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "The credential type discriminator. Specific schemas will constrain this to a constant value."
+      }
+    },
+    "additionalProperties": true,
+    "required": [
+      "type"
+    ]
+  },
+  "https://ucp.dev/requests/complete/shopping/discount.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/discount.json",
+    "name": "dev.ucp.shopping.discount",
+    "title": "Discount Extension",
+    "description": "Extends Cart and Checkout with discount support, including discount codes, automatic discounts, and eligibility-triggered provisional discounts.",
+    "$defs": {
+      "allocation": {
+        "type": "object",
+        "description": "Breakdown of how a discount amount was allocated to a specific target.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "JSONPath to the allocation target (e.g., '$.line_items[0]', '$.totals.shipping')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Amount allocated to this target in ISO 4217 minor units."
+          }
+        },
+        "required": [
+          "path",
+          "amount"
+        ]
+      },
+      "applied_discount": {
+        "type": "object",
+        "description": "A discount that was successfully applied.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The discount code. Omitted for automatic discounts."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable discount name (e.g., 'Summer Sale 20% Off')."
+          },
+          "amount": {
+            "$ref": "types/amount.json",
+            "description": "Total discount amount in ISO 4217 minor units."
+          },
+          "automatic": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if applied automatically by merchant rules (no code required)."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "each",
+              "across"
+            ],
+            "description": "Allocation method. 'each' = applied independently per item. 'across' = split proportionally by value."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Stacking order for discount calculation. Lower numbers applied first (1 = first)."
+          },
+          "provisional": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if this discount requires additional verification."
+          },
+          "eligibility": {
+            "$ref": "types/reverse_domain_name.json",
+            "description": "The eligibility claim accepted by the Business for this discount. Corresponds to a value from context.eligibility. Omitted for code-based and non-eligibility automatic discounts."
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/allocation"
+            },
+            "description": "Breakdown of where this discount was allocated. Sum of allocation amounts equals total amount."
+          }
+        },
+        "required": [
+          "title",
+          "amount"
+        ]
+      },
+      "discounts_object": {
+        "type": "object",
+        "description": "Discount codes input and applied discounts output.",
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Discount codes to apply. Case-insensitive. Replaces previously submitted codes. Send empty array to clear."
+          }
+        }
+      },
+      "dev.ucp.shopping.cart": {
+        "title": "Cart with Discount",
+        "description": "Cart extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "cart.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "discounts": {
+                "$ref": "#/$defs/discounts_object"
+              }
+            }
+          }
+        ]
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Discount",
+        "description": "Checkout extended with discount capability.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {}
+          }
+        ]
+      }
+    }
+  },
+  "https://ucp.dev/requests/complete/shopping/fulfillment.json": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ucp.dev/requests/complete/shopping/fulfillment.json",
+    "name": "dev.ucp.shopping.fulfillment",
+    "title": "Fulfillment Extension",
+    "description": "Extends Checkout with fulfillment support using methods, destinations, and groups.",
+    "$defs": {
+      "fulfillment_option": {
+        "$ref": "types/fulfillment_option.json"
+      },
+      "fulfillment_group": {
+        "$ref": "types/fulfillment_group.json"
+      },
+      "fulfillment_method": {
+        "$ref": "types/fulfillment_method.json"
+      },
+      "fulfillment_available_method": {
+        "$ref": "types/fulfillment_available_method.json"
+      },
+      "fulfillment": {
+        "$ref": "types/fulfillment.json"
+      },
+      "dev.ucp.shopping.checkout": {
+        "title": "Checkout with Fulfillment",
+        "description": "Checkout extended with hierarchical fulfillment.",
+        "allOf": [
+          {
+            "$ref": "checkout.json"
+          },
+          {
+            "type": "object",
+            "properties": {}
+          }
+        ]
+      },
+      "dev.ucp.shopping.fulfillment": {
+        "platform_schema": {
+          "title": "Fulfillment Capability (Platform)",
+          "description": "Platform-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/platform_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/platform_fulfillment_config.json",
+                  "description": "Platform fulfillment configuration"
+                }
+              }
+            }
+          ]
+        },
+        "business_schema": {
+          "title": "Fulfillment Capability (Business)",
+          "description": "Business-level fulfillment capability configuration",
+          "allOf": [
+            {
+              "$ref": "../capability.json#/$defs/business_schema"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "types/business_fulfillment_config.json",
+                  "description": "Business fulfillment configuration"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

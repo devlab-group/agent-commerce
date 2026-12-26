@@ -96,6 +96,7 @@
     "check:metadata": "node scripts/check-package-metadata.mjs",
     "support:write": "tsx scripts/support-record.ts --write",
     "support:upstream": "tsx scripts/support-upstream.ts",
+    "ucp:schemas": "tsx scripts/ucp-schemas.ts",
     "verify": "npm run check:contract && npm run lint && npm run typecheck && npm test",
     "agent-commerce": "tsx src/cli/index.ts",
     "doctor": "tsx src/cli/index.ts doctor",
