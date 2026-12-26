@@ -9,6 +9,7 @@ import {
   type UcpRoot,
   ucpCapabilityName,
 } from './constants';
+import type { UcpRefusal } from './errors';
 import type { UcpProfile, UcpRegistry } from './profile';
 
 export type UcpNegotiation =
@@ -18,11 +19,7 @@ export type UcpNegotiation =
       readonly ucp: { readonly version: string; readonly capabilities: UcpRegistry };
       readonly extensions: readonly UcpExtension[];
     }
-  | {
-      readonly ok: false;
-      readonly status: number;
-      readonly body: Readonly<Record<string, unknown>>;
-    };
+  | UcpRefusal;
 
 /**
  * Validate `platform` against the `platformProfile` schema before calling.

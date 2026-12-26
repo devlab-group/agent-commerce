@@ -5,17 +5,31 @@ import type { IncomingMessage } from 'node:http';
 const BEARER_PREFIX = /^Bearer +/i;
 
 /**
- * Builds a check of an `Authorization: Bearer <token>` header against a fixed
- * token. The scheme is case-insensitive (RFC 9110). Both sides are compared as
- * SHA-256 digests, because `timingSafeEqual` throws on a length mismatch and
- * would reveal the token's length; the expected digest is computed once here.
+ * Extracts the token from `Authorization: Bearer <token>`. The scheme is
+ * case-insensitive (RFC 9110). Returns `undefined` if the header or token
+ * is missing or the scheme differs.
  */
-export function createBearerCheck(expectedToken: string): (header: string | undefined) => boolean {
+export function bearerToken(header: string | undefined): string | undefined {
+  if (header === undefined || !BEARER_PREFIX.test(header)) return undefined;
+  return header.replace(BEARER_PREFIX, '') || undefined;
+}
+
+/**
+ * Hashes the expected token once. The returned function compares SHA-256
+ * digests in constant time. Using fixed-size digests keeps `timingSafeEqual`
+ * from throwing on a length mismatch and revealing the expected token's length.
+ */
+export function createTokenCheck(expectedToken: string): (presented: string) => boolean {
   const expected = sha256(expectedToken);
+  return (presented) => timingSafeEqual(sha256(presented), expected);
+}
+
+/** Builds a check for the bearer token in an `Authorization` header */
+export function createBearerCheck(expectedToken: string): (header: string | undefined) => boolean {
+  const matches = createTokenCheck(expectedToken);
   return (header) => {
-    if (header === undefined || !BEARER_PREFIX.test(header)) return false;
-    const presented = header.replace(BEARER_PREFIX, '');
-    return presented.length > 0 && timingSafeEqual(sha256(presented), expected);
+    const presented = bearerToken(header);
+    return presented !== undefined && matches(presented);
   };
 }
 

@@ -56,7 +56,8 @@ export interface UcpProfileOptions {
   readonly signingKeys?: readonly UcpSigningKey[];
 }
 
-function invalid(path: string, problem: string): CommerceError {
+/** Startup logs can include `problem`. Never include keys or other secrets */
+export function invalid(path: string, problem: string): CommerceError {
   return new CommerceError('CONFIG_INVALID', `UCP ${path} ${problem}`, { details: { path } });
 }
 
@@ -145,14 +146,28 @@ function capabilities(options: UcpProfileOptions): UcpRegistry {
 // URL.hostname retains the brackets around IPv6 addresses
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-// UCP requires HTTPS. Allow HTTP on loopback for local development.
+/** Checks the parsed hostname for `localhost`, `127.0.0.1` or `[::1]` without a DNS lookup */
+export function isLoopbackUrl(value: string): boolean {
+  return URL.canParse(value) && LOOPBACK_HOSTNAMES.has(new URL(value).hostname);
+}
+
+/**
+ * UCP requires HTTPS. Set `allowLoopbackHttp` to permit HTTP on loopback
+ * during local development.
+ */
+export function isUcpUrl(value: string, allowLoopbackHttp: boolean): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol } = new URL(value);
+  return (
+    protocol === 'https:' || (protocol === 'http:' && allowLoopbackHttp && isLoopbackUrl(value))
+  );
+}
+
 function publicEndpoint(options: UcpProfileOptions): string {
   const endpoint = joinUrl(options.publicBaseUrl, options.mountPath);
-  const url = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
-  const allowed =
-    url?.protocol === 'https:' ||
-    (url?.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(url.hostname));
-  if (!allowed) throw invalid('publicBaseUrl', 'must be an https:// URL, or http:// on loopback');
+  if (!isUcpUrl(endpoint, true)) {
+    throw invalid('publicBaseUrl', 'must be an https:// URL, or http:// on loopback');
+  }
   return endpoint;
 }
 
