@@ -187,15 +187,16 @@ export class HttpBackendExecutor implements BackendExecutor {
     const durationMs = Math.round(performance.now() - started);
 
     if (response.status < 200 || response.status >= 300) {
-      // The status may reach the client, but the body is logged at debug level
-      // only: a backend in verbose error mode emits stack traces, hostnames or
-      // SQL fragments, and the caller may be anonymous
+      // Even anonymous callers may see the status. Keep the body snippet at
+      // debug level because it can reveal stack traces, hostnames or SQL.
+      // Omit it when the input contains a credential that the backend might
+      // echo in its error response.
       this.logger.debug(
         {
           requestId: request.requestId,
           resourceId: request.resourceId,
           status: response.status,
-          bodySnippet: truncateSnippet(parsedBody),
+          ...(carriesCredential(request.input) ? {} : { bodySnippet: truncateSnippet(parsedBody) }),
         },
         'Backend responded with a non-2xx status',
       );
@@ -292,6 +293,11 @@ function truncateSnippet(body: unknown): string {
   return text.length > MAX_BODY_SNIPPET_LENGTH
     ? `${text.slice(0, MAX_BODY_SNIPPET_LENGTH)}…`
     : text;
+}
+
+// Look for the `credential` field at any depth in ACP and UCP payment data
+function carriesCredential(input: unknown): boolean {
+  return safeStringify(input).includes('"credential":');
 }
 
 function safeStringify(value: unknown): string {
