@@ -67,8 +67,11 @@ which config load checks against MCP's tool-name rule.
 Each `backend.headers` entry must be a legal HTTP header name and value. Config
 load refuses one that fetch would reject, such as a value with an embedded
 newline, and the error names the header but never prints its value. A
-configured header wins over the same header that ACP forwards from the agent;
-see [Headers sent to the merchant](protocols/acp.md#headers-sent-to-the-merchant).
+configured header overrides the same header forwarded by
+[ACP](protocols/acp.md#headers-sent-to-the-merchant) or
+[UCP](protocols/ucp.md#headers-sent-to-the-merchant). For UCP, you can override
+`Accept-Language` and `Request-Id`. The gateway rejects mappings that set
+`UCP-Agent`. You can't override the derived `Idempotency-Key`.
 
 `payments` lists a paid resource's rails in default challenge order. The
 gateway builds offers for the enabled rails. The buyer selects a rail by
@@ -372,7 +375,9 @@ See [ACP](protocols/acp.md) for the wire contract.
 
 UCP is experimental and off by default. To enable it, set `enabled` to
 `true`, register at least one platform, map the checkout operations and
-provide `paymentHandlers`.
+provide `paymentHandlers`. See [examples/ucp-checkout](../examples/ucp-checkout)
+for a complete configuration and [UCP](protocols/ucp.md) for request and
+response formats.
 
 ```yaml
 protocols:
@@ -421,6 +426,12 @@ Use HTTPS for `merchant.publicBaseUrl` and all platform profile URLs. For
 local development, the gateway accepts HTTP on `localhost`, `127.0.0.1`
 or `[::1]`. A platform profile can use HTTP only if both its URL and
 `merchant.publicBaseUrl` use one of these hosts.
+
+The gateway fetches platform profiles directly and ignores proxy environment
+variables. Only local development on loopback permits nonpublic addresses.
+Review the [profile checks](protocols/ucp.md#profile-checks) before limiting
+outbound traffic. Keep each platform's [`id` and first profile URL](protocols/ucp.md#platforms)
+stable so retries and ownership checks keep working.
 
 ## `authorization.ap2`
 

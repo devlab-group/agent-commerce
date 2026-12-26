@@ -121,8 +121,8 @@ A2A TCK at MUST level and compares failures and skips with the record.
   and exclusions
 - [ACP](protocols/acp.md): headers, checkout operations, the payment boundary,
   idempotency, errors, discovery, and exclusions
-- [UCP](protocols/ucp.md) covers checkout, order retrieval, merchant
-  obligations and exclusions
+- [UCP](protocols/ucp.md) covers platform registration, checkout, order lookup,
+  payment handling, idempotency, errors, signed order events and exclusions
 - [x402](protocols/x402.md): the `exact` scheme on EVM, Solana and NEAR,
   offer configuration, payment flows, the public resource URL, Bazaar metadata
   and mainnet guardrails

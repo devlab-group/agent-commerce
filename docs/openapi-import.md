@@ -51,7 +51,10 @@ publish it.
 
 To use an imported resource for ACP, enable `protocols.acp` and map the resource
 to one checkout operation. Each mapped resource must be free at the Agent
-Commerce layer; `--expose acp` only adds the exposure.
+Commerce layer. `--expose acp` only adds `acp` to the resource's `expose` list.
+
+For UCP, add `ucp` to that list by hand. The `--expose` flag doesn't accept it.
+Map each operation to a separate free resource in `protocols.ucp.operations`.
 
 The command exits `0` after a successful import, including one with warnings.
 It exits `1` for load, import or write errors; an invalid `--expose` value;

@@ -268,7 +268,7 @@ Completed and unresolved keys expire `retentionHours` (1 to 8760, default 24)
 after the claiming request first reads the key, which is before verification.
 After expiry, retries follow the normal purchase flow. Removing `redelivery`
 from a resource, renaming it or changing `merchant.publicBaseUrl` also hides
-its rows. ACP's unresolved records never expire.
+its rows. Unresolved idempotency claims for ACP and UCP never expire.
 
 A redelivery writes no receipt, payment attempt or journal row. Its outcome
 carries its own `transactionId`, as do its events. When available, the purchase's

@@ -89,7 +89,8 @@
   ],
   "exclusions": [
     {
-      "name": "order webhooks sent by the gateway (the merchant backend signs and sends order events)"
+      "name": "order webhooks sent by the gateway (the merchant backend signs and sends order events)",
+      "note": "[Order events](#order-events) shows how to sign and send a webhook."
     },
     {
       "name": "order reads authorized by the buyer through OAuth",
@@ -199,7 +200,7 @@
     {
       "requirement": "Send a signed event containing the full order when you create it and after every update. Retry failed deliveries.",
       "spec": "Order, Events; Message Signatures",
-      "note": "The gateway publishes your public keys from `protocols.ucp.signingKeys`. Your backend sends events to the `webhook_url` in the platform profile's order capability."
+      "note": "The gateway publishes the public keys in `protocols.ucp.signingKeys`. Your backend sends events to the `webhook_url` listed under the platform's order capability. See [Order events](#order-events)."
     }
   ],
   "deviations": [

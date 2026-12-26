@@ -26,15 +26,14 @@ call and pay for it without adding those protocols to your backend.
 
 Run the gateway in your infrastructure and describe each endpoint in YAML, or
 generate draft resource definitions from OpenAPI. Resources can be exposed over
-HTTP, MCP or A2A; dedicated resources can implement experimental
-ACP checkout operations. Paid resources use x402 or experimental MPP and can
-also require an AP2 mandate proving that the buyer approved the purchase. Funds
-go directly to the merchant wallet, and the gateway needs neither the buyer's
-nor the merchant's private key.
+HTTP, MCP or A2A. You can also map individual resources to experimental ACP
+or UCP checkout operations. Paid resources use x402 or experimental MPP and
+can require an AP2 mandate as proof of the buyer's approval. Funds go directly
+to the merchant's wallet. The gateway needs neither party's private key.
 
 ```text
 Your existing API → Agent Commerce Gateway → AI Agent
-    MCP · A2A · ACP · x402 · MPP · AP2 · receipts · doctor
+    MCP · A2A · ACP · UCP · x402 · MPP · AP2 · receipts · doctor
 ```
 
 ## Demo
@@ -118,6 +117,7 @@ free HTTP resources does not install MCP, EVM, JOSE or SD-JWT packages.
 | You want                                | Install                              | Import                                     |
 | --------------------------------------- | ------------------------------------ | ------------------------------------------ |
 | gateway, config, receipts, A2A/ACP, CLI | `@devlab.group/agent-commerce`       | `from '@devlab.group/agent-commerce'`      |
+| UCP checkout and orders (experimental)  | `@devlab.group/agent-commerce`       | `from '@devlab.group/agent-commerce/ucp'`  |
 | expose resources as MCP tools           | `+ @modelcontextprotocol/server`     | `from '@devlab.group/agent-commerce/mcp'`  |
 | accept x402 payments                    | `+ @x402/core @x402/evm viem`        | `from '@devlab.group/agent-commerce/x402'` |
 | accept x402 on Solana                   | x402 peers `+ @x402/svm @solana/kit` | (no import - loaded for a Solana offer)    |
@@ -242,7 +242,7 @@ keeps running in the background until `docker compose down -v`.
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                                   AI Agent                                   │
 └───────────────────────────────────────┬──────────────────────────────────────┘
-                                        │  MCP · A2A · ACP · HTTP
+                                        │  MCP · A2A · ACP · UCP · HTTP
                                         │  payment proof
                                         │  Agent-Authorization
 ┌───────────────────────────────────────▼──────────────────────────────────────┐
@@ -340,8 +340,9 @@ subsets:
 [a2a-x402 extension](docs/protocols/a2a.md#x402-extension) and
 [ERC-8409 quotes](docs/protocols/x402.md#erc-8409-signed-quotes). Supported
 [MCP](docs/protocols/mcp.md) and [x402](docs/protocols/x402.md) are also scoped.
-ACP exposes only its five checkout operations; merchant `payment_data` is never
-converted into a gateway payment proof.
+ACP and UCP each support five checkout operations. UCP also lets platforms
+retrieve orders. In both protocols, the merchant processes the buyer's payment.
+The gateway never converts it into a payment proof.
 
 `GET /.well-known/agent-commerce` reports `supportedSpec`, `capabilities` and
 `unsupported` for registered adapters and providers. `agent-commerce doctor`
@@ -711,7 +712,8 @@ reachable by anyone else, know the split:
 
 - **Agent routes** (`/api/resources/:id/invoke`, `/mcp`, the A2A mount) are
   unauthenticated by design - paid resources are protected by payment, not by a
-  password. ACP is the exception: its checkout routes require a bearer token.
+  password. ACP checkout requires a bearer token. UCP checkout and order
+  requests require a platform API key and a profile URL registered for that key.
 - **Operator routes** (`/api/receipts`, `/api/events`, `/api/payment-attempts`,
   `/api/transactions`) expose the merchant's commerce ledger: payer addresses,
   amounts and settlement hashes. `POST /api/payment-attempts/:id/resolve`
@@ -757,22 +759,23 @@ they are added to a release.
 
 ## Documentation
 
-|                                                |                                             |
-| ---------------------------------------------- | ------------------------------------------- |
-| [Architecture](docs/architecture.md)           | how the pieces fit                          |
-| [Payment flow](docs/payment-flow.md)           | the paid round trip and failure paths       |
-| [Protocols](docs/protocols.md)                 | supported and unsupported protocol features |
-| [AP2](docs/protocols/ap2.md)                   | mandate verification and the trust model    |
-| [Sharp Labs](docs/integrations/sharp-labs.md)  | advisory payment scoring (experimental)     |
-| [Configuration](docs/configuration.md)         | `config.yaml` reference                     |
-| [Deployment](deploy/docs/deploy.md)            | container image and platform templates      |
-| [Storage](docs/storage.md)                     | upgrade, backup, restore and shutdown       |
-| [Upgrading from 2.0](docs/migration-2.1.md)    | changes that can break a 2.0 setup          |
-| [Smoke tests](docs/smoke-tests.md)             | settling on public networks, by hand        |
-| [OpenAPI import](docs/openapi-import.md)       | generate resources from an existing API     |
-| [Security model](docs/security.md)             | trust boundaries, and what we do not defend |
-| [Contracts](docs/contracts.md)                 | the frozen cross-area contract              |
-| [Adapter guide](docs/contributing-adapters.md) | add a protocol or a payment rail            |
+|                                                |                                                         |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| [Architecture](docs/architecture.md)           | how the pieces fit                                      |
+| [Payment flow](docs/payment-flow.md)           | the paid round trip and failure paths                   |
+| [Protocols](docs/protocols.md)                 | checkout, order lookup and signed events (experimental) |
+| [UCP](docs/protocols/ucp.md)                   | checkout, orders and signed order events (experimental) |
+| [AP2](docs/protocols/ap2.md)                   | mandate verification and the trust model                |
+| [Sharp Labs](docs/integrations/sharp-labs.md)  | advisory payment scoring (experimental)                 |
+| [Configuration](docs/configuration.md)         | `config.yaml` reference                                 |
+| [Deployment](deploy/docs/deploy.md)            | container image and platform templates                  |
+| [Storage](docs/storage.md)                     | upgrade, backup, restore and shutdown                   |
+| [Upgrading from 2.0](docs/migration-2.1.md)    | changes that can break a 2.0 setup                      |
+| [Smoke tests](docs/smoke-tests.md)             | settling on public networks, by hand                    |
+| [OpenAPI import](docs/openapi-import.md)       | generate resources from an existing API                 |
+| [Security model](docs/security.md)             | trust boundaries, and what we do not defend             |
+| [Contracts](docs/contracts.md)                 | the frozen cross-area contract                          |
+| [Adapter guide](docs/contributing-adapters.md) | add a protocol or a payment rail                        |
 
 ## License
 
