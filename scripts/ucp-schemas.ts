@@ -27,6 +27,10 @@ const REQUEST_ROOTS = [
   `schemas/shopping/fulfillment.json${CHECKOUT}`,
 ];
 
+// The shipping schema requires only an `id` in responses, so a store can
+// match both schemas. Use `anyOf` to allow that overlap.
+const DESTINATION = 'schemas/shopping/types/fulfillment_destination.json';
+
 type Json = Readonly<Record<string, unknown>>;
 type Documents = ReadonlyMap<string, Json>;
 
@@ -45,7 +49,9 @@ function readVendored(): Documents {
       const { embedded: _embedded, ...document } = JSON.parse(
         readFileSync(join(SPEC_DIR, path), 'utf8'),
       ) as Json;
-      return [path, document];
+      if (path !== DESTINATION) return [path, document];
+      const { oneOf, ...destination } = document;
+      return [path, { ...destination, anyOf: oneOf }];
     }),
   );
 }

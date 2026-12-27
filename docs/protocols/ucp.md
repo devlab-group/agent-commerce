@@ -337,11 +337,13 @@ until their cached profiles expire.
 
 ## Deviations
 
-The gateway handles some retries differently from the pinned specification.
+The gateway departs from the pinned UCP specification for some retries and
+for store pickup validation.
 
 <!-- support-record:begin deviations -->
 
 - **Checkout REST, Specific Header Requirements; Message Signatures, Replay Protection**: For a completed request, a retry with the same `Idempotency-Key` and identical body bytes gets the stored status and body. The gateway releases the key if it knows the merchant call never ran or the merchant returned 429. A retry can then run again. If the outcome remains unresolved because the merchant may have acted, matching retries get HTTP 500 with `outcome_unknown`. Tests: `tests/conformance/ucp/idempotency.test.ts`.
+- **Fulfillment, `types/fulfillment_destination.json`**: A pickup location can match both the retail location and shipping destination schemas. UCP's `oneOf` rejects that overlap. The gateway uses `anyOf` so a destination can match either schema or both. Tests: `tests/conformance/ucp/operations.test.ts`, `tests/unit/protocols-ucp/validation.test.ts`.
 
 <!-- support-record:end -->
 

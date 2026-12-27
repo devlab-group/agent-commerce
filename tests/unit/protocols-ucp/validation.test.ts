@@ -105,6 +105,45 @@ describe('checkout requests', () => {
   });
 });
 
+describe('pickup at a store', () => {
+  const pickup = (destination: object) => ({
+    methods: [
+      { id: 'pickup', type: 'pickup', line_item_ids: ['li_1'], destinations: [destination] },
+    ],
+  });
+  const STORE = { id: 'store_1', name: 'Uptown Store' };
+  const DOCUMENTS = [
+    ['createRequest', CREATE_REQUEST],
+    ['updateRequest', UPDATE_REQUEST],
+    ['response', CHECKOUT_RESPONSE],
+  ] as const;
+
+  // These stores match both schemas, so the upstream `oneOf` would reject them
+  it.each(DOCUMENTS)('is accepted in a %s, with and without an address', (document, body) => {
+    const address = { street_address: '1 High St', address_country: 'US' };
+    for (const store of [STORE, { ...STORE, address }]) {
+      const checkout = { ...body, fulfillment: pickup(store) };
+      expect(validateUcpCheckout(document, BOTH, checkout)).toBeUndefined();
+    }
+  });
+
+  it.each(DOCUMENTS)('still has its fields checked in a %s', (document, body) => {
+    const checkout = { ...body, fulfillment: pickup({ ...STORE, id: 7, name: 7 }) };
+    expect(validateUcpCheckout(document, BOTH, checkout)).toMatchObject({
+      path: expect.stringContaining('$.fulfillment.methods[0].destinations[0]'),
+    });
+  });
+
+  it('needs an ID in a response', () => {
+    const { id: _id, ...unnamed } = STORE;
+    const checkout = { ...CHECKOUT_RESPONSE, fulfillment: pickup(unnamed) };
+    expect(validateUcpCheckout('response', BOTH, checkout)).toEqual({
+      code: 'required',
+      path: '$.fulfillment.methods[0].destinations[0].id',
+    });
+  });
+});
+
 describe('merchant responses', () => {
   it('accepts a complete checkout', () => {
     expect(validateUcpCheckout('response', BOTH, CHECKOUT_RESPONSE)).toBeUndefined();

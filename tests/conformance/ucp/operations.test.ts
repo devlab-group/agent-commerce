@@ -141,6 +141,29 @@ describe('each operation reaches the merchant once and answers in UCP', () => {
     expect(stack.calls[0]?.body).toEqual(body);
   });
 
+  it('completes a purchase picked up at a store', async () => {
+    await start();
+    const store = { id: 'store_1', name: 'Uptown Store', address: { address_country: 'US' } };
+    const fulfillment = {
+      methods: [
+        {
+          id: 'pickup',
+          type: 'pickup',
+          line_item_ids: ['li_1'],
+          destinations: [store],
+          selected_destination_id: 'store_1',
+        },
+      ],
+    };
+    stack.nextReply({ status: 200, body: { ...COMPLETED, fulfillment } });
+    const result = await ucpFetch(stack, '/checkout-sessions/chk_1/complete', {
+      body: COMPLETE_REQUEST,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ...COMPLETED, fulfillment, ucp: CHECKOUT_UCP });
+  });
+
   it('get order', async () => {
     await start();
     const result = await ucpFetch(stack, '/orders/order_123', { method: 'GET' });

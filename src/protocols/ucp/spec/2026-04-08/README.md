@@ -37,6 +37,12 @@ request schemas for `create`, `update` and `complete`. The URLs under
 `https://ucp.dev/requests/` are local schema IDs. The adapter resolves them
 from the bundle.
 
+In `types/fulfillment_destination.json`, `oneOf` rejects pickup locations
+that match both the retail location and shipping destination schemas.
+The generator uses `anyOf` in the bundle to accept these locations.
+[UCP `2026-08-25`](https://github.com/Universal-Commerce-Protocol/ucp/blob/release/2026-08-25/source/schemas/shopping/types/fulfillment_destination.json)
+uses a `type` field to distinguish destinations.
+
 ## Amended after release
 
 Upstream revised the schemas after release but kept the version date.

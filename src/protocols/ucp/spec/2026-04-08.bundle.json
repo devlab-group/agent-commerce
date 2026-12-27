@@ -1523,7 +1523,7 @@
     "description": "A destination for fulfillment.",
     "type": "object",
     "ucp_shared_request": true,
-    "oneOf": [
+    "anyOf": [
       {
         "$ref": "shipping_destination.json"
       },
@@ -3541,7 +3541,7 @@
     "title": "Fulfillment Destination",
     "description": "A destination for fulfillment.",
     "type": "object",
-    "oneOf": [
+    "anyOf": [
       {
         "$ref": "shipping_destination.json"
       },
@@ -4238,7 +4238,7 @@
     "title": "Fulfillment Destination",
     "description": "A destination for fulfillment.",
     "type": "object",
-    "oneOf": [
+    "anyOf": [
       {
         "$ref": "shipping_destination.json"
       },
