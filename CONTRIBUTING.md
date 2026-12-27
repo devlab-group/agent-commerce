@@ -97,10 +97,15 @@ and serves platform profiles on port 8285.
 Replace `<this repository>` and `<suite checkout>` with absolute paths.
 Run the comparison even if pytest exits with a nonzero status.
 
+The suite's repository has no lockfile. `tests/ucp-suite/uv.lock` pins its
+Python packages instead. If `uv sync --locked` fails after you change the
+pinned commit, run `uv lock` in the suite checkout and copy the result back.
+
 ```bash
 SIMULATION_SECRET=local npx tsx tests/ucp-suite/serve.ts &
 # in the suite checkout
-uv sync --frozen
+cp <this repository>/tests/ucp-suite/uv.lock .
+uv sync --locked
 SERVER_URL=http://localhost:8180 SIMULATION_SECRET=local \
   FLAGS_conformance_input=<this repository>/tests/ucp-suite/conformance_input.json \
   FLAGS_fixture_config=<this repository>/tests/ucp-suite/test_fixtures.json \

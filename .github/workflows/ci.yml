@@ -220,8 +220,10 @@ jobs:
           version: '0.13.9'
           python-version: '3.13'
           enable-cache: true
-          cache-dependency-glob: ucp-conformance/uv.lock
-      - run: uv sync --frozen
+          cache-dependency-glob: tests/ucp-suite/uv.lock
+      # The suite's repository ignores its lockfile. Use ours, and fail if it no
+      # longer matches the suite's pyproject.toml.
+      - run: cp ../tests/ucp-suite/uv.lock . && uv sync --locked
         working-directory: ucp-conformance
       # The suite calls a local proxy that supplies the platform API key.
       # serve.ts starts the proxy, gateway and stub merchant on loopback.
