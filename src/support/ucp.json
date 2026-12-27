@@ -191,7 +191,7 @@
     {
       "requirement": "Return one group per fulfillment method unless the platform sets `supports_multi_group` to `true`. Give each option a distinct title. Descriptions must add information without repeating the title or total.",
       "spec": "Fulfillment, Business Response Behavior and Business Responsibilities",
-      "note": "Check the platform profile named in `UCP-Agent` for `supports_multi_group`. The gateway does not forward that setting."
+      "note": "Read `supports_multi_group` from the profile identified by `Agent-Platform-Profile`. The gateway doesn't forward this setting."
     },
     {
       "requirement": "Include every line item the order has ever contained, even after edits or exchanges.",
@@ -200,7 +200,7 @@
     {
       "requirement": "Send a signed event containing the full order when you create it and after every update. Retry failed deliveries.",
       "spec": "Order, Events; Message Signatures",
-      "note": "The gateway publishes the public keys in `protocols.ucp.signingKeys`. Your backend sends events to the `webhook_url` listed under the platform's order capability. See [Order events](#order-events)."
+      "note": "Save the `Agent-Platform-Profile` URL from `completeCheckout` with the order. Send events to the `webhook_url` in that profile. The gateway publishes the public keys in `protocols.ucp.signingKeys`. See [Order events](#order-events)."
     }
   ],
   "deviations": [

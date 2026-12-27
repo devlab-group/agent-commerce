@@ -55,9 +55,9 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => webhooks.listen(0, '127.0.0.1', resolve));
   const webhookUrl = `http://127.0.0.1:${(webhooks.address() as AddressInfo).port}`;
-  const profile = (platform: Platform) => {
+  const profile = (name: string) => {
     const { ucp } = platformProfile();
-    const order = [orderCapability(`${webhookUrl}/${platform}`)];
+    const order = [orderCapability(`${webhookUrl}/${name}`)];
     return {
       ucp: { ...ucp, capabilities: { ...ucp.capabilities, 'dev.ucp.shopping.order': order } },
     };
@@ -66,7 +66,11 @@ beforeEach(async () => {
   stack = await startUcpStack({
     merchantOrigin: shop.origin,
     signingKeys: [shop.signingKey],
-    profiles: { '/google': profile('google'), '/other': profile('other') },
+    profiles: {
+      '/google': profile('google'),
+      '/google-2': profile('google-2'),
+      '/other': profile('other'),
+    },
   });
 });
 
@@ -90,11 +94,12 @@ const create = async (platform: Platform, key?: string) => {
 const read = (platform: Platform, path: string) =>
   ucpFetch(stack, path, { platform, method: 'GET' });
 
-async function buy(platform: Platform, key?: string) {
+async function buy(platform: Platform, key?: string, profile = `/${platform}`) {
   const checkout = await create(platform);
   const path = `/checkout-sessions/${checkout.id}/complete`;
   const { body } = await ucpFetch(stack, path, {
     platform,
+    profile,
     body: COMPLETE_REQUEST,
     ...(key !== undefined ? { key } : {}),
   });
@@ -234,6 +239,16 @@ describe('order events', () => {
     await received(2);
 
     expect(deliveries.map(({ path }) => path)).toEqual(['/google', '/other']);
+  });
+
+  it('reach the webhook of the profile that bought, while its owner stays the platform', async () => {
+    const { orderId } = await buy('google', undefined, '/google-2');
+    await received(1);
+    shop.ship(orderId);
+    await received(2);
+
+    expect(deliveries.map(({ path }) => path)).toEqual(['/google-2', '/google-2']);
+    expect((await read('google', `/orders/${orderId}`)).body).toMatchObject({ id: orderId });
   });
 
   it('stop verifying once their body, address or key differs', async () => {

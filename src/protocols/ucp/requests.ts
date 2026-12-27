@@ -9,6 +9,7 @@ import { isUsableIdempotencyKey, MAX_IDEMPOTENCY_KEY_LENGTH } from '../../core/i
 import { isJsonMediaType, readCappedBody, routeSegments } from '../http';
 import { UCP_EXTENSIONS, UCP_OPERATIONS, type UcpExtension, type UcpOperation } from './constants';
 import { type UcpRefusal, ucpRefusal } from './errors';
+import type { UcpCaller } from './platforms';
 import { validateUcpCheckout } from './validation';
 
 // Enforce the gateway's body limit even when another server hosts the adapter
@@ -173,16 +174,24 @@ export function withoutInactiveFields(
   return Object.fromEntries(Object.entries(checkout).filter(([key]) => !inactive.includes(key)));
 }
 
+// Static headers could override the platform identity or send order events
+// to the wrong profile's webhook
+const PLATFORM_HEADERS = ['ucp-agent', 'agent-platform-profile'] as const;
+
 /**
- * Use the first registered profile URL in `UCP-Agent` so the merchant sees
- * a consistent platform identity. Only `Accept-Language` and `Request-Id`
+ * Use the first registered URL in `UCP-Agent` so ownership checks work across
+ * profiles. Put the URL chosen for this request in `Agent-Platform-Profile`
+ * for settings such as `webhook_url`. Only `Accept-Language` and `Request-Id`
  * can pass through from the caller.
  */
 export function merchantHeaders(
   headers: IncomingHttpHeaders,
-  identityUrl: string,
+  { identityUrl, profileUrl }: Pick<UcpCaller, 'identityUrl' | 'profileUrl'>,
 ): Readonly<Record<string, string>> {
-  const forwarded: Record<string, string> = { 'ucp-agent': `profile="${identityUrl}"` };
+  const forwarded: Record<string, string> = {
+    'ucp-agent': `profile="${identityUrl}"`,
+    'agent-platform-profile': profileUrl,
+  };
   for (const name of ['accept-language', 'request-id']) {
     const value = headers[name];
     if (typeof value === 'string' && /^[\x20-\x7e]{1,1024}$/.test(value)) forwarded[name] = value;
@@ -190,9 +199,10 @@ export function merchantHeaders(
   return forwarded;
 }
 
-/** Detect a static `UCP-Agent` header that would override the caller's identity */
+/** Check whether the resource configures either platform header */
 export function setsPlatformIdentity({ handler }: CommerceResource): boolean {
-  return Object.keys(handler.headers ?? {}).some((name) => name.toLowerCase() === 'ucp-agent');
+  const names = Object.keys(handler.headers ?? {}).map((name) => name.toLowerCase());
+  return PLATFORM_HEADERS.some((name) => names.includes(name));
 }
 
 function invalidRequest(content: string): UcpRefusal {

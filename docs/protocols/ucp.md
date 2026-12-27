@@ -97,15 +97,20 @@ The gateway applies these rules when fetching a platform profile.
 | Header                          | Value                                                                                                                  |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `UCP-Agent`                     | `profile="<url>"` with the platform's first registered URL                                                             |
+| `Agent-Platform-Profile`        | The registered profile URL the platform selected for this request                                                      |
 | `Accept-Language`, `Request-Id` | The platform's header value if it contains 1 to 1024 printable ASCII characters                                        |
 | `Idempotency-Key`               | For keyed writes, a SHA-256 hash derived from the public base URL, platform ID, path and original key                  |
 
 The gateway never forwards the platform's API key. You can override
 `Accept-Language` and `Request-Id` in `backend.headers`. You can't override the
-derived key, and the gateway rejects a UCP mapping that sets `UCP-Agent`.
+derived `Idempotency-Key`. The gateway rejects mappings that set `UCP-Agent`
+or `Agent-Platform-Profile`.
 
-Use `UCP-Agent` to check that the platform owns the checkout or order. A
-direct caller can forge this unsigned header. Use a private network or a
+Use `UCP-Agent` to check that the platform owns the checkout or order.
+Settings such as `webhook_url` and `supports_multi_group` can vary by profile.
+Read them from the profile identified by `Agent-Platform-Profile`.
+
+A direct caller can forge both unsigned headers. Use a private network or a
 shared secret in `backend.headers` so only the gateway can call these routes.
 
 ## Payment boundary
@@ -230,9 +235,10 @@ The gateway rejects keys that contain private fields.
 
 ### Send an event
 
-1. Fetch the platform profile from the URL in `UCP-Agent`. Look up
-   `config.webhook_url` under `dev.ucp.shopping.order`. The platform controls
-   this URL, so require HTTPS and reject private addresses.
+1. When you process `completeCheckout`, save the URL from `Agent-Platform-Profile`
+   with the order. Fetch that profile and find `config.webhook_url` under
+   `dev.ucp.shopping.order`. The platform controls the webhook URL, so require
+   HTTPS and reject private addresses.
 2. Build the full order as it would appear in a `getOrder` response. Set
    `ucp` to
    `{"version":"2026-04-08","capabilities":{"dev.ucp.shopping.order":[{"version":"2026-04-08"}]}}`.
@@ -325,9 +331,9 @@ until their cached profiles expire.
 - **Overview, Payment Handlers and Data Privacy**: Process payments with your own handler. List only handlers that apply to the current cart in `ucp.payment_handlers`. Follow PCI-DSS and GDPR guidelines for payment and personal data. The gateway forwards credentials in the request body, keeps them out of logs and strips `credential` fields before returning or storing the response. If you omit `ucp.payment_handlers` at checkout, it uses the configured handlers.
 - **Checkout, Guidelines**: Email the buyer a confirmation after checkout completes.
 - **Checkout, Warning Presentation**: Set `presentation: disclosure` for warnings that buyers must see alongside the affected item.
-- **Fulfillment, Business Response Behavior and Business Responsibilities**: Return one group per fulfillment method unless the platform sets `supports_multi_group` to `true`. Give each option a distinct title. Descriptions must add information without repeating the title or total. Check the platform profile named in `UCP-Agent` for `supports_multi_group`. The gateway does not forward that setting.
+- **Fulfillment, Business Response Behavior and Business Responsibilities**: Return one group per fulfillment method unless the platform sets `supports_multi_group` to `true`. Give each option a distinct title. Descriptions must add information without repeating the title or total. Read `supports_multi_group` from the profile identified by `Agent-Platform-Profile`. The gateway doesn't forward this setting.
 - **Order, Key Concepts**: Include every line item the order has ever contained, even after edits or exchanges.
-- **Order, Events; Message Signatures**: Send a signed event containing the full order when you create it and after every update. Retry failed deliveries. The gateway publishes the public keys in `protocols.ucp.signingKeys`. Your backend sends events to the `webhook_url` listed under the platform's order capability. See [Order events](#order-events).
+- **Order, Events; Message Signatures**: Send a signed event containing the full order when you create it and after every update. Retry failed deliveries. Save the `Agent-Platform-Profile` URL from `completeCheckout` with the order. Send events to the `webhook_url` in that profile. The gateway publishes the public keys in `protocols.ucp.signingKeys`. See [Order events](#order-events).
 
 <!-- support-record:end -->
 

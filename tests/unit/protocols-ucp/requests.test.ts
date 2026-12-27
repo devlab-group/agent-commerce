@@ -120,12 +120,22 @@ it.each([
 });
 
 describe('merchantHeaders', () => {
-  const identity = 'https://platform.example/ucp';
+  const caller = {
+    identityUrl: 'https://platform.example/ucp',
+    profileUrl: 'https://platform.example/ucp-2',
+  };
 
-  it("names the platform by its registered URL and ignores the caller's", () => {
-    expect(
-      merchantHeaders({ 'ucp-agent': 'profile="https://evil.example"', cookie: 'a=b' }, identity),
-    ).toEqual({ 'ucp-agent': 'profile="https://platform.example/ucp"' });
+  it("names the platform and its profile by their registered URLs and ignores the caller's", () => {
+    const sent = {
+      'ucp-agent': 'profile="https://evil.example"',
+      'agent-platform-profile': 'https://evil.example',
+      cookie: 'a=b',
+    };
+
+    expect(merchantHeaders(sent, caller)).toEqual({
+      'ucp-agent': 'profile="https://platform.example/ucp"',
+      'agent-platform-profile': 'https://platform.example/ucp-2',
+    });
   });
 
   it.each([
@@ -134,10 +144,10 @@ describe('merchantHeaders', () => {
     ['nothing', '', false],
     ['text outside ASCII', 'café', false],
   ])('forwards a language or request ID of %s: %s', (_label, value, kept) => {
-    const forwarded = merchantHeaders({ 'accept-language': value, 'request-id': value }, identity);
+    const forwarded = merchantHeaders({ 'accept-language': value, 'request-id': value }, caller);
 
-    expect(Object.keys(forwarded)).toEqual(
-      kept ? ['ucp-agent', 'accept-language', 'request-id'] : ['ucp-agent'],
+    expect([forwarded['accept-language'], forwarded['request-id']]).toEqual(
+      kept ? [value, value] : [undefined, undefined],
     );
   });
 });

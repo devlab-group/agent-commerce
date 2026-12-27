@@ -124,6 +124,7 @@ describe('an invalid setup serves no UCP at all', () => {
       },
     ],
     ['a resource that sets its own UCP-Agent', withHeader('UCP-Agent')],
+    ['a resource that sets its own profile header', withHeader('Agent-Platform-Profile')],
     [
       'a repeated API key',
       {

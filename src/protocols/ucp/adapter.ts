@@ -271,7 +271,7 @@ export class UcpProtocolAdapter implements HttpProtocolAdapter {
           input: input.input,
           protocol: 'ucp',
           receivedAt: context.clock.nowIso(),
-          backendHeaders: merchantHeaders(req.headers, caller.identityUrl),
+          backendHeaders: merchantHeaders(req.headers, caller),
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         })
         .then(
@@ -393,7 +393,7 @@ function resolveOperations(
     if (setsPlatformIdentity(resource)) {
       throw invalid(
         `operations.${operation}`,
-        'maps to a resource that sets UCP-Agent, which the gateway fills in for each platform',
+        'maps to a resource that sets UCP-Agent or Agent-Platform-Profile, which the gateway fills in for each platform',
       );
     }
     resolved.set(operation, resource);

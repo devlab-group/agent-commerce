@@ -118,7 +118,7 @@ export function validateUcpMapping(
     if (resource !== undefined && setsPlatformIdentity(resource)) {
       throw configInvalid(
         `resources.${resourceId}.backend.headers`,
-        `Resource "${resourceId}" implements UCP operation "${operation}" and must not set UCP-Agent - the gateway fills it in with the platform that called`,
+        `Resource "${resourceId}" implements UCP operation "${operation}" and must not set UCP-Agent or Agent-Platform-Profile - the gateway fills them in with the platform that called`,
         { resourceId },
       );
     }

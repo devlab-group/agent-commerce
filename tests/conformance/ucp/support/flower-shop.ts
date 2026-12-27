@@ -114,6 +114,8 @@ interface Checkout {
 
 interface Order {
   readonly owner: string;
+  // Send events to the webhook in the profile used at checkout completion
+  readonly profileUrl: string;
   document: Record<string, unknown> & { readonly id: string };
 }
 
@@ -386,9 +388,8 @@ export async function startFlowerShop(options: FlowerShopOptions): Promise<Flowe
   const closed = new AbortController();
 
   // Send the full order to the platform's webhook. Reuse the event ID and timestamp on retries
-  async function notify({ owner, document }: Order): Promise<void> {
-    const agent = /profile="([^"]+)"/.exec(owner)?.[1] ?? '';
-    const profile = (await (await fetch(agent, { signal: closed.signal })).json()) as {
+  async function notify({ profileUrl, document }: Order): Promise<void> {
+    const profile = (await (await fetch(profileUrl, { signal: closed.signal })).json()) as {
       ucp: { capabilities: Record<string, { config?: { webhook_url?: string } }[]> };
     };
     const [order] = profile.ucp.capabilities['dev.ucp.shopping.order'] ?? [];
@@ -464,7 +465,7 @@ export async function startFlowerShop(options: FlowerShopOptions): Promise<Flowe
     }));
   }
 
-  function complete(checkout: Checkout, { payment }: CheckoutRequest): Reply {
+  function complete(checkout: Checkout, { payment }: CheckoutRequest, profileUrl: string): Reply {
     const { isReady, destination, option, document } = price(checkout);
     const token = payment?.instruments?.[0]?.credential;
     if (!isReady || destination === undefined || option === undefined) return render(checkout);
@@ -477,6 +478,7 @@ export async function startFlowerShop(options: FlowerShopOptions): Promise<Flowe
     checkout.order = { id, permalink_url: `https://flowers.example/orders/${id}` };
     const order: Order = {
       owner: checkout.owner,
+      profileUrl,
       document: {
         ...checkout.order,
         checkout_id: checkout.id,
@@ -549,7 +551,9 @@ export async function startFlowerShop(options: FlowerShopOptions): Promise<Flowe
         error('not_allowed', `This checkout is ${checkout.status}.`, '$.status', 'unrecoverable'),
       );
     }
-    if (action === 'complete') return complete(checkout, request);
+    if (action === 'complete') {
+      return complete(checkout, request, String(headers['agent-platform-profile']));
+    }
     if (action === 'cancel') {
       checkout.status = 'canceled';
       return render(checkout);

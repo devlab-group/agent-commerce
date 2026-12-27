@@ -312,12 +312,15 @@ describe('protocols.ucp', () => {
     expect(error.message).toContain(message);
   });
 
-  it('refuses a mapped resource that sets UCP-Agent, whatever its case', () => {
-    const { backend, ...rest } = resource(['path']) as { backend: Raw };
-    const headers = { 'ucp-AGENT': 'profile="https://fixed.example/ucp"' };
-    const error = refusal(
-      withUcp(WITH_ORDERS, { ucp_order_get: { ...rest, backend: { ...backend, headers } } }),
-    );
-    expect(refusedPath(error)).toBe('resources.ucp_order_get.backend.headers');
-  });
+  it.each(['ucp-AGENT', 'agent-PLATFORM-profile'])(
+    'refuses a mapped resource that sets %s, whatever its case',
+    (name) => {
+      const { backend, ...rest } = resource(['path']) as { backend: Raw };
+      const headers = { [name]: 'https://fixed.example/ucp' };
+      const error = refusal(
+        withUcp(WITH_ORDERS, { ucp_order_get: { ...rest, backend: { ...backend, headers } } }),
+      );
+      expect(refusedPath(error)).toBe('resources.ucp_order_get.backend.headers');
+    },
+  );
 });

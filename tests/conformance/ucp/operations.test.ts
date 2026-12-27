@@ -209,7 +209,7 @@ describe('each operation reaches the merchant once and answers in UCP', () => {
 });
 
 describe('what the merchant is told about the platform', () => {
-  it("sends the platform's first registered profile, whichever one it named", async () => {
+  it("sends the platform's first registered profile, and the one it named", async () => {
     await start();
     await ucpFetch(stack, '/checkout-sessions/chk_1', { method: 'GET', profile: '/google-2' });
     await ucpFetch(stack, '/orders/order_123', { method: 'GET', platform: 'other' });
@@ -218,6 +218,10 @@ describe('what the merchant is told about the platform', () => {
     expect(stack.calls.map(({ headers }) => headers['ucp-agent'])).toEqual([
       expect.stringMatching(/^profile="http:\/\/127\.0\.0\.1:\d+\/google"$/),
       expect.stringMatching(/^profile="http:\/\/127\.0\.0\.1:\d+\/other"$/),
+    ]);
+    expect(stack.calls.map(({ headers }) => headers['agent-platform-profile'])).toEqual([
+      expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/google-2$/),
+      expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/other$/),
     ]);
   });
 

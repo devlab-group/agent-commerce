@@ -71,7 +71,8 @@ configured header overrides the same header forwarded by
 [ACP](protocols/acp.md#headers-sent-to-the-merchant) or
 [UCP](protocols/ucp.md#headers-sent-to-the-merchant). For UCP, you can override
 `Accept-Language` and `Request-Id`. The gateway rejects mappings that set
-`UCP-Agent`. You can't override the derived `Idempotency-Key`.
+`UCP-Agent` or `Agent-Platform-Profile`. The derived `Idempotency-Key` always
+takes precedence over a configured value.
 
 `payments` lists a paid resource's rails in default challenge order. The
 gateway builds offers for the enabled rails. The buyer selects a rail by
@@ -419,8 +420,9 @@ keys with private fields when loading the config.
 Map each operation to a different resource in `resources`. Each resource
 must list `ucp` in `expose`, use `pricing.type: free`, have no `payments`
 and accept the [input for its operation](protocols/ucp.md#operations).
-Leave `UCP-Agent` out of the backend headers. The gateway sets it to
-identify the caller by its first registered profile URL.
+Leave both [platform headers](protocols/ucp.md#headers-sent-to-the-merchant)
+out of `backend.headers`. The gateway sets `UCP-Agent` to identify the platform
+and `Agent-Platform-Profile` to identify the profile it used for this request.
 
 Use HTTPS for `merchant.publicBaseUrl` and all platform profile URLs. For
 local development, the gateway accepts HTTP on `localhost`, `127.0.0.1`
