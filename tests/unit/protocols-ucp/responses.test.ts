@@ -35,15 +35,18 @@ const respond = (operation: UcpOperation, backendStatus: number, body: unknown) 
   );
 
 describe('fromMerchantResponse', () => {
-  it.each<[UcpOperation, number]>([
-    ['createCheckout', 201],
-    ['createCheckout', 200],
-    ['getCheckout', 200],
-    ['updateCheckout', 200],
-    ['completeCheckout', 200],
-    ['cancelCheckout', 200],
-  ])('relays a %s checkout on the merchant status %i', (operation, status) => {
-    expect(respond(operation, status, CHECKOUT)).toEqual({
+  // Only a successful createCheckout returns 201 to the platform
+  it.each<[UcpOperation, number, number]>([
+    ['createCheckout', 201, 201],
+    ['createCheckout', 200, 201],
+    ['getCheckout', 200, 200],
+    ['updateCheckout', 200, 200],
+    ['updateCheckout', 201, 200],
+    ['completeCheckout', 200, 200],
+    ['completeCheckout', 201, 200],
+    ['cancelCheckout', 200, 200],
+  ])('relays a %s checkout on the merchant status %i as %i', (operation, backend, status) => {
+    expect(respond(operation, backend, CHECKOUT)).toEqual({
       answer: {
         status,
         body: { ...CHECKOUT, ucp: { ...UCP, payment_handlers: CONFIGURED } },
@@ -68,6 +71,32 @@ describe('fromMerchantResponse', () => {
     expect(answer.body).toEqual({ ...CHECKOUT, ucp: { ...UCP, payment_handlers: {} } });
   });
 
+  it('removes credentials from the payment handlers the merchant wrote', () => {
+    const handler = { id: 'own', version: '2026-01-11' };
+    const { answer } = respond('getCheckout', 200, {
+      ...CHECKOUT,
+      ucp: {
+        payment_handlers: {
+          'com.shop.pay': [
+            {
+              ...handler,
+              credential: 'secret',
+              config: { mode: 'live', credential: { token: 't' } },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(answer.body).toEqual({
+      ...CHECKOUT,
+      ucp: {
+        ...UCP,
+        payment_handlers: { 'com.shop.pay': [{ ...handler, config: { mode: 'live' } }] },
+      },
+    });
+  });
+
   it('writes no payment handlers into an order', () => {
     const { answer } = respond('getOrder', 200, { ...ORDER, ucp: { payment_handlers: {} } });
 
@@ -78,6 +107,7 @@ describe('fromMerchantResponse', () => {
     ['createCheckout', 201],
     ['createCheckout', 200],
     ['completeCheckout', 200],
+    ['completeCheckout', 201],
     ['getOrder', 200],
   ])('answers 200 for an error envelope on %s (merchant status %i)', (operation, status) => {
     const { answer, claim } = respond(operation, status, {
@@ -94,11 +124,11 @@ describe('fromMerchantResponse', () => {
 
   it.each<[string, UcpOperation, number, unknown, object]>([
     [
-      'a 201 for an update',
-      'updateCheckout',
-      201,
+      'a 202, which leaves the outcome open',
+      'completeCheckout',
+      202,
       CHECKOUT,
-      { reason: 'unexpected-backend-status', backendStatus: 201 },
+      { reason: 'unexpected-backend-status', backendStatus: 202 },
     ],
     [
       'a 204',
@@ -212,18 +242,25 @@ const failed = (operation: UcpOperation, error: CommerceError) =>
   fromMerchantError(operation, error, UCP);
 
 describe('fromMerchantError', () => {
-  it.each([
-    [404, 'not_found'],
-    [410, 'not_found'],
-    [409, 'conflict'],
-  ])('turns a merchant %i into a 200 with a %s message', (status, code) => {
-    const { answer, claim } = failed('getOrder', merchantStatus(status));
+  // UCP defines `unrecoverable` as "No resource exists to act on". Using it
+  // for an existing checkout could prompt a duplicate purchase.
+  it.each<[number, UcpOperation, string, string]>([
+    [404, 'getOrder', 'not_found', 'unrecoverable'],
+    [410, 'getOrder', 'not_found', 'unrecoverable'],
+    [403, 'getOrder', 'unauthorized', 'unrecoverable'],
+    [403, 'getCheckout', 'unauthorized', 'unrecoverable'],
+    [409, 'createCheckout', 'conflict', 'unrecoverable'],
+    [409, 'updateCheckout', 'conflict', 'recoverable'],
+    [409, 'completeCheckout', 'conflict', 'recoverable'],
+    [409, 'cancelCheckout', 'conflict', 'recoverable'],
+  ])('turns a merchant %i on %s into a 200 with %s, %s', (status, operation, code, severity) => {
+    const { answer, claim } = failed(operation, merchantStatus(status));
 
     expect(answer).toEqual({
       status: 200,
       body: {
         ucp: { ...UCP, status: 'error' },
-        messages: [{ type: 'error', code, content: expect.any(String), severity: 'unrecoverable' }],
+        messages: [{ type: 'error', code, content: expect.any(String), severity }],
       },
     });
     expect(validateUcpDocument('errorResponse', answer.body)).toBeUndefined();
@@ -239,7 +276,7 @@ describe('fromMerchantError', () => {
 
   it.each([
     ['a merchant 401', merchantStatus(401)],
-    ['a merchant 403', merchantStatus(403)],
+    ['a merchant 403 on a change', merchantStatus(403)],
     ['a merchant 405', merchantStatus(405)],
     ['a merchant 500', merchantStatus(500)],
     ['a merchant 503 on a change', merchantStatus(503)],
@@ -301,7 +338,7 @@ describe('fromMerchantError', () => {
   });
 
   it('never repeats the merchant body or an internal message', () => {
-    for (const status of [400, 401, 404, 409, 429, 500, 503]) {
+    for (const status of [400, 401, 403, 404, 409, 429, 500, 503]) {
       const { answer } = failed('getCheckout', merchantStatus(status));
 
       expect(JSON.stringify(answer)).not.toMatch(/merchant secret|Backend responded/);

@@ -33,6 +33,9 @@ Call `createUcpAdapter(options)` and pass the resulting adapter to
 Map each checkout operation to a separate resource. To offer order retrieval,
 also map `getOrder` and configure public signing keys.
 
+Your backend can return HTTP 200 or 201 on success. The gateway returns 201
+for a newly created checkout and 200 for other successful operations.
+
 `path.id` holds the checkout or order ID. Where shown, `body` contains the
 UCP request document. Encode any `/` in an ID as `%2F`. For `gid://` checkout
 IDs, [Google](https://developers.google.com/merchant/ucp/implementation/2026-04-08/native-checkout-api)
@@ -194,9 +197,17 @@ is missing or invalid. A merchant 503 on a checkout change becomes
 
 UCP reports business errors in the `messages` array of an HTTP 200 response.
 The gateway passes through the merchant's UCP messages and discards HTTP
-error bodies. It maps a merchant 404 or 410 to `not_found` and a 409 to
-`conflict`. If either profile lacks the required capability, the gateway
-returns `capabilities_incompatible`.
+error bodies. It maps a merchant 404 or 410 to `not_found`, a 409 to
+`conflict` and a 403 on GET to `unauthorized`. If either profile lacks the
+required capability, the gateway returns `capabilities_incompatible`.
+
+A merchant 403 on a checkout change leaves the outcome unknown. The gateway
+returns `500 merchant_error`.
+
+For a merchant 409, the gateway marks `conflict` as `unrecoverable` on
+`createCheckout` and `recoverable` on all other operations. If the checkout
+already exists, read it before retrying. Starting over could duplicate an
+order.
 
 ## Order events
 
@@ -304,10 +315,10 @@ until their cached profiles expire.
 <!-- support-record:begin obligations -->
 
 - **Checkout REST, Transport Security; Overview, Hosting**: Serve the business profile and all UCP routes over HTTPS with TLS 1.3 or later. The gateway listens on HTTP, so terminate TLS in front of it.
-- **Order, Authorization**: Check `UCP-Agent` before granting access. A platform may read or change only its own checkouts and retrieve only orders it originated. The gateway authenticates the platform and sends its first registered profile URL to your backend in `UCP-Agent`.
+- **Order, Authorization**: Check `UCP-Agent` before granting access. A platform may read or change only its own checkouts and retrieve only orders it originated. The gateway authenticates the platform and puts its first registered profile URL in `UCP-Agent`. If the checkout or order belongs to another platform, return 404. For GET requests, you can also return 403.
 - **Checkout, Rendering Contract and Sub-Lines; Order, Operations**: Return the full checkout or order on success. Use integers in minor currency units. Include exactly one `subtotal` and one `total`. Add `display_text` for any total type UCP doesn't define. If a total has `lines`, their amounts must add up to that total. The gateway fills in `ucp` and validates the result against the bundled schemas. If the amounts disagree, it logs a warning and still returns the checkout.
 - **`ucp_request` marks in the checkout schema**: Ignore platform values for fields you control, such as `id`, `status` and `totals`. The gateway passes these fields through to your backend.
-- **Checkout REST, Business Outcomes**: Return 201 when you create a checkout and 200 for other successful operations. Report business errors such as an out-of-stock item with HTTP 200 and a `messages` array. The gateway replaces merchant 404, 409 and 410 responses with a generic UCP message and HTTP 200. It never forwards an HTTP error body.
+- **Checkout REST, Business Outcomes**: Return HTTP 200 or 201 on success. For business errors such as an out-of-stock item, return HTTP 200 with a `messages` array. The platform receives 201 for a newly created checkout and 200 for other successful operations. The gateway converts 404, 409 and 410 responses to HTTP 200 with a generic UCP message. It handles 403 the same way on GET only. It never forwards HTTP error bodies.
 - **Checkout, Continue URL and Guidelines**: When `status` is `requires_escalation`, supply an absolute HTTPS `continue_url` and at least one message with severity `requires_buyer_input` or `requires_buyer_review`. If a checkout passes schema validation but fails these checks, the gateway logs a warning and returns it.
 - **Checkout, Eligibility Verification at Completion; Discount, Eligibility Claims**: Before completing checkout, verify every accepted `context.eligibility` claim the platform hasn't withdrawn. If verification fails, return `eligibility_invalid` with severity `recoverable`. Unknown or inapplicable claims must never block checkout.
 - **Checkout, Context; Overview, Attribution**: Treat `context` as a hint. Enforce policies such as export controls using the final transaction data. Keep `attribution` from affecting the response or negotiation.

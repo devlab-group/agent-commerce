@@ -204,7 +204,9 @@ describe('after a failure', () => {
     const retry = await complete(stack);
 
     expect(first.status).toBe(200);
-    expect(first.body['messages']).toEqual([expect.objectContaining({ code: 'conflict' })]);
+    expect(first.body['messages']).toEqual([
+      expect.objectContaining({ code: 'conflict', severity: 'recoverable' }),
+    ]);
     expect(retry.body).toEqual(first.body);
     expect(stack.calls).toHaveLength(1);
   });

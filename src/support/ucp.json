@@ -145,7 +145,7 @@
     {
       "requirement": "Check `UCP-Agent` before granting access. A platform may read or change only its own checkouts and retrieve only orders it originated.",
       "spec": "Order, Authorization",
-      "note": "The gateway authenticates the platform and sends its first registered profile URL to your backend in `UCP-Agent`."
+      "note": "The gateway authenticates the platform and puts its first registered profile URL in `UCP-Agent`. If the checkout or order belongs to another platform, return 404. For GET requests, you can also return 403."
     },
     {
       "requirement": "Return the full checkout or order on success. Use integers in minor currency units. Include exactly one `subtotal` and one `total`. Add `display_text` for any total type UCP doesn't define. If a total has `lines`, their amounts must add up to that total.",
@@ -158,9 +158,9 @@
       "note": "The gateway passes these fields through to your backend."
     },
     {
-      "requirement": "Return 201 when you create a checkout and 200 for other successful operations. Report business errors such as an out-of-stock item with HTTP 200 and a `messages` array.",
+      "requirement": "Return HTTP 200 or 201 on success. For business errors such as an out-of-stock item, return HTTP 200 with a `messages` array.",
       "spec": "Checkout REST, Business Outcomes",
-      "note": "The gateway replaces merchant 404, 409 and 410 responses with a generic UCP message and HTTP 200. It never forwards an HTTP error body."
+      "note": "The platform receives 201 for a newly created checkout and 200 for other successful operations. The gateway converts 404, 409 and 410 responses to HTTP 200 with a generic UCP message. It handles 403 the same way on GET only. It never forwards HTTP error bodies."
     },
     {
       "requirement": "When `status` is `requires_escalation`, supply an absolute HTTPS `continue_url` and at least one message with severity `requires_buyer_input` or `requires_buyer_review`.",

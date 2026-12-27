@@ -51,14 +51,14 @@ export function fromMerchantResponse(
   });
 
   const { backendStatus, body } = response;
-  if (backendStatus !== 200 && !(backendStatus === 201 && operation === 'createCheckout')) {
+  // Accept 200 or 201 for any operation since the buyer may already have paid
+  if (backendStatus !== 200 && backendStatus !== 201) {
     return refuse('unexpected-backend-status', { backendStatus });
   }
   if (!isRecord(body)) return refuse('backend-response-not-a-json-object');
 
-  const { ucp, ...rest } = body;
+  const { ucp, ...content } = withoutCredentials(body);
   const merchant = isRecord(ucp) ? ucp : {};
-  const content = withoutCredentials(rest);
   const invalid = (failure: { readonly path?: string; readonly code: string }) =>
     refuse('backend-response-not-ucp', { path: failure.path ?? '$', keyword: failure.code });
 
@@ -89,7 +89,8 @@ export function fromMerchantResponse(
   if (failure !== undefined) return invalid(failure);
   const unmet = unmetRules(document);
   return {
-    answer: { status: backendStatus, body: document },
+    // The platform expects the status defined by the operation
+    answer: { status: operation === 'createCheckout' ? 201 : 200, body: document },
     claim: 'completed',
     ...(unmet.length > 0 ? { problem: { reason: 'breaks-ucp-rule', rules: unmet } } : {}),
   };
@@ -104,22 +105,40 @@ export function fromMerchantError(
   if (merchantDidNotAct(error)) return { answer: untouchedAnswer(error), claim: 'released' };
 
   const completed = (answer: UcpAnswer): UcpAttempt => ({ answer, claim: 'completed' });
+  const isRead = UCP_OPERATIONS[operation].method === 'GET';
   switch (error.code === 'BACKEND_ERROR' ? error.details?.['status'] : undefined) {
     case 400:
     case 422:
       return completed(
         ucpRefusal(400, 'invalid_request', 'The merchant rejected this request as invalid.'),
       );
+    case 403:
+      if (!isRead) break;
+      return completed(
+        businessError(ucp, 'unauthorized', 'Not authorized to access this resource.'),
+      );
     case 404:
     case 410:
       return completed(businessError(ucp, 'not_found', 'The merchant has no such resource.'));
     case 409:
+      if (operation === 'createCheckout') {
+        return completed(
+          businessError(ucp, 'conflict', 'The merchant could not create this checkout.'),
+        );
+      }
+      // An `unrecoverable` conflict could prompt a new checkout and a second
+      // charge if the original checkout already succeeded
       return completed(
-        businessError(ucp, 'conflict', 'The current state does not allow this operation.'),
+        businessError(
+          ucp,
+          'conflict',
+          'The current state does not allow this operation. Read the checkout before trying again.',
+          'recoverable',
+        ),
       );
     case 503:
       // A 503 is safe to retry on reads. A checkout change may already have taken effect
-      if (UCP_OPERATIONS[operation].method !== 'GET') break;
+      if (!isRead) break;
       return {
         answer: ucpUnavailable(
           'The merchant is temporarily unavailable.',
@@ -148,20 +167,25 @@ function untouchedAnswer(error: CommerceError): UcpAnswer {
 }
 
 // UCP reports business errors in the `messages` array of an HTTP 200 response
-function businessError(ucp: UcpField, code: string, content: string): UcpAnswer {
+function businessError(
+  ucp: UcpField,
+  code: string,
+  content: string,
+  severity: 'recoverable' | 'unrecoverable' = 'unrecoverable',
+): UcpAnswer {
   return {
     status: 200,
     body: {
       ucp: { ...ucp, status: 'error' },
-      messages: [{ type: 'error', code, content, severity: 'unrecoverable' }],
+      messages: [{ type: 'error', code, content, severity }],
     },
   };
 }
 
 /**
  * UCP forbids returning `payment.instruments[].credential` to the platform.
- * Remove `credential` at every depth in case the merchant includes a copy
- * of the instrument elsewhere in the response.
+ * Strip every `credential` field because the merchant may also include
+ * payment details under `ucp.payment_handlers` or elsewhere in the response.
  */
 function withoutCredentials(value: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(
