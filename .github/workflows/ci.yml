@@ -222,8 +222,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: tests/ucp-suite/uv.lock
       # The suite's repository ignores its lockfile. Use ours, and fail if it no
-      # longer matches the suite's pyproject.toml.
-      - run: cp ../tests/ucp-suite/uv.lock . && uv sync --locked
+      # longer matches the suite's pyproject.toml. Raise the suite's Python floor
+      # first: dnspython has no patched release for Python 3.10.
+      - run: |
+          sed -i 's/^requires-python = .*/requires-python = ">=3.11"/' pyproject.toml
+          cp ../tests/ucp-suite/uv.lock .
+          uv sync --locked
         working-directory: ucp-conformance
       # The suite calls a local proxy that supplies the platform API key.
       # serve.ts starts the proxy, gateway and stub merchant on loopback.

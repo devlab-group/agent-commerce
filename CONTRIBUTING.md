@@ -98,12 +98,16 @@ Replace `<this repository>` and `<suite checkout>` with absolute paths.
 Run the comparison even if pytest exits with a nonzero status.
 
 The suite's repository has no lockfile. `tests/ucp-suite/uv.lock` pins its
-Python packages instead. If `uv sync --locked` fails after you change the
-pinned commit, run `uv lock` in the suite checkout and copy the result back.
+Python packages instead. The lockfile needs Python 3.11 or later, because
+`dnspython` has no patched release for 3.10. The `sed` command below raises the
+suite's minimum version to match. If `uv sync --locked` fails after you change
+the pinned commit, run `uv lock` in the suite checkout after `sed` and copy the
+result back.
 
 ```bash
 SIMULATION_SECRET=local npx tsx tests/ucp-suite/serve.ts &
 # in the suite checkout
+sed -i.bak 's/^requires-python = .*/requires-python = ">=3.11"/' pyproject.toml
 cp <this repository>/tests/ucp-suite/uv.lock .
 uv sync --locked
 SERVER_URL=http://localhost:8180 SIMULATION_SECRET=local \
