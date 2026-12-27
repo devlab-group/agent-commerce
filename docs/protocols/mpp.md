@@ -67,10 +67,10 @@ with reason `challenge_already_used`. For the same payer, the gateway learns
 this from the facilitator's reason or the token's `authorizationState` (or
 reports the facilitator's reason under `verification-failed` when neither shows
 it, including when that read fails). To prevent a second payer from settling the
-same challenge, the pipeline also claims each verified challenge ID until its
-expiry — persisted in the receipt store when it supports idempotency claims, or
-in memory otherwise — and refuses any other payer with 402 `invalid-challenge`
-(`challenge_already_used`) before settlement.
+same challenge, the pipeline also claims each verified challenge ID for 10
+minutes past its expiry — persisted in the receipt store when it supports
+idempotency claims, or in memory otherwise — and refuses any other payer with
+402 `invalid-challenge` (`challenge_already_used`) before settlement.
 
 Terminate TLS in front of deployed MPP endpoints. The core draft forbids
 issuing challenges over plain HTTP.

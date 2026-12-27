@@ -22,7 +22,6 @@ import { REUSE_REJECTED_AUTHORIZATION_METADATA_KEY } from '../settlement-order';
 import { type AuthorizeAndReserve, resolveAuthorizationProviders } from './authorization';
 import { isFinishedAttempt, replayError, retryChallenge } from './challenge';
 import {
-  type AdmittedChallengeClaim,
   type ChallengeClaimOutcome,
   createChallengeClaimGate,
   readChallengeClaim,
@@ -276,7 +275,6 @@ export function createPaymentAdmission(
       );
 
       const challengeClaim = readChallengeClaim(verification);
-      let challengeReservation: AdmittedChallengeClaim | undefined;
       if (challengeClaim !== undefined) {
         let claimed: ChallengeClaimOutcome;
         try {
@@ -300,7 +298,7 @@ export function createPaymentAdmission(
           );
           throw mapped;
         }
-        if (claimed.kind === 'conflict') {
+        if (claimed === 'conflict') {
           await hold?.finalize('release');
           await safeEmit(
             buildEvent(flow, {
@@ -318,7 +316,6 @@ export function createPaymentAdmission(
             ...retryChallenge(requirement, challengeClaim.reason),
           });
         }
-        challengeReservation = claimed;
       }
 
       try {
@@ -349,7 +346,6 @@ export function createPaymentAdmission(
         flow.journaled =
           attempt.transactionId === flow.transactionId &&
           options.store.recordTransactionStep !== undefined;
-        await challengeReservation?.commit();
       } catch (error) {
         // Preserve CommerceError codes, including PAYMENT_REPLAYED; map untyped
         // storage failures to STORAGE_ERROR
@@ -358,11 +354,6 @@ export function createPaymentAdmission(
           'STORAGE_ERROR',
           'Payment attempt could not be recorded',
         );
-        if (mapped.code === 'PAYMENT_REPLAYED') {
-          await challengeReservation?.commit();
-        } else {
-          await challengeReservation?.release();
-        }
         await hold?.finalize('release');
         await safeEmit(
           buildEvent(flow, {

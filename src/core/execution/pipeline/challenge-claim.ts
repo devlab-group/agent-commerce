@@ -20,6 +20,13 @@ export const CHALLENGE_CLAIM_METADATA_KEY = 'challengeClaim';
  */
 export const CHALLENGE_CLAIM_ENDPOINT_PREFIX = 'challenge:';
 
+/**
+ * Keep claimed challenges past their stated expiry so a second payer who passed
+ * `verify()` just before expiry with a later `validBefore` cannot settle after
+ * the first payer's claim expires during the facilitator call.
+ */
+export const CHALLENGE_CLAIM_GRACE_MS = 10 * 60 * 1000;
+
 export interface ChallengeClaim {
   /** Opaque, fixed-length identifier for one single-use challenge (never a secret) */
   readonly key: string;
@@ -29,15 +36,7 @@ export interface ChallengeClaim {
   readonly reason: string;
 }
 
-export interface AdmittedChallengeClaim {
-  readonly kind: 'admitted';
-  /** Mark a newly claimed challenge completed so it expires cleanly at `expiresAt` */
-  readonly commit: () => Promise<void>;
-  /** Release a newly claimed challenge when payment reservation failed without replay */
-  readonly release: () => Promise<void>;
-}
-
-export type ChallengeClaimOutcome = { readonly kind: 'conflict' } | AdmittedChallengeClaim;
+export type ChallengeClaimOutcome = 'admitted' | 'conflict';
 
 export interface ChallengeClaimGate {
   readonly reserve: (
@@ -64,8 +63,6 @@ export function readChallengeClaim(result: PaymentResult): ChallengeClaim | unde
   return { key, expiresAt, reason };
 }
 
-const noop = async (): Promise<void> => {};
-
 interface MemoryClaim {
   readonly fingerprint: string;
   readonly expiresAtMs: number;
@@ -75,13 +72,13 @@ interface MemoryClaim {
  * Atomically claim a single-use challenge for `replayKey`.
  *
  * Uses the receipt store's `idempotency_claims` table when available so claims
- * survive restarts and expire at `claim.expiresAt`. Falls back to an in-memory
- * map for minimal stores that omit `idempotency_claims`.
- *
- * A different `replayKey` (e.g. a second payer signing the same challenge)
- * returns `conflict`. The same `replayKey` returns `admitted` without owning
- * the claim so the downstream `reservePaymentAttempt` keeps its exact
- * same-payer replay handling.
+ * survive restarts and expire cleanly `CHALLENGE_CLAIM_GRACE_MS` past
+ * `claim.expiresAt`. Newly reserved claims are marked `completed` immediately
+ * and never released: the same `replayKey` is always admitted (so the original
+ * payer can still retry after a transient storage error), while no crash or
+ * parallel storage error can leave a non-expiring `in_flight` row or clear a
+ * claim another request relies on. Falls back to an in-memory map for minimal
+ * stores that omit `idempotency_claims`.
  */
 export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGate {
   const { options } = ctx;
@@ -95,6 +92,7 @@ export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGa
 
   return {
     async reserve(provider, claim, replayKey): Promise<ChallengeClaimOutcome> {
+      const expiresAtMs = Date.parse(claim.expiresAt) + CHALLENGE_CLAIM_GRACE_MS;
       const { store } = options;
       if (hasMethodGroup(store, 'idempotency_claims')) {
         const scope: IdempotencyScope = {
@@ -102,39 +100,27 @@ export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGa
           endpoint: `${CHALLENGE_CLAIM_ENDPOINT_PREFIX}${provider}`,
           key: claim.key,
         };
-        const claimed = await store.claimIdempotencyKey(scope, replayKey, claim.expiresAt);
-        if (claimed.kind === 'conflict') return { kind: 'conflict' };
-        if (claimed.kind !== 'reserved') {
-          // Same replayKey already claimed this challenge; leave its claim intact
-          return { kind: 'admitted', commit: noop, release: noop };
+        const claimed = await store.claimIdempotencyKey(
+          scope,
+          replayKey,
+          new Date(expiresAtMs).toISOString(),
+        );
+        if (claimed.kind === 'conflict') return 'conflict';
+        if (claimed.kind === 'reserved') {
+          try {
+            await store.updateIdempotencyKey(scope, {
+              kind: 'completed',
+              status: 200,
+              body: null,
+            });
+          } catch (error) {
+            options.logger.error(
+              { err: describeError(error), provider },
+              'Failed to finalize single-use challenge claim',
+            );
+          }
         }
-        return {
-          kind: 'admitted',
-          async commit() {
-            try {
-              await store.updateIdempotencyKey(scope, {
-                kind: 'completed',
-                status: 200,
-                body: null,
-              });
-            } catch (error) {
-              options.logger.error(
-                { err: describeError(error), provider },
-                'Failed to finalize single-use challenge claim',
-              );
-            }
-          },
-          async release() {
-            try {
-              await store.updateIdempotencyKey(scope, { kind: 'released' });
-            } catch (error) {
-              options.logger.error(
-                { err: describeError(error), provider },
-                'Failed to release single-use challenge claim',
-              );
-            }
-          },
-        };
+        return 'admitted';
       }
 
       const nowMs = options.clock.now().getTime();
@@ -142,17 +128,10 @@ export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGa
       const mapKey = `${provider}\0${claim.key}`;
       const existing = memory.get(mapKey);
       if (existing !== undefined) {
-        if (existing.fingerprint !== replayKey) return { kind: 'conflict' };
-        return { kind: 'admitted', commit: noop, release: noop };
+        return existing.fingerprint === replayKey ? 'admitted' : 'conflict';
       }
-      memory.set(mapKey, { fingerprint: replayKey, expiresAtMs: Date.parse(claim.expiresAt) });
-      return {
-        kind: 'admitted',
-        commit: noop,
-        async release() {
-          if (memory.get(mapKey)?.fingerprint === replayKey) memory.delete(mapKey);
-        },
-      };
+      memory.set(mapKey, { fingerprint: replayKey, expiresAtMs });
+      return 'admitted';
     },
   };
 }

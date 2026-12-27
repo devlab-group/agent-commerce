@@ -844,6 +844,31 @@ describe('MPP verify', () => {
       },
     );
 
+    it('refuses a challenge with an unknown key in opaque', async () => {
+      const extraOpaque = Challenge.fromMethod(Methods.charge, {
+        secretKey: SECRET,
+        realm: 'gateway.test',
+        expires: new Date(Date.now() + 300_000),
+        meta: { resource: 'market_report', extra: 'unexpected' },
+        request: {
+          amount: '0.01',
+          currency: ASSET,
+          recipient,
+          chainId: 31337,
+          decimals: 6,
+          credentialTypes: ['authorization'],
+          permit2Address: PERMIT2_ADDRESS,
+        },
+      });
+      const provider = makeProvider();
+      const result = await verifyWith(
+        provider,
+        await requirementFor(provider),
+        await signedCredential(extraOpaque),
+      );
+      expect(result).toMatchObject({ status: 'rejected', rejectionReason: 'wrong_resource' });
+    });
+
     it('refuses a challenge once its expiry has passed', async () => {
       const clock = movableClock();
       const provider = makeProvider({ clock, challengeTtlSeconds: 60 });

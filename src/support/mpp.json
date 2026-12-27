@@ -136,7 +136,7 @@
   ],
   "gaps": [
     {
-      "requirement": "Each challenge id is single-use (charge intent); two payers can each settle against one challenge",
+      "requirement": "Each challenge id is single-use (charge intent)",
       "state": "closed"
     },
     {

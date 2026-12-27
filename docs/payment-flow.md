@@ -199,6 +199,10 @@ rollback. The gateway records a `settled` payment attempt and a
    A rejected x402 attempt settled nothing: the backend failed, settlement was
    refused or the facilitator never submitted it. The same authorization can
    reserve it again. MPP keeps the 402: a credential is single-use per challenge.
+   MPP also claims each verified challenge ID across payers before replay
+   reservation (retained for 10 minutes past challenge expiry, persisted in the
+   receipt store's `idempotency_keys` table when supported or in memory
+   otherwise) so a second payer cannot settle the same challenge either.
 
 Because the key comes from the authorization rather than the request, replaying
 it against another request still collides.

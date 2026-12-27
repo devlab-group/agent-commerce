@@ -15,18 +15,31 @@ import { charge as clientCharge } from 'mppx/evm/client';
 import type { LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAp2AuthorizationProvider } from '../../src/authorization/ap2';
+import { AP2_CHECKOUT_PROFILE } from '../../src/authorization/ap2/constants';
+import { computeInputHash } from '../../src/authorization/ap2/profile';
 import type { GatewayConfig } from '../../src/config';
 import {
+  AUTHORIZATION_HEADER,
+  type AuthorizationProvider,
   type BackendExecutor,
+  type Clock,
   PAYMENT_HEADER,
   PAYMENT_INPUT_FIELD,
   type ReceiptStore,
 } from '../../src/core';
+import { CHALLENGE_CLAIM_GRACE_MS } from '../../src/core/execution/pipeline/challenge-claim';
 import { createGateway, type GatewayInstance } from '../../src/gateway';
 import { createMppPaymentProvider, type MppProviderOptions } from '../../src/payments/mpp/provider';
 import { createA2aAdapter } from '../../src/protocols/a2a';
 import { createMcpAdapter } from '../../src/protocols/mcp';
 import { createSqliteReceiptStore } from '../../src/storage/receipts';
+import {
+  checkoutPayload,
+  createParties,
+  mintMandate,
+  signCheckoutJwt,
+} from '../unit/authorization-ap2/fixtures';
 import { createFakeStore } from '../unit/gateway/helpers';
 
 const SETTLED_TX = `0x${'ab'.repeat(32)}`;
@@ -106,10 +119,19 @@ async function startGateway(
   store: ReceiptStore = createFakeStore(),
   backendExecutor: BackendExecutor = backend,
   mpp: Partial<MppProviderOptions> = {},
+  extra: {
+    readonly clock?: Clock;
+    readonly config?: GatewayConfig;
+    readonly authorizationProviders?: readonly AuthorizationProvider[];
+  } = {},
 ): Promise<GatewayInstance> {
   gateway = await createGateway({
-    config: config(),
+    config: extra.config ?? config(),
     store,
+    ...(extra.clock !== undefined ? { clock: extra.clock } : {}),
+    ...(extra.authorizationProviders !== undefined
+      ? { authorizationProviders: extra.authorizationProviders }
+      : {}),
     paymentProviders: [
       createMppPaymentProvider({
         network: 'eip155:31337',
@@ -125,6 +147,7 @@ async function startGateway(
           url: 'https://facilitator.example.com',
           auth: { type: 'none' },
         },
+        ...(extra.clock !== undefined ? { clock: extra.clock } : {}),
         ...mpp,
       }),
     ],
@@ -737,6 +760,213 @@ describe('single-use MPP challenges across payers', () => {
       expect(facilitator.settle).not.toHaveBeenCalled();
     } finally {
       await base.close();
+    }
+  });
+
+  it.each(['sqlite', 'memory'] as const)(
+    'retains the claim past challenge expiry during the grace window (%s)',
+    async (mode) => {
+      let nowMs = Date.now();
+      const clock: Clock = {
+        now: () => new Date(nowMs),
+        nowIso: () => new Date(nowMs).toISOString(),
+        monotonicMs: () => nowMs,
+      };
+      const sqlite =
+        mode === 'sqlite' ? createSqliteReceiptStore({ path: ':memory:', clock }) : undefined;
+      await sqlite?.init();
+      const store: ReceiptStore = sqlite ?? createFakeStore();
+      try {
+        const gw = await startGateway(store, backend, { challengeTtlSeconds: 60 }, { clock });
+        const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+        const firstCred = await credentialFor(challengeHeader, buyer);
+        const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+        expect((await invokeHttp(gw, { authorization: firstCred })).statusCode).toBe(200);
+
+        // Payer B submits just before challenge expiry; the clock crosses expiresAt
+        // during facilitator.verify() before the claim check runs.
+        nowMs += 59_000;
+        facilitator.verify.mockImplementationOnce(async () => {
+          nowMs += 5_000;
+          return { isValid: true };
+        });
+
+        const second = await invokeHttp(gw, { authorization: secondCred });
+        expect(second.statusCode).toBe(402);
+        expect(second.json()).toMatchObject({
+          type: 'https://paymentauth.org/problems/invalid-challenge',
+          code: 'PAYMENT_INVALID',
+          details: { reason: 'challenge_already_used' },
+        });
+        expect(facilitator.settle).toHaveBeenCalledTimes(1);
+
+        // Still held just before the 10-minute grace window ends
+        nowMs += CHALLENGE_CLAIM_GRACE_MS - 10_000;
+        // Sanity: verify() rejects directly once past expiresAt
+        const expired = await invokeHttp(gw, { authorization: secondCred });
+        expect(expired.statusCode).toBe(402);
+        expect(expired.json()).toMatchObject({
+          code: 'PAYMENT_INVALID',
+          details: { reason: 'challenge_expired' },
+        });
+      } finally {
+        await sqlite?.close();
+      }
+    },
+  );
+
+  it('keeps the challenge claimed as completed when reservePaymentAttempt hits a storage error', async () => {
+    const base = createSqliteReceiptStore({ path: ':memory:' });
+    await base.init();
+    let failFirstReserve = true;
+    const flaky: ReceiptStore = {
+      ...base,
+      reservePaymentAttempt: async (reservation) => {
+        if (failFirstReserve) {
+          failFirstReserve = false;
+          throw new Error('transient sqlite busy');
+        }
+        return base.reservePaymentAttempt(reservation);
+      },
+    };
+    try {
+      const gw = await startGateway(flaky);
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+      // First payer's claim is persisted as completed even though payment reservation threw
+      const failed = await invokeHttp(gw, { authorization: firstCred });
+      expect(failed.statusCode).toBe(500);
+      expect(failed.json()).toMatchObject({ code: 'STORAGE_ERROR' });
+      expect(facilitator.settle).not.toHaveBeenCalled();
+
+      // Claim is completed immediately, never left as an unresolved or non-expiring in_flight row
+      expect(await base.recoverIdempotencyKeys({ release: false })).toBe(0);
+      const summary = await base.summary({ orphanHoldMinAgeMs: 0 });
+      expect(summary.unresolvedIdempotencyKeys).toBe(0);
+      expect(summary.unresolvedPaymentKeys).toBe(0);
+
+      // A second payer is still refused without settling
+      const second = await invokeHttp(gw, { authorization: secondCred });
+      expect(second.statusCode).toBe(402);
+      expect(second.json()).toMatchObject({
+        type: 'https://paymentauth.org/problems/invalid-challenge',
+        code: 'PAYMENT_INVALID',
+        details: { reason: 'challenge_already_used' },
+      });
+      expect(facilitator.settle).not.toHaveBeenCalled();
+
+      // The original payer can still retry and succeed once storage recovers
+      const retried = await invokeHttp(gw, { authorization: firstCred });
+      expect(retried.statusCode).toBe(200);
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    } finally {
+      await base.close();
+    }
+  });
+
+  it('releases the refused second payer AP2 mandate so it remains usable on a fresh challenge', async () => {
+    const parties = await createParties();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    const ap2 = createAp2AuthorizationProvider({
+      config: {
+        enabled: true,
+        specVersion: '0.2.0',
+        mode: 'direct',
+        trust: {
+          mandateIssuers: parties.mandateIssuers,
+          checkoutIssuers: parties.checkoutIssuers,
+        },
+        clockSkewSeconds: 60,
+        replay: { path: ':memory:' },
+      },
+      store,
+    });
+    const gatedConfig: GatewayConfig = {
+      ...config(),
+      resources: config().resources.map((res) => ({
+        ...res,
+        authorization: { required: ['ap2'] },
+      })),
+    };
+    const mintFor = async (jti: string) => {
+      const checkoutJwt = await signCheckoutJwt(
+        parties.checkoutSigner,
+        checkoutPayload({
+          iat: nowSec - 30,
+          exp: nowSec + 300,
+          jti,
+          agent_commerce: {
+            profile: AP2_CHECKOUT_PROFILE,
+            resource_id: 'market_report',
+            input_hash: computeInputHash({}),
+            amount: '0.01',
+            currency: 'USDC',
+            destination: recipient,
+            network: 'eip155:31337',
+            asset: ASSET,
+            payment_method: 'mpp',
+          },
+        }),
+      );
+      const presentation = await mintMandate(parties.mandateSigner, checkoutJwt, {
+        payloadOverrides: { iat: nowSec - 10, exp: nowSec + 300 },
+      });
+      return Buffer.from(JSON.stringify({ method: 'ap2', payload: presentation }), 'utf8').toString(
+        'base64url',
+      );
+    };
+
+    try {
+      const gw = await startGateway(
+        store,
+        backend,
+        {},
+        {
+          config: gatedConfig,
+          authorizationProviders: [ap2],
+        },
+      );
+      const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
+      const firstCred = await credentialFor(challengeHeader, buyer);
+      const secondCred = await credentialFor(challengeHeader, secondBuyer);
+      const firstMandate = await mintFor('checkout_mpp_1');
+      const secondMandate = await mintFor('checkout_mpp_2');
+
+      const first = await invokeHttp(gw, {
+        authorization: firstCred,
+        [AUTHORIZATION_HEADER]: firstMandate,
+      });
+      expect(first.statusCode).toBe(200);
+
+      // Second payer's challenge is refused and their AP2 mandate hold is released
+      const refused = await invokeHttp(gw, {
+        authorization: secondCred,
+        [AUTHORIZATION_HEADER]: secondMandate,
+      });
+      expect(refused.statusCode).toBe(402);
+      expect(refused.json()).toMatchObject({
+        type: 'https://paymentauth.org/problems/invalid-challenge',
+        code: 'PAYMENT_INVALID',
+        details: { reason: 'challenge_already_used' },
+      });
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+
+      // Second payer reuses the released AP2 mandate with the replacement challenge
+      const freshCred = await credentialFor(refused.headers['www-authenticate'], secondBuyer);
+      const retried = await invokeHttp(gw, {
+        authorization: freshCred,
+        [AUTHORIZATION_HEADER]: secondMandate,
+      });
+      expect(retried.statusCode).toBe(200);
+      expect(facilitator.settle).toHaveBeenCalledTimes(2);
+    } finally {
+      ap2.close();
+      await store.close();
     }
   });
 });
