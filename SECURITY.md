@@ -109,7 +109,7 @@ custodian.
 `GET /.well-known/agent-commerce` and the `/mcp` and A2A mounts do not require
 authentication. Paid resources require payment.
 
-**ACP is the exception among agent routes.** When `protocols.acp` is enabled,
+**ACP and UCP require authentication.** When you enable `protocols.acp`,
 every checkout route under its mount requires
 `Authorization: Bearer <protocols.acp.auth.token>`, compared in constant time;
 ACP's own discovery document at `/.well-known/acp.json` stays public and
@@ -117,6 +117,13 @@ omits the bearer token, backend URLs and other private configuration. Request
 `Signature` verification is not implemented and a `Signature` header never
 substitutes for the bearer token, so ACP must be deployed behind TLS. See
 [docs/security.md](docs/security.md#acp).
+
+When you enable `protocols.ucp`, each checkout or order request needs a
+registered platform's `apiKey` and one of its profile URLs in `UCP-Agent`.
+The business profile at `/.well-known/ucp` remains public. The gateway
+identifies the platform. Your backend must restrict each platform to its own
+checkouts and orders. Use TLS for UCP too. See
+[docs/security.md](docs/security.md#ucp).
 
 **Operator routes expose private commerce records.** `GET /api/receipts`,
 `GET /api/events` and `GET /api/payment-attempts` return ledger data, including

@@ -1,0 +1,1791 @@
+{
+  "answers": {
+    "discovery": {
+      "status": 200,
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "protocol": {
+            "name": "acp",
+            "version": "2026-04-17",
+            "supported_versions": [
+              "2026-04-17"
+            ]
+          },
+          "api_base_url": "http://localhost:8080/acp",
+          "transports": [
+            "rest"
+          ],
+          "capabilities": {
+            "services": [
+              "checkout"
+            ]
+          }
+        }
+      }
+    },
+    "create": {
+      "status": 201,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-create",
+        "request-id": "golden-request",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_1",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": [
+                {
+                  "id": "card_tokenized",
+                  "name": "dev.acp.tokenized.card",
+                  "display_name": "Credit Card",
+                  "version": "2026-01-22",
+                  "spec": "https://acp.dev/handlers/tokenized.card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "stripe",
+                  "config_schema": "https://acp.dev/schemas/handlers/tokenized.card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/tokenized.card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_1234567890",
+                    "psp": "stripe",
+                    "accepted_brands": [
+                      "visa",
+                      "mastercard",
+                      "amex",
+                      "discover"
+                    ],
+                    "accepted_funding_types": [
+                      "credit",
+                      "debit"
+                    ],
+                    "supports_3ds": true,
+                    "3ds_versions": [
+                      "2.1.0",
+                      "2.2.0"
+                    ],
+                    "environment": "production"
+                  },
+                  "display_order": 1
+                },
+                {
+                  "id": "seller_pm_123",
+                  "name": "dev.acp.seller_backed.saved_card",
+                  "version": "2026-02-05",
+                  "spec": "https://acp.dev/handlers/seller_backed/saved_card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "seller_managed",
+                  "config_schema": "https://acp.dev/schemas/handlers/seller_backed/saved_card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/seller_backed/saved_card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_seller_123",
+                    "psp": "seller_managed",
+                    "payment_method_id": "pm_saved_4242",
+                    "display_name": "Visa ending in 4242",
+                    "display_metadata": {
+                      "brand": "visa",
+                      "last4": "4242"
+                    },
+                    "supports_3ds": true
+                  },
+                  "display_order": 0
+                }
+              ]
+            },
+            "interventions": {
+              "supported": [
+                "3ds",
+                "address_verification"
+              ],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "ready_for_payment",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "name": "Vintage Denim Jacket",
+              "description": "Classic blue denim jacket with brass buttons and adjustable waist tabs",
+              "images": [
+                "https://www.testshop.com/products/item_123/image1.jpg",
+                "https://www.testshop.com/products/item_123/image2.jpg"
+              ],
+              "unit_amount": 300,
+              "custom_attributes": [
+                {
+                  "display_name": "Size",
+                  "value": "Medium"
+                },
+                {
+                  "display_name": "Color",
+                  "value": "Blue"
+                }
+              ],
+              "disclosures": [
+                {
+                  "type": "disclaimer",
+                  "content_type": "plain",
+                  "content": "This item is vintage and may show signs of previous wear."
+                }
+              ],
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_123",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 100
+            },
+            {
+              "type": "fee",
+              "display_text": "Service Fee",
+              "amount": 50,
+              "description": "Processing and handling fee"
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 480
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "marketing_consent_options": [
+            {
+              "channel": "email",
+              "display_text": "Promotional emails, product launches, and exclusive offers",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            },
+            {
+              "channel": "sms",
+              "display_text": "Order updates and exclusive deals via text message",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "create replayed": {
+      "status": 201,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-create",
+        "idempotent-replayed": "true",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_1",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": [
+                {
+                  "id": "card_tokenized",
+                  "name": "dev.acp.tokenized.card",
+                  "display_name": "Credit Card",
+                  "version": "2026-01-22",
+                  "spec": "https://acp.dev/handlers/tokenized.card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "stripe",
+                  "config_schema": "https://acp.dev/schemas/handlers/tokenized.card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/tokenized.card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_1234567890",
+                    "psp": "stripe",
+                    "accepted_brands": [
+                      "visa",
+                      "mastercard",
+                      "amex",
+                      "discover"
+                    ],
+                    "accepted_funding_types": [
+                      "credit",
+                      "debit"
+                    ],
+                    "supports_3ds": true,
+                    "3ds_versions": [
+                      "2.1.0",
+                      "2.2.0"
+                    ],
+                    "environment": "production"
+                  },
+                  "display_order": 1
+                },
+                {
+                  "id": "seller_pm_123",
+                  "name": "dev.acp.seller_backed.saved_card",
+                  "version": "2026-02-05",
+                  "spec": "https://acp.dev/handlers/seller_backed/saved_card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "seller_managed",
+                  "config_schema": "https://acp.dev/schemas/handlers/seller_backed/saved_card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/seller_backed/saved_card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_seller_123",
+                    "psp": "seller_managed",
+                    "payment_method_id": "pm_saved_4242",
+                    "display_name": "Visa ending in 4242",
+                    "display_metadata": {
+                      "brand": "visa",
+                      "last4": "4242"
+                    },
+                    "supports_3ds": true
+                  },
+                  "display_order": 0
+                }
+              ]
+            },
+            "interventions": {
+              "supported": [
+                "3ds",
+                "address_verification"
+              ],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "ready_for_payment",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "name": "Vintage Denim Jacket",
+              "description": "Classic blue denim jacket with brass buttons and adjustable waist tabs",
+              "images": [
+                "https://www.testshop.com/products/item_123/image1.jpg",
+                "https://www.testshop.com/products/item_123/image2.jpg"
+              ],
+              "unit_amount": 300,
+              "custom_attributes": [
+                {
+                  "display_name": "Size",
+                  "value": "Medium"
+                },
+                {
+                  "display_name": "Color",
+                  "value": "Blue"
+                }
+              ],
+              "disclosures": [
+                {
+                  "type": "disclaimer",
+                  "content_type": "plain",
+                  "content": "This item is vintage and may show signs of previous wear."
+                }
+              ],
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_123",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 100
+            },
+            {
+              "type": "fee",
+              "display_text": "Service Fee",
+              "amount": 50,
+              "description": "Processing and handling fee"
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 480
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "marketing_consent_options": [
+            {
+              "channel": "email",
+              "display_text": "Promotional emails, product launches, and exclusive offers",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            },
+            {
+              "channel": "sms",
+              "display_text": "Order updates and exclusive deals via text message",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "create key reused": {
+      "status": 422,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-create",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "idempotency_conflict",
+          "message": "This Idempotency-Key was already used for a different request body."
+        }
+      }
+    },
+    "update": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-update",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_1",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": []
+            },
+            "interventions": {
+              "supported": [],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "ready_for_payment",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_456",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 500
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 830
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "get": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_1",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": []
+            },
+            "interventions": {
+              "supported": [],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "ready_for_payment",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_456",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 500
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 830
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "complete": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-complete",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_1",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": []
+            },
+            "interventions": {
+              "supported": [],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "buyer": {
+            "first_name": "John",
+            "last_name": "Smith",
+            "email": "johnsmith@mail.com",
+            "phone_number": "15552003434"
+          },
+          "status": "completed",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "name": "Vintage Denim Jacket",
+              "description": "Classic blue denim jacket with brass buttons and adjustable waist tabs",
+              "images": [
+                "https://www.testshop.com/products/item_123/image1.jpg"
+              ],
+              "unit_amount": 300,
+              "marketplace_seller_details": {
+                "name": "VintageClothingCo"
+              },
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_456",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 500
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 830
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ],
+          "order": {
+            "id": "ord_abc123",
+            "checkout_session_id": "cs_1",
+            "order_number": "#1001",
+            "client_reference_id": "chatgpt_txn_abc789",
+            "permalink_url": "https://www.testshop.com/orders/ord_abc123",
+            "confirmation": {
+              "confirmation_number": "CNF-1001",
+              "confirmation_email_sent": true,
+              "order_notes": "Please ring doorbell twice. Leave with neighbor at #12 if no answer."
+            }
+          }
+        }
+      }
+    },
+    "cancel refused by the merchant": {
+      "status": 405,
+      "headers": {
+        "allow": "",
+        "content-type": "application/json",
+        "idempotency-key": "golden-cancel refused by the merchant",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "not_cancelable",
+          "message": "This checkout session can no longer be canceled."
+        }
+      }
+    },
+    "second create": {
+      "status": 201,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-second create",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_2",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": [
+                {
+                  "id": "card_tokenized",
+                  "name": "dev.acp.tokenized.card",
+                  "display_name": "Credit Card",
+                  "version": "2026-01-22",
+                  "spec": "https://acp.dev/handlers/tokenized.card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "stripe",
+                  "config_schema": "https://acp.dev/schemas/handlers/tokenized.card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/tokenized.card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_1234567890",
+                    "psp": "stripe",
+                    "accepted_brands": [
+                      "visa",
+                      "mastercard",
+                      "amex",
+                      "discover"
+                    ],
+                    "accepted_funding_types": [
+                      "credit",
+                      "debit"
+                    ],
+                    "supports_3ds": true,
+                    "3ds_versions": [
+                      "2.1.0",
+                      "2.2.0"
+                    ],
+                    "environment": "production"
+                  },
+                  "display_order": 1
+                },
+                {
+                  "id": "seller_pm_123",
+                  "name": "dev.acp.seller_backed.saved_card",
+                  "version": "2026-02-05",
+                  "spec": "https://acp.dev/handlers/seller_backed/saved_card",
+                  "requires_delegate_payment": true,
+                  "requires_pci_compliance": false,
+                  "psp": "seller_managed",
+                  "config_schema": "https://acp.dev/schemas/handlers/seller_backed/saved_card/config.json",
+                  "instrument_schemas": [
+                    "https://acp.dev/schemas/handlers/seller_backed/saved_card/instrument.json"
+                  ],
+                  "config": {
+                    "merchant_id": "acct_seller_123",
+                    "psp": "seller_managed",
+                    "payment_method_id": "pm_saved_4242",
+                    "display_name": "Visa ending in 4242",
+                    "display_metadata": {
+                      "brand": "visa",
+                      "last4": "4242"
+                    },
+                    "supports_3ds": true
+                  },
+                  "display_order": 0
+                }
+              ]
+            },
+            "interventions": {
+              "supported": [
+                "3ds",
+                "address_verification"
+              ],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "ready_for_payment",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "name": "Vintage Denim Jacket",
+              "description": "Classic blue denim jacket with brass buttons and adjustable waist tabs",
+              "images": [
+                "https://www.testshop.com/products/item_123/image1.jpg",
+                "https://www.testshop.com/products/item_123/image2.jpg"
+              ],
+              "unit_amount": 300,
+              "custom_attributes": [
+                {
+                  "display_name": "Size",
+                  "value": "Medium"
+                },
+                {
+                  "display_name": "Color",
+                  "value": "Blue"
+                }
+              ],
+              "disclosures": [
+                {
+                  "type": "disclaimer",
+                  "content_type": "plain",
+                  "content": "This item is vintage and may show signs of previous wear."
+                }
+              ],
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_123",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 100
+            },
+            {
+              "type": "fee",
+              "display_text": "Service Fee",
+              "amount": 50,
+              "description": "Processing and handling fee"
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 480
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            },
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_456",
+              "title": "Express",
+              "description": "Arrives in 1-2 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-09T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-10T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Express Shipping",
+                  "amount": 500
+                }
+              ]
+            }
+          ],
+          "marketing_consent_options": [
+            {
+              "channel": "email",
+              "display_text": "Promotional emails, product launches, and exclusive offers",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            },
+            {
+              "channel": "sms",
+              "display_text": "Order updates and exclusive deals via text message",
+              "privacy_policy_url": "https://www.testshop.com/privacy",
+              "is_subscribed": false
+            }
+          ],
+          "messages": [],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "cancel": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-cancel",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "id": "cs_2",
+          "protocol": {
+            "version": "2026-04-17"
+          },
+          "capabilities": {
+            "payment": {
+              "handlers": []
+            },
+            "interventions": {
+              "supported": [],
+              "required": [],
+              "enforcement": "conditional"
+            }
+          },
+          "status": "canceled",
+          "currency": "usd",
+          "line_items": [
+            {
+              "id": "line_item_123",
+              "item": {
+                "id": "item_123"
+              },
+              "quantity": 1,
+              "totals": [
+                {
+                  "type": "items_base_amount",
+                  "display_text": "Base Amount",
+                  "amount": 300
+                },
+                {
+                  "type": "discount",
+                  "display_text": "Discount",
+                  "amount": 0
+                },
+                {
+                  "type": "subtotal",
+                  "display_text": "Subtotal",
+                  "amount": 300
+                },
+                {
+                  "type": "tax",
+                  "display_text": "Tax",
+                  "amount": 30
+                },
+                {
+                  "type": "total",
+                  "display_text": "Total",
+                  "amount": 330
+                }
+              ]
+            }
+          ],
+          "fulfillment_details": {
+            "name": "John Doe",
+            "phone_number": "15551234567",
+            "email": "johndoe@example.com",
+            "address": {
+              "name": "John Doe",
+              "line_one": "1234 Chat Road,",
+              "line_two": "",
+              "city": "San Francisco",
+              "state": "CA",
+              "country": "US",
+              "postal_code": "94131"
+            }
+          },
+          "selected_fulfillment_options": [
+            {
+              "type": "shipping",
+              "option_id": "fulfillment_option_456",
+              "item_ids": [
+                "item_123"
+              ]
+            }
+          ],
+          "totals": [
+            {
+              "type": "items_base_amount",
+              "display_text": "Item(s) total",
+              "amount": 300
+            },
+            {
+              "type": "subtotal",
+              "display_text": "Subtotal",
+              "amount": 300
+            },
+            {
+              "type": "tax",
+              "display_text": "Tax",
+              "amount": 30
+            },
+            {
+              "type": "fulfillment",
+              "display_text": "Fulfillment",
+              "amount": 500
+            },
+            {
+              "type": "total",
+              "display_text": "Total",
+              "amount": 830
+            }
+          ],
+          "fulfillment_options": [
+            {
+              "type": "shipping",
+              "id": "fulfillment_option_123",
+              "title": "Standard",
+              "description": "Arrives in 4-5 days",
+              "carrier": "USPS",
+              "earliest_delivery_time": "2025-10-12T07:20:50.52Z",
+              "latest_delivery_time": "2025-10-13T07:20:50.52Z",
+              "totals": [
+                {
+                  "type": "total",
+                  "display_text": "Shipping",
+                  "amount": 100
+                }
+              ]
+            }
+          ],
+          "messages": [
+            {
+              "type": "info",
+              "content_type": "plain",
+              "content": "Checkout session has been canceled."
+            }
+          ],
+          "links": [
+            {
+              "type": "terms_of_use",
+              "url": "https://www.testshop.com/legal/terms-of-use"
+            },
+            {
+              "type": "return_policy",
+              "url": "https://www.testshop.com/legal/return-policy"
+            }
+          ]
+        }
+      }
+    },
+    "unknown session": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "not_found",
+          "message": "No such checkout session."
+        }
+      }
+    },
+    "wrong token": {
+      "status": 401,
+      "headers": {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked",
+        "www-authenticate": "Bearer"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "unauthorized",
+          "message": "A valid \"Authorization: Bearer <token>\" header is required."
+        }
+      }
+    },
+    "wrong version": {
+      "status": 400,
+      "headers": {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "unsupported_api_version",
+          "message": "The requested API version is not supported.",
+          "supported_versions": [
+            "2026-04-17"
+          ]
+        }
+      }
+    },
+    "wrong method": {
+      "status": 405,
+      "headers": {
+        "allow": "GET, POST",
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "method_not_allowed",
+          "message": "This ACP route accepts GET, POST."
+        }
+      }
+    },
+    "unknown path": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json",
+        "idempotency-key": "golden-unknown path",
+        "transfer-encoding": "chunked"
+      },
+      "body": {
+        "json": {
+          "type": "invalid_request",
+          "code": "not_found",
+          "message": "Unknown ACP route."
+        }
+      }
+    }
+  },
+  "merchantRequests": [
+    {
+      "method": "POST",
+      "path": "/checkout_sessions",
+      "query": {},
+      "body": {
+        "currency": "usd",
+        "line_items": [
+          {
+            "id": "item_123"
+          }
+        ],
+        "capabilities": {
+          "interventions": {
+            "supported": [
+              "3ds",
+              "address_verification"
+            ],
+            "display_context": "webview",
+            "redirect_context": "in_app",
+            "max_redirects": 1,
+            "max_interaction_depth": 1
+          }
+        },
+        "fulfillment_details": {
+          "name": "John Doe",
+          "phone_number": "15551234567",
+          "email": "johndoe@example.com",
+          "address": {
+            "name": "John Doe",
+            "line_one": "1234 Chat Road,",
+            "line_two": "",
+            "city": "San Francisco",
+            "state": "CA",
+            "country": "US",
+            "postal_code": "94131"
+          }
+        },
+        "order_notes": "Leave at front door if I'm not home."
+      },
+      "headers": {
+        "request-id": "golden-request",
+        "api-version": "2026-04-17",
+        "idempotency-key": "0c0bc78168656c1569a3040e18c88885ce7754cac091b5c70bf0c8fbb60408cb",
+        "content-type": "application/json"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout_sessions/cs_1",
+      "query": {},
+      "body": {
+        "selected_fulfillment_options": [
+          {
+            "type": "shipping",
+            "option_id": "fulfillment_option_456",
+            "item_ids": [
+              "item_123"
+            ]
+          }
+        ],
+        "order_notes": "Please ring doorbell twice. Leave with neighbor at #12 if no answer."
+      },
+      "headers": {
+        "api-version": "2026-04-17",
+        "idempotency-key": "d204f13f8134b31ab9c96bb84d98eea59efc06d652be5d59a61d6032c96ad73d",
+        "content-type": "application/json"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/checkout_sessions/cs_1",
+      "query": {},
+      "headers": {
+        "api-version": "2026-04-17"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout_sessions/cs_1/complete",
+      "query": {},
+      "body": {
+        "buyer": {
+          "first_name": "John",
+          "last_name": "Smith",
+          "email": "johnsmith@mail.com",
+          "phone_number": "15552003434"
+        },
+        "payment_data": {
+          "handler_id": "card_tokenized",
+          "instrument": {
+            "type": "card",
+            "credential": {
+              "type": "spt",
+              "token": "spt_123"
+            }
+          },
+          "billing_address": {
+            "name": "John Smith",
+            "line_one": "1234 Chat Road,",
+            "line_two": "",
+            "city": "San Francisco",
+            "state": "CA",
+            "country": "US",
+            "postal_code": "94131"
+          }
+        },
+        "order_notes": "Please ring doorbell twice. Leave with neighbor at #12 if no answer.",
+        "marketing_consents": [
+          {
+            "channel": "email",
+            "opted_in": true
+          },
+          {
+            "channel": "sms",
+            "opted_in": false
+          }
+        ]
+      },
+      "headers": {
+        "api-version": "2026-04-17",
+        "idempotency-key": "cc99c83869bc8649dc34f78f85b1a284608d57d5b84a8a6055148e13493e70b6",
+        "content-type": "application/json"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout_sessions/cs_1/cancel",
+      "query": {},
+      "headers": {
+        "api-version": "2026-04-17",
+        "idempotency-key": "e461c22128df080075f9ba2edcae8618ca26a88cc366d74064c32fc9c1c48e0a"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout_sessions",
+      "query": {},
+      "body": {
+        "currency": "usd",
+        "line_items": [
+          {
+            "id": "item_123"
+          }
+        ],
+        "capabilities": {
+          "interventions": {
+            "supported": [
+              "3ds",
+              "address_verification"
+            ],
+            "display_context": "webview",
+            "redirect_context": "in_app",
+            "max_redirects": 1,
+            "max_interaction_depth": 1
+          }
+        },
+        "fulfillment_details": {
+          "name": "John Doe",
+          "phone_number": "15551234567",
+          "email": "johndoe@example.com",
+          "address": {
+            "name": "John Doe",
+            "line_one": "1234 Chat Road,",
+            "line_two": "",
+            "city": "San Francisco",
+            "state": "CA",
+            "country": "US",
+            "postal_code": "94131"
+          }
+        },
+        "order_notes": "Leave at front door if I'm not home."
+      },
+      "headers": {
+        "api-version": "2026-04-17",
+        "idempotency-key": "82d70fc886c0023a753e59d084db2fd515ac0bc09a8f89d005698544fbe5c76d",
+        "content-type": "application/json"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/checkout_sessions/cs_2/cancel",
+      "query": {},
+      "headers": {
+        "api-version": "2026-04-17",
+        "idempotency-key": "b05b91482be5b78687acc9e9daf3e4c74df91f4575fa95ee1b3335550ca04c04"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/checkout_sessions/cs_9",
+      "query": {},
+      "headers": {
+        "api-version": "2026-04-17"
+      }
+    }
+  ]
+}

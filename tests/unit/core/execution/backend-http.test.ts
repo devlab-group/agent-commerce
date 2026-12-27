@@ -270,6 +270,34 @@ describe('HttpBackendExecutor', () => {
     expect(debugCalls[0]?.['bodySnippet']).toBe(`${bigBody.slice(0, 512)}…`);
   });
 
+  // A backend error can echo a credential. Match only field names
+  it.each([
+    ['a payment credential', { body: { payment: { credential: { token: 't' } } } }, false],
+    ['the word in a value', { body: { note: 'my "credential": none' } }, true],
+    ['no credential', { body: { note: 'x' } }, true],
+  ])(
+    'logs the error body of a request with %s only when it is safe',
+    async (_label, input, logged) => {
+      const debugCalls: Array<Record<string, unknown>> = [];
+      const executor = new HttpBackendExecutor({
+        fetchImpl: (async () => jsonResponse(422, { input })) as unknown as typeof fetch,
+        logger: {
+          ...NOOP_LOGGER,
+          debug: (obj: Record<string, unknown>) => debugCalls.push(obj),
+        },
+      });
+      const call = executor.call(
+        { type: 'http', method: 'POST', url: 'http://backend.local/api' },
+        { requestId: 'r', resourceId: 'res', input },
+      );
+
+      await expect(call).rejects.toMatchObject({ code: 'BACKEND_ERROR' });
+      expect(debugCalls).toHaveLength(1);
+      expect(debugCalls[0]).toMatchObject({ requestId: 'r', status: 422 });
+      expect('bodySnippet' in (debugCalls[0] ?? {})).toBe(logged);
+    },
+  );
+
   it('throws BACKEND_ERROR on transport failure', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error('ECONNREFUSED');

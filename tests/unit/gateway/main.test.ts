@@ -1,7 +1,6 @@
 // Test the shared runGateway startup through main.ts and `agent-commerce start`.
 // Each child process uses a config in its own temporary directory; the E2E and
 // integration suites construct gateways directly with createGateway.
-import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import * as nodeModule from 'node:module';
@@ -15,6 +14,8 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { A2A_X402_EXTENSION_URI } from '../../../src/protocols/a2a/x402-extension';
 import { PACKAGE_VERSION } from '../../../src/version';
+import { CHECKOUT_RESPONSE, CREATE_REQUEST, platformProfile } from '../protocols-ucp/fixtures';
+import { startMain } from './start-main';
 
 const RPC_KEY = 'RPC-KEY-IN-PATH';
 // Nothing listens on port 1, so no provider reaches a chain
@@ -32,6 +33,9 @@ const PUBLIC_JWK = {
   x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU',
   y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0',
 };
+
+// Leave `ucp` out of the merchant response so the gateway supplies it
+const { ucp: _ucp, ...checkout } = CHECKOUT_RESPONSE;
 
 type Section = Record<string, unknown>;
 
@@ -167,68 +171,6 @@ function fullConfig(dir: string) {
   };
   config['authorization'] = ap2Block();
   return config;
-}
-
-// Starts main.ts, or `agent-commerce start --config`, on `config` (JSON is
-// valid YAML) and collects what it prints. An `undefined` in `env` unsets
-// that variable: spawn skips undefined values.
-function startMain(
-  dir: string,
-  config: unknown,
-  env: Record<string, string | undefined> = {},
-  entry: 'main' | 'cli' = 'main',
-) {
-  const path = join(dir, 'config.yaml');
-  writeFileSync(path, JSON.stringify(config));
-  const args =
-    entry === 'main' ? ['src/gateway/main.ts'] : ['src/cli/index.ts', 'start', '--config', path];
-  const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
-    // JSON log lines, one of which carries the bound URL
-    env: {
-      ...process.env,
-      // The CLI gets a path that does not exist, so only --config can find the file
-      AGENT_COMMERCE_CONFIG: entry === 'main' ? path : join(dir, 'absent.yaml'),
-      NODE_ENV: 'production',
-      LOG_LEVEL: 'info',
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const output = { stdout: '', stderr: '' };
-  child.stdout.on('data', (chunk: Buffer) => {
-    output.stdout += chunk.toString('utf8');
-  });
-  child.stderr.on('data', (chunk: Buffer) => {
-    output.stderr += chunk.toString('utf8');
-  });
-  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-
-  // Resolves once stdout holds every piece; pino and console.log write separately
-  const printed = (...pieces: string[]) =>
-    Promise.race([
-      new Promise<void>((resolve) => {
-        const check = () => {
-          if (pieces.every((piece) => output.stdout.includes(piece))) resolve();
-        };
-        child.stdout.on('data', check);
-        check();
-      }),
-      exited.then((code) => {
-        throw new Error(`gateway exited with ${code}: ${output.stderr}`);
-      }),
-    ]);
-
-  const url = () =>
-    output.stdout
-      .split('\n')
-      .filter((line) => line.startsWith('{') && line.endsWith('}'))
-      .map((line) => JSON.parse(line) as { msg?: string; url?: string })
-      .find((line) => line.msg === 'gateway listening')?.url ?? '';
-
-  const stop = () => {
-    if (child.exitCode === null) child.kill('SIGKILL');
-  };
-  return { child, output, exited, printed, url, stop };
 }
 
 function tempDir(): string {
@@ -431,6 +373,118 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
       }
     } finally {
       gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('serves UCP from config, without publishing its mapping or an API key', async () => {
+    const dir = tempDir();
+    const profile = { version: '2026-01-11', id: 'example_pay' };
+    const merchantCalls: unknown[] = [];
+    // One server handles platform profile lookups (GET) and checkout creation (POST)
+    const peer = createServer((req, res) => {
+      if (req.method === 'POST') merchantCalls.push(req.headers['ucp-agent']);
+      res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.method === 'POST' ? checkout : platformProfile()));
+    });
+    await new Promise<void>((resolve) => peer.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(peer.address() as AddressInfo).port}`;
+
+    const config = baseConfig(dir);
+    const operation = (keys: readonly string[]) => ({
+      name: 'UCP operation',
+      input: {
+        type: 'object',
+        properties: Object.fromEntries(
+          keys.map((key) => [key, { type: 'object', additionalProperties: true }]),
+        ),
+      },
+      backend: {
+        type: 'http',
+        method: 'POST',
+        url: `${origin}/checkouts`,
+        inputBindings: Object.fromEntries(keys.map((key) => [key, key])),
+      },
+      pricing: { type: 'free' },
+      expose: ['ucp'],
+    });
+    Object.assign(config.resources, {
+      ucp_create: operation(['body']),
+      ucp_get: operation(['path']),
+      ucp_update: operation(['path', 'body']),
+      ucp_complete: operation(['path', 'body']),
+      ucp_cancel: operation(['path']),
+    });
+    config.protocols['ucp'] = {
+      enabled: true,
+      mountPath: '/agents/ucp',
+      platforms: [{ id: 'agent', apiKey: 'ucp-agent-key', profiles: [`${origin}/profile`] }],
+      operations: {
+        createCheckout: 'ucp_create',
+        getCheckout: 'ucp_get',
+        updateCheckout: 'ucp_update',
+        completeCheckout: 'ucp_complete',
+        cancelCheckout: 'ucp_cancel',
+      },
+      paymentHandlers: { 'com.example.pay': [profile] },
+      idempotency: { retentionHours: 72 },
+    };
+
+    const gateway = startMain(dir, config);
+    try {
+      await gateway.printed('"gateway listening"');
+      const create = () =>
+        fetch(`${gateway.url()}/agents/ucp/checkout-sessions`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': 'ucp-agent-key',
+            'ucp-agent': `profile="${origin}/profile"`,
+            'idempotency-key': '6f1c1f2e-0000-4000-8000-000000000001',
+          },
+          body: JSON.stringify(CREATE_REQUEST),
+        });
+      const created = await create();
+      expect(created.status).toBe(201);
+      expect(await created.json()).toMatchObject({
+        id: checkout.id,
+        ucp: { payment_handlers: { 'com.example.pay': [profile] } },
+      });
+      // The retry should replay the stored response without a second merchant call
+      expect((await create()).status).toBe(201);
+      expect(merchantCalls).toEqual([`profile="${origin}/profile"`]);
+
+      const published = await (await fetch(`${gateway.url()}/.well-known/ucp`)).json();
+      expect(published).toMatchObject({
+        ucp: {
+          services: {
+            'dev.ucp.shopping': [{ endpoint: 'http://localhost:8080/agents/ucp' }],
+          },
+        },
+      });
+      const discovery = await fetch(`${gateway.url()}/.well-known/agent-commerce`);
+      const { protocols } = (await discovery.json()) as { protocols: Section };
+      expect(protocols['ucp']).toEqual({ enabled: true, mountPath: '/agents/ucp' });
+
+      gateway.child.kill('SIGTERM');
+      expect(await gateway.exited).toBe(0);
+      expect(gateway.output.stdout + gateway.output.stderr).not.toContain('ucp-agent-key');
+      const db = new Database(join(dir, 'receipts.sqlite'), { readonly: true });
+      try {
+        const rows = db.prepare('SELECT created_at, expires_at FROM idempotency_keys').all();
+        // Round to hours because the adapter and store read the clock separately
+        expect(
+          (rows as { created_at: string; expires_at: string }[]).map((row) =>
+            Math.round((Date.parse(row.expires_at) - Date.parse(row.created_at)) / 3_600_000),
+          ),
+        ).toEqual([72]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      gateway.stop();
+      peer.closeAllConnections();
+      peer.close();
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);

@@ -7,8 +7,8 @@ support, payment behavior and area boundaries consistent.
 
 1. **Scope discipline is a release requirement.** Supported: MCP, HTTP, x402
    and A2A. A2A is off by default; its x402 extension is experimental.
-   MPP, ACP and AP2 are experimental and off by default. OpenAPI import is an
-   experimental CLI command. New protocols and rails land after the
+   MPP, ACP, UCP and AP2 are experimental and off by default. The OpenAPI
+   import CLI command is experimental too. New protocols and rails land after the
    adapter model survives real use. Classify every proposal as `BLOCKER` /
    `QUALITY` / `NICE-TO-HAVE` / `POST-1.0` - the default answer to a new
    capability is `POST-1.0`.
@@ -75,6 +75,43 @@ uv sync --frozen
 uv run --frozen ./run_tck.py --sut-host http://127.0.0.1:8099 --transport jsonrpc --level must
 # back in this repository
 npx tsx scripts/tck-compare.ts <tck checkout>/reports/junitreport.xml
+```
+
+### UCP conformance suite
+
+The `ucp-suite` CI job runs the
+[UCP conformance suite](https://github.com/Universal-Commerce-Protocol/conformance)
+against a local gateway. `tests/ucp-suite/serve.ts` starts the gateway, a stub
+merchant and a proxy that supplies the platform's API key.
+
+CI compares failures, skips and shared skip messages in the JUnit report
+with `conformance.upstream` in `src/support/ucp.json`. A mismatch fails the
+job, as does a missing report or one with no test cases. Update the record
+in the same commit as any change to the expected results.
+
+To run locally, install [uv](https://docs.astral.sh/uv/) and check out the
+suite at the commit in that record. The merchant uses port 3100, the proxy
+8180 and the gateway 8181. The suite receives order events on port 8284
+and serves platform profiles on port 8285.
+
+Replace `<this repository>` and `<suite checkout>` with absolute paths.
+Run the comparison even if pytest exits with a nonzero status.
+
+The suite's repository has no lockfile. `tests/ucp-suite/uv.lock` pins its
+Python packages instead. If `uv sync --locked` fails after you change the
+pinned commit, run `uv lock` in the suite checkout and copy the result back.
+
+```bash
+SIMULATION_SECRET=local npx tsx tests/ucp-suite/serve.ts &
+# in the suite checkout
+cp <this repository>/tests/ucp-suite/uv.lock .
+uv sync --locked
+SERVER_URL=http://localhost:8180 SIMULATION_SECRET=local \
+  FLAGS_conformance_input=<this repository>/tests/ucp-suite/conformance_input.json \
+  FLAGS_fixture_config=<this repository>/tests/ucp-suite/test_fixtures.json \
+  uv run --frozen pytest --junitxml=report.xml
+# back in this repository
+npx tsx scripts/tck-compare.ts <suite checkout>/report.xml ucp
 ```
 
 ## Architecture you need to know before writing code

@@ -1,8 +1,9 @@
 /**
  * Run `npm run support:upstream` before a release to catch edits to the files
  * in `spec.source.paths`, even if the upstream revision label stays the same.
- * It compares each pinned commit with the default branch and exits with
- * status 1 if a listed file differs or a comparison fails.
+ * The check compares each pin with `spec.source.branch` or, if omitted, the
+ * repository's default branch. It exits with status 1 if a file at any listed
+ * path changes or the comparison fails.
  *
  * This manual check calls the GitHub API and runs outside `verify` and CI.
  * Unauthenticated requests have a primary limit of 60 per hour. Set
@@ -18,6 +19,9 @@ export interface PinnedSource {
   readonly label: string;
   readonly repo: string;
   readonly commit: string;
+  /** Omit to compare against the repository's default branch */
+  readonly branch?: string | undefined;
+  /** File paths and directory paths ending in `/` */
   readonly paths: readonly string[];
 }
 
@@ -36,7 +40,7 @@ export function pinnedSources(records: readonly SupportRecord[]): PinnedSource[]
 }
 
 export interface UpstreamResult {
-  /** Commits on the default branch since the pin, or 0 for an inconclusive check */
+  /** Commits since the pin on the selected branch, or 0 if the check was inconclusive */
   readonly commits: number;
   /** Changes to pinned files, or the reason the check was inconclusive */
   readonly problems: readonly string[];
@@ -68,7 +72,7 @@ export async function compareSource(
     problems: [`${source.label}: ${pin}: ${reason}`],
   });
   // Request one commit because the first page carries the list of changed files
-  const url = `https://api.github.com/repos/${source.repo}/compare/${source.commit}...HEAD?per_page=1`;
+  const url = `https://api.github.com/repos/${source.repo}/compare/${source.commit}...${encodeURIComponent(source.branch ?? 'HEAD')}?per_page=1`;
   let response: Response;
   try {
     response = await fetcher(url, {
@@ -89,7 +93,7 @@ export async function compareSource(
   }
   if (comparison.status !== 'ahead' && comparison.status !== 'identical') {
     return undetermined(
-      `the pinned commit is not on the default branch (comparison status "${comparison.status}")`,
+      `the pinned commit is not on ${source.branch ?? 'the default branch'} (comparison status "${comparison.status}")`,
     );
   }
   const files = comparison.files ?? [];
@@ -100,10 +104,14 @@ export async function compareSource(
   }
   const problems = source.paths.flatMap((path) =>
     files
-      .filter((file) => file.filename === path || file.previous_filename === path)
+      .filter((file) =>
+        [file.filename, file.previous_filename].some((name) =>
+          path.endsWith('/') ? name?.startsWith(path) : name === path,
+        ),
+      )
       .map(
         (file) =>
-          `${source.label}: ${path} ${file.status} upstream since ${pin}; review ${comparison.html_url}`,
+          `${source.label}: ${path.endsWith('/') ? file.filename : path} ${file.status} upstream since ${pin}; review ${comparison.html_url}`,
       ),
   );
   return { commits: comparison.total_commits, problems };
@@ -117,7 +125,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
     const result = await compareSource(source, fetch, process.env['GITHUB_TOKEN']);
     if (result.problems.length === 0) {
       console.log(
-        `${source.label}: ${source.paths.length} file(s) unchanged in ${result.commits} upstream commit(s) since ${source.repo}@${source.commit.slice(0, 8)}`,
+        `${source.label}: ${source.paths.length} path(s) unchanged in ${result.commits} upstream commit(s) since ${source.repo}@${source.commit.slice(0, 8)}`,
       );
     }
     for (const problem of result.problems) console.error(problem);

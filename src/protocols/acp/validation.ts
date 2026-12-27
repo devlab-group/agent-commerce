@@ -10,25 +10,14 @@
  * wrong depth.
  */
 
-import type { ErrorObject, ValidateFunction } from 'ajv';
+import type { ValidateFunction } from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { CommerceError } from '../../core';
+import { firstFailure, type SchemaFailure } from '../schema-failure';
 // The snapshot directory is part of the path on purpose: a new ACP version is
 // a new import beside this one, never an edit to the vendored file
 import schemaDocument from './spec/2026-04-17/schema.agentic_checkout.json' with { type: 'json' };
-
-/**
- * A validation failure, reduced to what may safely cross the adapter
- * boundary. Ajv messages and schema paths describe *our* compiled schema and
- * never reach a client; the adapter turns this into an ACP `Error`.
- */
-export interface AcpValidationFailure {
-  /** The JSON Schema keyword that failed: spec vocabulary, not an Ajv internal */
-  readonly code: string;
-  /** `$.buyer.email`-style pointer to the offending value. Omitted at the document root */
-  readonly path?: string;
-}
 
 /**
  * The released `$defs` this adapter validates against, keyed by the role it
@@ -137,37 +126,10 @@ function openCapabilityValues(document: Record<string, unknown>): void {
 export function validateAcpDocument(
   definition: AcpDefinition,
   value: unknown,
-): AcpValidationFailure | undefined {
+): SchemaFailure | undefined {
   const validate = acpValidators().get(definition);
   /* c8 ignore next -- unreachable: every AcpDefinition is compiled above */
   if (validate === undefined) return { code: 'unknown_definition' };
 
-  if (validate(value)) return undefined;
-  const error = validate.errors?.[0];
-  if (error === undefined) return { code: 'invalid' };
-
-  const path = failurePath(error);
-  return { code: error.keyword, ...(path !== undefined ? { path } : {}) };
-}
-
-/**
- * Ajv's JSON Pointer, rewritten in the `$.a.b[0]` form ACP errors use in `param`.
- * `required` and `additionalProperties` failures point at the parent object,
- * so the offending key is appended: `$.buyer.email` rather than `$.buyer`.
- */
-function failurePath(error: ErrorObject): string | undefined {
-  const segments = error.instancePath
-    .split('/')
-    .filter((segment) => segment.length > 0)
-    .map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'));
-
-  const params = error.params as { missingProperty?: unknown; additionalProperty?: unknown };
-  const key = params.missingProperty ?? params.additionalProperty;
-  if (typeof key === 'string') segments.push(key);
-
-  if (segments.length === 0) return undefined;
-  return segments.reduce(
-    (path, segment) => (/^\d+$/.test(segment) ? `${path}[${segment}]` : `${path}.${segment}`),
-    '$',
-  );
+  return validate(value) ? undefined : firstFailure(validate);
 }

@@ -5,15 +5,15 @@ The keys this skill uses. Unknown keys fail validation. The full reference is
 
 ## Top level
 
-| Key                | Holds                                                    |
-| ------------------ | -------------------------------------------------------- |
-| `version`          | always `1`                                               |
-| `merchant`         | `id`, `name`, `publicBaseUrl` (the URL agents use)       |
-| `server`           | `port`, `host`, optional `adminToken`, `allowedOrigins`  |
-| `storage.receipts` | `driver: sqlite`, `path`                                 |
-| `protocols`        | `http`, `mcp` (`enabled`, `mountPath`), `a2a`, `acp`     |
-| `resources`        | one entry per endpoint, keyed by resource id             |
-| `payments`         | `x402` and `mpp`; write `payments: {}` when all are free |
+| Key                | Holds                                                       |
+| ------------------ | ----------------------------------------------------------- |
+| `version`          | always `1`                                                  |
+| `merchant`         | `id`, `name`, `publicBaseUrl` (the URL agents use)          |
+| `server`           | `port`, `host`, optional `adminToken`, `allowedOrigins`     |
+| `storage.receipts` | `driver: sqlite`, `path`                                    |
+| `protocols`        | `http`, `mcp` (`enabled`, `mountPath`), `a2a`, `acp`, `ucp` |
+| `resources`        | one entry per endpoint, keyed by resource id                |
+| `payments`         | `x402` and `mpp`; write `payments: {}` when all are free    |
 
 ## Environment values
 
@@ -70,8 +70,8 @@ resources:
 - **pricing**: `{ type: free }`, or `type: fixed` with `amount` as a decimal
   string and `currency`. An x402 price on a built-in network is in `USDC` or
   `USD`.
-- **expose**: any of `http`, `mcp`, `a2a`, `acp`; each must be enabled under
-  `protocols`.
+- **expose** lists the protocols for this resource. Choose from `http`, `mcp`,
+  `a2a`, `acp` and `ucp`. Enable each one under `protocols`.
 - **`payments`** is required for a paid resource. List `[x402]` for x402 alone
   or `[x402, mpp]` to let buyers choose when both rails are enabled. In that
   case, use the same network kind for both rails, whether local, testnet, or
@@ -86,6 +86,24 @@ resources:
   unencrypted, in the receipt database for retrieval with the buyer's retry
   key without another charge. Enable redelivery only if the merchant accepts
   unencrypted storage.
+
+## ACP and UCP checkout
+
+ACP and UCP are experimental and off by default. The user's API must handle
+checkout and process the buyer's payment. ACP requires the backend to send
+order events. UCP requires them when the user enables `getOrder`.
+
+Before writing the configuration, show the user the merchant obligations for
+[ACP](https://github.com/devlab-group/agent-commerce/blob/master/docs/protocols/acp.md#merchant-obligations)
+or [UCP](https://github.com/devlab-group/agent-commerce/blob/master/docs/protocols/ucp.md#merchant-obligations).
+Start from the [ACP example](https://github.com/devlab-group/agent-commerce/tree/master/examples/acp-checkout)
+or [UCP example](https://github.com/devlab-group/agent-commerce/tree/master/examples/ucp-checkout)
+and map each operation to a separate free resource.
+
+For UCP, register the profile URLs the user provides for each platform and
+reference its API key as `${VAR}`. Only the gateway may call these backend
+routes. On every call, the backend must use `UCP-Agent` to check that the
+platform owns the checkout or order. A direct caller could forge this header.
 
 ## x402 networks
 

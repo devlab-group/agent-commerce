@@ -50,6 +50,11 @@ const FLAGS =
   ts.TypeFormatFlags.WriteArrayAsGenericType |
   ts.TypeFormatFlags.UseFullyQualifiedType;
 
+// Strip module qualifiers so absolute paths in types like `keyof ProtocolNames`
+// don't tie the baseline to one checkout
+const render = (type, node) =>
+  checker.typeToString(type, node, FLAGS).replace(/import\("[^"]*"\)\./g, '');
+
 const lines = [];
 for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
   const target =
@@ -64,7 +69,7 @@ for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
       .map((p) => {
         const decl = p.declarations?.[0];
         const propType = decl
-          ? checker.typeToString(checker.getTypeOfSymbolAtLocation(p, decl), decl, FLAGS)
+          ? render(checker.getTypeOfSymbolAtLocation(p, decl), decl)
           : 'unknown';
         const optional = p.flags & ts.SymbolFlags.Optional ? '?' : '';
         const readonly = decl && ts.isPropertySignature(decl) &&
@@ -76,16 +81,14 @@ for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
       .sort();
     rendered = `interface ${symbol.getName()} {\n${members.join('\n')}\n  }`;
   } else if (declaration && ts.isTypeAliasDeclaration(declaration)) {
-    rendered = `type ${symbol.getName()} = ${checker.typeToString(
+    rendered = `type ${symbol.getName()} = ${render(
       checker.getDeclaredTypeOfSymbol(target),
       declaration,
-      FLAGS,
     )}`;
   } else if (declaration) {
-    rendered = `value ${symbol.getName()}: ${checker.typeToString(
+    rendered = `value ${symbol.getName()}: ${render(
       checker.getTypeOfSymbolAtLocation(target, declaration),
       declaration,
-      FLAGS,
     )}`;
   } else {
     rendered = `unknown ${symbol.getName()}`;

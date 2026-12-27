@@ -47,17 +47,18 @@ const RECEIPTS_STATUS = featureStatus(ap2Record, 'checkout-receipts');
 /**
  * The protocol block as published, not as configured.
  *
- * Built field by field rather than spread from `config.protocols`, because that
- * object carries `protocols.acp.auth.token` - a live credential - plus the
- * idempotency database path and the operation-to-resource mapping. This route
- * is unauthenticated, so a future config field must be added here deliberately
- * to become public, never by inheriting a shape.
+ * Anyone can read this route. List public fields explicitly so adding a
+ * config option can't expose it by accident. Spreading `config.protocols`
+ * would publish the ACP bearer token, UCP platform keys, the idempotency
+ * database path and the operation mappings.
  */
 export interface WellKnownProtocols {
   readonly http: { readonly enabled: boolean };
   readonly mcp: { readonly enabled: boolean; readonly mountPath: string };
   readonly a2a: { readonly enabled: boolean; readonly mountPath: string };
   readonly acp: { readonly enabled: boolean; readonly mountPath: string };
+  /** Omitted unless the configuration enables UCP */
+  readonly ucp?: { readonly enabled: boolean; readonly mountPath: string };
 }
 
 export interface WellKnownDocument {
@@ -196,6 +197,9 @@ function publicProtocols(protocols: GatewayConfig['protocols']): WellKnownProtoc
     mcp: { enabled: protocols.mcp.enabled, mountPath: protocols.mcp.mountPath },
     a2a: { enabled: protocols.a2a.enabled, mountPath: protocols.a2a.mountPath },
     acp: { enabled: protocols.acp.enabled, mountPath: protocols.acp.mountPath },
+    ...(protocols.ucp !== undefined
+      ? { ucp: { enabled: true, mountPath: protocols.ucp.mountPath } }
+      : {}),
   };
 }
 

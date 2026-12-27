@@ -28,6 +28,7 @@ import { toLogInfo } from '../../core/errors';
 import { hasMethodGroup, type StoreGroupMethods } from '../../core/store-method-groups';
 import { PACKAGE_VERSION } from '../../version';
 import { createBearerCheck } from '../http';
+import { merchantDidNotAct } from '../merchant-errors';
 import { toCanonicalRequest } from './checkout-mapping';
 import {
   ACP_CHECKOUT_OPERATIONS,
@@ -66,7 +67,6 @@ import {
   ACP_BUSY,
   type AcpResponse,
   asResponse,
-  isMerchantRateLimit,
   mapCommerceErrorToAcp,
   toAcpResponse,
 } from './response-mapping';
@@ -98,34 +98,8 @@ interface AcpCheckoutAttempt {
   readonly reached: MerchantReach;
 }
 
-/**
- * The codes the pipeline raises strictly before it calls the merchant. An
- * allowlist, so a new code counts as ambiguous rather than freeing a key.
- * `STORAGE_ERROR` is absent: the pipeline raises it only when reserving a
- * payment attempt, which a free checkout resource never does, so on this route
- * it can only be unexpected and counts as ambiguous.
- */
-const PRE_BACKEND_ERROR_CODES: ReadonlySet<string> = new Set([
-  'CONFIG_INVALID',
-  'RESOURCE_NOT_FOUND',
-  'INPUT_INVALID',
-  'PROTOCOL_UNSUPPORTED',
-  'GATEWAY_BUSY',
-  'PAYMENT_REQUIRED',
-  'PAYMENT_INVALID',
-  'PAYMENT_REPLAYED',
-  'PAYMENT_PROVIDER_UNAVAILABLE',
-  'PAYMENT_SETTLEMENT_FAILED',
-  'AUTHORIZATION_REQUIRED',
-  'AUTHORIZATION_INVALID',
-  'AUTHORIZATION_REPLAYED',
-  'AUTHORIZATION_PROVIDER_UNAVAILABLE',
-]);
-
-// Treat merchant 429 as unprocessed and release the key. A 503 may follow
-// partial work, so its outcome stays unknown.
 function reachedFor(error: CommerceError): MerchantReach {
-  return PRE_BACKEND_ERROR_CODES.has(error.code) || isMerchantRateLimit(error) ? 'no' : 'unknown';
+  return merchantDidNotAct(error) ? 'no' : 'unknown';
 }
 
 function notReached(failure: AcpFailure): AcpCheckoutAttempt {

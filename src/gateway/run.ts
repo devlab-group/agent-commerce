@@ -15,6 +15,7 @@ import type { ProtocolAdapter, ReceiptStore } from '../core';
 import { CommerceError, isCommerceError } from '../core';
 import { createA2aAdapter } from '../protocols/a2a';
 import { createAcpAdapter } from '../protocols/acp';
+import { createUcpAdapter } from '../protocols/ucp/adapter';
 import { createSqliteReceiptStore } from '../storage/receipts';
 
 import { createGatewayLogger } from './logger';
@@ -142,6 +143,13 @@ export async function runGateway(options: RunGatewayOptions = {}): Promise<void>
         store,
         ...(acp.discovery !== undefined ? { discovery: acp.discovery } : {}),
       }),
+    );
+  }
+
+  if (config.protocols.ucp !== undefined) {
+    const { idempotency, ...options } = config.protocols.ucp;
+    protocolAdapters.push(
+      createUcpAdapter({ ...options, retentionHours: idempotency.retentionHours, store }),
     );
   }
 

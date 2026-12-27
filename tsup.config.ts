@@ -22,11 +22,10 @@ const shared = {
 /**
  * Two builds.
  *
- * Library: `dist/index.js`, the optional-peer subpaths and `./testing`, which
- * needs no optional peers. Build them together with `splitting: true` to emit
- * shared code once. Separate bundles would duplicate `CommerceError`, causing
- * subpath errors to fail `instanceof CommerceError` checks against the main
- * entry's class.
+ * Build `dist/index.js` and all library subpaths together. The `./testing` and
+ * `./ucp` subpaths need no optional peers. With `splitting: true`, tsup emits
+ * shared code once. Separate copies of `CommerceError` would make errors from
+ * subpaths fail `instanceof` checks against the main entry's class.
  *
  * CLI: `dist/cli/index.js`, built separately with its chunks under
  * `dist/cli/`. `start` imports the gateway dynamically, so the imports of
@@ -48,6 +47,7 @@ export default defineConfig([
       mpp: 'src/mpp.ts',
       x402: 'src/x402.ts',
       testing: 'src/testing.ts',
+      ucp: 'src/ucp.ts',
     },
     clean: true,
     splitting: true,

@@ -8,6 +8,9 @@ import type { X402PaymentFlow } from '../../payments/x402/payment-flow';
 import type { X402ProviderOptions } from '../../payments/x402/provider/types';
 import type { SharpLabsOptions } from '../../payments/x402/sharp-labs/options';
 import type { AcpCheckoutOperation } from '../../protocols/acp/constants';
+import type { UcpOperationMapping } from '../../protocols/ucp/constants';
+import type { UcpPlatform } from '../../protocols/ucp/platforms';
+import type { UcpProfileOptions } from '../../protocols/ucp/profile';
 
 /** Optional ACP discovery metadata. Absent fields are omitted from the document */
 export interface AcpDiscoveryConfig {
@@ -42,6 +45,16 @@ export type AcpProtocolConfig =
       readonly discovery?: AcpDiscoveryConfig;
     };
 
+// Importing `UcpAdapterOptions` from `./ucp` here would add `ucp` to
+// `ProtocolName` for every consumer of the main entry point
+/** Normalized settings for an enabled UCP adapter */
+export interface UcpProtocolConfig extends Omit<UcpProfileOptions, 'publicBaseUrl' | 'orders'> {
+  readonly enabled: true;
+  readonly platforms: readonly UcpPlatform[];
+  readonly operations: UcpOperationMapping;
+  readonly idempotency: { readonly retentionHours: number };
+}
+
 /** One resolved x402 option: where a payment settles and in which token */
 export interface X402OptionConfig {
   readonly network: string;
@@ -72,6 +85,8 @@ export interface GatewayConfig {
     readonly mcp: McpProtocolConfig;
     readonly a2a: A2aProtocolConfig;
     readonly acp: AcpProtocolConfig;
+    /** Experimental UCP settings, omitted when UCP is disabled */
+    readonly ucp?: UcpProtocolConfig;
   };
   /** Canonical resources, already normalized */
   readonly resources: readonly CommerceResource[];
@@ -185,4 +200,5 @@ export interface NormalizedProtocols {
   readonly mcp: McpProtocolConfig;
   readonly a2a: A2aProtocolConfig;
   readonly acp: AcpProtocolConfig;
+  readonly ucp?: UcpProtocolConfig;
 }

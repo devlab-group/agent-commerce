@@ -11,6 +11,7 @@ import { normalizeMpp } from './mpp';
 import { isHttpUrl, type RawConfig, SUPPORTED_CONFIG_VERSION } from './raw';
 import { normalizeResource } from './resources';
 import type { A2aProtocolConfig, GatewayConfig, NormalizedProtocols } from './types';
+import { normalizeUcp, validateUcpMapping } from './ucp';
 import { toBoolean, toNumber } from './values';
 import { normalizeX402 } from './x402';
 
@@ -47,7 +48,8 @@ function normalizeA2aTasks(
 }
 
 export function normalize(raw: RawConfig): GatewayConfig {
-  const protocols = {
+  const ucp = normalizeUcp(raw.protocols.ucp, raw.merchant.publicBaseUrl);
+  const protocols: NormalizedProtocols = {
     http: { enabled: toBoolean(raw.protocols.http.enabled, 'protocols.http.enabled') },
     mcp: {
       enabled: toBoolean(raw.protocols.mcp.enabled, 'protocols.mcp.enabled'),
@@ -60,6 +62,7 @@ export function normalize(raw: RawConfig): GatewayConfig {
       ...normalizeA2aTasks(raw.protocols.a2a?.tasks),
     },
     acp: normalizeAcp(raw.protocols.acp),
+    ...(ucp !== undefined ? { ucp } : {}),
   };
   validateMountPaths(protocols);
 
@@ -123,6 +126,7 @@ export function normalize(raw: RawConfig): GatewayConfig {
       : x402;
   const mppWithFlows = mpp !== undefined ? { ...mpp, ...flowOverrides('mpp') } : mpp;
   if (protocols.acp.enabled) validateAcpCheckoutMapping(protocols.acp, resources);
+  if (ucp !== undefined) validateUcpMapping(ucp, resources);
   // Require an exposed resource so the enabled adapter publishes a skill
   if (protocols.a2a.enabled && !resources.some((r) => r.exposedVia.includes('a2a'))) {
     throw new CommerceError(
@@ -236,6 +240,7 @@ function validateMountPaths(protocols: NormalizedProtocols): void {
       ['mcp', protocols.mcp],
       ['a2a', protocols.a2a],
       ['acp', protocols.acp],
+      ['ucp', protocols.ucp ?? { enabled: false, mountPath: '' }],
     ] as const
   ).filter(([, p]) => p.enabled);
 
