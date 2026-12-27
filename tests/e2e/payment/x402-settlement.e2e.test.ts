@@ -627,7 +627,10 @@ describe('x402 settlement - real local chain', () => {
       await expect(settled).rejects.toSatisfy(
         (err: unknown) => isCommerceError(err) && err.code === 'PAYMENT_PROVIDER_UNAVAILABLE',
       );
-      assertBalanceDelta(before, await balances(), 1_000_000n);
+      // The RPC error can arrive before the transfer is mined
+      await vi.waitFor(async () => assertBalanceDelta(before, await balances(), 1_000_000n), {
+        timeout: 30_000,
+      });
     } finally {
       await rpc.close();
     }

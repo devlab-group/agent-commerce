@@ -29,7 +29,7 @@ import {
   publicActions,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runReconcileCommand } from '../../../src/cli/commands/reconcile';
 import { parseConfig } from '../../../src/config';
 import {
@@ -56,7 +56,7 @@ import {
 } from '../../fixtures/x402/loopback-facilitator';
 import { type LossyRpc, startLossyRpc, unreachableRpcUrl } from '../../fixtures/x402/lossy-rpc';
 import { installMulticall3, installPermit2 } from '../../fixtures/x402/permit2-contracts';
-import { readBalances, waitForBalances } from '../../fixtures/x402/settlement';
+import { assertBalanceDelta, readBalances } from '../../fixtures/x402/settlement';
 import { createCapturingIo } from '../../unit/cli/fixtures';
 
 const PORT = 18796;
@@ -664,12 +664,10 @@ describe('agent-commerce reconcile through the gateway', () => {
       await store.close();
     }
     // Confirm both transfers landed despite the lost settlement responses
-    const after = await waitForBalances(
-      balanceQuery,
-      (snapshot) => before.buyer - snapshot.buyer === 2n * ONE_USDC,
-      30_000,
+    await vi.waitFor(
+      async () => assertBalanceDelta(before, await readBalances(balanceQuery), 2n * ONE_USDC),
+      { timeout: 30_000 },
     );
-    expect(after.merchant - before.merchant).toBe(2n * ONE_USDC);
     await mineFinal();
 
     const run = async (options: { dryRun?: boolean } = {}) => {

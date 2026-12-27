@@ -10,7 +10,7 @@ import { registerExactEvmScheme } from '@x402/evm/exact/client';
 import { createWalletClient, erc20Abi, http, maxUint256, publicActions } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { anvil as anvilChain } from 'viem/chains';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type GatewayConfig, parseConfig } from '../../../src/config';
 import { type BackendExecutor, isCommerceError, NOOP_LOGGER } from '../../../src/core';
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
@@ -251,11 +251,13 @@ describe('x402 Permit2 settlement on Anvil', () => {
       expect(verification.status).toBe('verified');
 
       // The SDK reports the lost response as its catch-all with the message
-      // appended and no hash, while the transfer has landed
+      // appended and no hash. The transfer can be mined after this error.
       await expect(lossy.settle({ ...context, verification })).rejects.toSatisfy(
         (err: unknown) => isCommerceError(err) && err.code === 'PAYMENT_PROVIDER_UNAVAILABLE',
       );
-      assertBalanceDelta(before, await balances(), 1_000_000n);
+      await vi.waitFor(async () => assertBalanceDelta(before, await balances(), 1_000_000n), {
+        timeout: 30_000,
+      });
     } finally {
       await rpc.close();
     }
