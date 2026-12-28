@@ -7,11 +7,24 @@
  */
 export type JsonSchema = Record<string, unknown>;
 
-/** Protocol surfaces a resource can be exposed through */
-export type ProtocolName = 'http' | 'mcp' | 'a2a' | 'acp';
+/**
+ * The keys of this interface define {@link ProtocolName}. Importing
+ * `@devlab.group/agent-commerce/ucp` adds `ucp` throughout the TypeScript
+ * program, so exhaustive checks must handle it too.
+ */
+export interface ProtocolNames {
+  readonly http: true;
+  readonly mcp: true;
+  readonly a2a: true;
+  readonly acp: true;
+}
 
-// A Record over the union fails to compile when a name is missing or extra
-const PROTOCOL_NAME_KEYS: Record<ProtocolName, true> = {
+/** Protocol surfaces a resource can be exposed through */
+export type ProtocolName = keyof ProtocolNames;
+
+// TypeScript checks this record for missing or extra keys. Exclude `ucp`
+// because consumers that never import `./ucp` use the same runtime list.
+const PROTOCOL_NAME_KEYS: Record<Exclude<ProtocolName, 'ucp'>, true> = {
   http: true,
   mcp: true,
   a2a: true,
@@ -19,8 +32,9 @@ const PROTOCOL_NAME_KEYS: Record<ProtocolName, true> = {
 };
 
 /**
- * The same names as a value, for code that checks one at runtime: config
- * validation and the OpenAPI importer's `--expose`
+ * The OpenAPI importer accepts these names for `--expose`. Gateway config
+ * also accepts `ucp` when UCP is enabled. Importing `./ucp` extends
+ * {@link ProtocolNames} without changing this runtime list.
  */
 export const PROTOCOL_NAMES: readonly ProtocolName[] = Object.keys(
   PROTOCOL_NAME_KEYS,

@@ -115,6 +115,15 @@ export class HttpBackendExecutor implements BackendExecutor {
     }
 
     const started = performance.now();
+    const signal = AbortSignal.timeout(timeoutMs);
+    const timeoutError = (error: unknown) =>
+      new CommerceError('BACKEND_TIMEOUT', `Backend request timed out after ${timeoutMs}ms`, {
+        requestId: request.requestId,
+        resourceId: request.resourceId,
+        details: { timeoutMs, durationMs: Math.round(performance.now() - started) },
+        cause: error,
+      });
+
     let response: Response;
     try {
       response = await this.fetchImpl(target, {
@@ -122,30 +131,19 @@ export class HttpBackendExecutor implements BackendExecutor {
         headers,
         ...(body !== undefined ? { body } : {}),
         redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
     } catch (error) {
-      const durationMs = Math.round(performance.now() - started);
-      if (isAbortError(error)) {
-        throw new CommerceError(
-          'BACKEND_TIMEOUT',
-          `Backend request timed out after ${timeoutMs}ms`,
-          {
-            requestId: request.requestId,
-            resourceId: request.resourceId,
-            details: { timeoutMs, durationMs },
-            cause: error,
-          },
-        );
+      if (isAbortError(error) || signal.aborted) {
+        throw timeoutError(error);
       }
       throw new CommerceError('BACKEND_ERROR', 'Backend request failed (transport error)', {
         requestId: request.requestId,
         resourceId: request.resourceId,
-        details: { durationMs },
+        details: { durationMs: Math.round(performance.now() - started) },
         cause: error,
       });
     }
-    const durationMs = Math.round(performance.now() - started);
 
     const isRedirect =
       response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);
@@ -165,8 +163,11 @@ export class HttpBackendExecutor implements BackendExecutor {
     const contentType = response.headers.get('content-type') ?? '';
     let parsedBody: unknown;
     try {
-      parsedBody = await parseBody(response, contentType);
+      parsedBody = await parseBody(response, contentType, signal);
     } catch (error) {
+      if (isAbortError(error) || signal.aborted) {
+        throw timeoutError(error);
+      }
       const tooLarge = isCommerceError(error);
       throw new CommerceError(
         'BACKEND_ERROR',
@@ -183,17 +184,19 @@ export class HttpBackendExecutor implements BackendExecutor {
         },
       );
     }
+    const durationMs = Math.round(performance.now() - started);
 
     if (response.status < 200 || response.status >= 300) {
-      // The status may reach the client, but the body is logged at debug level
-      // only: a backend in verbose error mode emits stack traces, hostnames or
-      // SQL fragments, and the caller may be anonymous
+      // Even anonymous callers may see the status. Keep the body snippet at
+      // debug level because it can reveal stack traces, hostnames or SQL.
+      // Omit it when the input contains a credential that the backend might
+      // echo in its error response.
       this.logger.debug(
         {
           requestId: request.requestId,
           resourceId: request.resourceId,
           status: response.status,
-          bodySnippet: truncateSnippet(parsedBody),
+          ...(carriesCredential(request.input) ? {} : { bodySnippet: truncateSnippet(parsedBody) }),
         },
         'Backend responded with a non-2xx status',
       );
@@ -232,18 +235,29 @@ function literalPrefixPathname(handler: BackendHandler): string | undefined {
   return cached ?? undefined;
 }
 
-async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
+async function readBodyCapped(
+  response: Response,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<string> {
   if (!response.body) return '';
+  if (signal.aborted) throw signal.reason;
   const reader = response.body.getReader();
+  const onAbort = () => {
+    void reader.cancel(signal.reason).catch(() => {});
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (signal.aborted) throw signal.reason;
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        // A slow cancel must not hold this refusal past the deadline
+        void reader.cancel().catch(() => {});
         // The only CommerceError parseBody can throw, which is how its caller
         // tells an oversized body from a read failure
         throw new CommerceError('BACKEND_ERROR', `response body exceeded ${maxBytes} bytes`);
@@ -251,13 +265,18 @@ async function readBodyCapped(response: Response, maxBytes: number): Promise<str
       chunks.push(value);
     }
   } finally {
+    signal.removeEventListener('abort', onAbort);
     reader.releaseLock();
   }
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function parseBody(response: Response, contentType: string): Promise<unknown> {
-  const text = await readBodyCapped(response, MAX_RESPONSE_BODY_BYTES);
+async function parseBody(
+  response: Response,
+  contentType: string,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const text = await readBodyCapped(response, MAX_RESPONSE_BODY_BYTES, signal);
   if (text.length === 0) return text;
   if (contentType.includes('json')) {
     try {
@@ -274,6 +293,11 @@ function truncateSnippet(body: unknown): string {
   return text.length > MAX_BODY_SNIPPET_LENGTH
     ? `${text.slice(0, MAX_BODY_SNIPPET_LENGTH)}…`
     : text;
+}
+
+// Look for the `credential` field at any depth in ACP and UCP payment data
+function carriesCredential(input: unknown): boolean {
+  return safeStringify(input).includes('"credential":');
 }
 
 function safeStringify(value: unknown): string {

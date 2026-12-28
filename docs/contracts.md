@@ -430,6 +430,22 @@ persistence must not fail the commerce flow.
     for `PAYMENT_PROVIDER_UNAVAILABLE`. Earlier releases put methods without a
     provider at the end. Removing a method changes the list used to compute
     `Transaction.configDigest`, which the gateway records for inspection.
+- The 2.15.0 contract exports the `ProtocolNames` interface and defines
+  `ProtocolName` as `keyof ProtocolNames`. The default union remains `http`,
+  `mcp`, `a2a` and `acp`, so existing exhaustive checks still compile.
+  - Importing `@devlab.group/agent-commerce/ucp` adds the experimental name
+    `ucp` to `ProtocolName` throughout the TypeScript program. Exhaustive checks
+    must then handle `ucp`, even in files that don't import the subpath directly.
+  - The runtime list `PROTOCOL_NAMES` stays the same.
+  - Only this package's entry points may add names. Third-party protocol
+    registration is unsupported.
+  - Only `./ucp` exports the experimental `createUcpAdapter` factory and
+    `UcpAdapterOptions` type. The `ProtocolAdapter` interface is unchanged.
+  - `GatewayConfig.protocols.ucp` and `WellKnownProtocols.ucp` appear only
+    when `protocols.ucp.enabled` is true. This setting also allows `ucp` in
+    `expose`. Programs that don't import `./ucp` can still see `ucp` in
+    `exposedVia` and `Transaction.protocol` at runtime, even though their
+    `ProtocolName` type excludes it.
 
 ### Protocols and gateway
 
@@ -942,6 +958,7 @@ persistence must not fail the commerce flow.
 | `@devlab.group/agent-commerce/mpp`     | MPP provider and profile metadata                                   | `@x402/core`, `@x402/evm`, `mppx`, `viem`                                                                                    |
 | `@devlab.group/agent-commerce/x402`    | x402 provider and client proof helper                               | `@x402/core`, `@x402/evm`, `viem`; `@x402/svm` and `@solana/kit` only for a Solana offer; `@x402/near` only for a NEAR offer |
 | `@devlab.group/agent-commerce/testing` | Experimental `ReceiptStore` conformance cases                       | None; imports neither a test runner nor a SQLite driver                                                                      |
+| `@devlab.group/agent-commerce/ucp`     | Experimental adapter, `ProtocolName` extension, `UCP_SPEC_VERSION`  | None                                                                                                                         |
 
 The main entry and CLI must not import optional peers. `package.json` is the
 authoritative export and dependency map.
@@ -1443,6 +1460,13 @@ export type AcpProtocolConfig =
       readonly discovery?: AcpDiscoveryConfig;
     };
 
+export interface UcpProtocolConfig extends Omit<UcpProfileOptions, 'publicBaseUrl' | 'orders'> {
+  readonly enabled: true;
+  readonly platforms: readonly UcpPlatform[];
+  readonly operations: UcpOperationMapping;
+  readonly idempotency: { readonly retentionHours: number };
+}
+
 /** One resolved x402 option */
 export interface X402OptionConfig {
   readonly network: string;
@@ -1489,6 +1513,7 @@ export interface GatewayConfig {
       readonly tasks?: { readonly retentionHours?: number; readonly maxRetained?: number };
     };
     readonly acp: AcpProtocolConfig;
+    readonly ucp?: UcpProtocolConfig; // experimental; present only when enabled
   };
   readonly resources: readonly CommerceResource[];
   readonly payments: {

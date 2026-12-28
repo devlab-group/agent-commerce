@@ -12,6 +12,8 @@ import { parseConfig } from '../../../src/config';
 import { compileJsonSchema } from '../../../src/core/execution/validation';
 import { toCanonicalRequest } from '../../../src/protocols/acp/checkout-mapping';
 import type { AcpCheckoutOperation } from '../../../src/protocols/acp/constants';
+import { validateUcpDocument } from '../../../src/protocols/ucp/validation';
+import { EC_KEY } from '../protocols-ucp/fixtures';
 
 const REPO_ROOT = join(import.meta.dirname, '../../..');
 const EXAMPLES_DIR = join(REPO_ROOT, 'examples');
@@ -148,6 +150,25 @@ ${block}`),
       const schema = config.resources.find((resource) => resource.id === resourceId)?.inputSchema;
       expect(compileJsonSchema(schema)(input), operation).toMatchObject({ valid: true });
     }
+  });
+
+  it('ucp-checkout: validates with an order key, and names that key when it is missing', () => {
+    const yamlText = readFileSync(join(EXAMPLES_DIR, 'ucp-checkout/config.yaml'), 'utf8');
+    const { x, y } = EC_KEY;
+    const { protocols } = parseConfig(parseYaml(yamlText), {
+      UCP_ORDER_KEY_X: x,
+      UCP_ORDER_KEY_Y: y,
+    });
+    expect(protocols.ucp?.signingKeys).toEqual([
+      { kid: 'orders-1', kty: 'EC', crv: 'P-256', x, y },
+    ]);
+    expect(protocols.ucp?.operations.getOrder).toBe('ucp_order_get');
+    expect(() => parseConfig(parseYaml(yamlText), {})).toThrow('UCP_ORDER_KEY_X');
+  });
+
+  it('ucp-checkout: ships a platform profile that conforms to UCP', () => {
+    const profile = readFileSync(join(EXAMPLES_DIR, 'ucp-checkout/platform-profile.json'), 'utf8');
+    expect(validateUcpDocument('platformProfile', JSON.parse(profile))).toBeUndefined();
   });
 
   it('paid-mcp-tool: MCP only, no HTTP protocol at all', () => {

@@ -1,0 +1,189 @@
+# ---------------------------------------------------------------------------
+# Example: ucp-checkout
+#
+# Experimental UCP 2026-04-08 checkout and order lookup. Each of the six
+# operations maps to a separate resource backed by the merchant's API.
+#
+# Set UCP_ORDER_KEY_X and UCP_ORDER_KEY_Y to the public coordinates of your
+# order signing key. See README.md for key generation. All other variables
+# have local defaults. To validate the configuration, run
+#   npm run agent-commerce -- validate --config examples/ucp-checkout/config.yaml
+# ---------------------------------------------------------------------------
+
+version: 1
+
+merchant:
+  id: ucp-checkout-example
+  name: UCP Checkout Example
+  # Use HTTPS unless you're running on loopback
+  publicBaseUrl: ${GATEWAY_PUBLIC_BASE_URL:-http://localhost:8080}
+
+server:
+  port: ${GATEWAY_PORT:-8080}
+  host: 127.0.0.1
+
+storage:
+  receipts:
+    driver: sqlite
+    path: ${RECEIPT_STORE_PATH:-./data/receipts.sqlite}
+
+protocols:
+  # Disable generic HTTP resource routes for this UCP example
+  http:
+    enabled: false
+  mcp:
+    enabled: false
+    mountPath: /mcp
+  ucp:
+    enabled: true
+    mountPath: /ucp
+    # Only registered platforms can use checkout and order routes.
+    # Anyone can read the business profile at /.well-known/ucp.
+    platforms:
+      - id: example-agent
+        apiKey: ${UCP_PLATFORM_API_KEY:-local-development-ucp-key}
+        # Register every profile URL the platform uses. The gateway always
+        # sends the first URL to your backend in UCP-Agent.
+        profiles:
+          - ${UCP_PLATFORM_PROFILE_URL:-http://127.0.0.1:8285/platform-profile.json}
+    operations:
+      createCheckout: ucp_checkout_create
+      getCheckout: ucp_checkout_get
+      updateCheckout: ucp_checkout_update
+      completeCheckout: ucp_checkout_complete
+      cancelCheckout: ucp_checkout_cancel
+      # For checkout only, remove getOrder and signingKeys
+      getOrder: ucp_order_get
+    # Anyone can read these handler settings in the business profile
+    paymentHandlers:
+      com.example.pay:
+        - id: example_pay
+          version: '2026-01-11'
+    # Publish only public keys here. Keep private keys on the signing backend.
+    signingKeys:
+      - kid: orders-1
+        kty: EC
+        crv: P-256
+        x: ${UCP_ORDER_KEY_X}
+        y: ${UCP_ORDER_KEY_Y}
+    # Enable only the checkout extensions your backend supports
+    discount: true
+    fulfillment: true
+    idempotency:
+      # Replay completed responses for 48 hours by default (minimum 24).
+      # The receipt database keeps unresolved claims indefinitely.
+      retentionHours: 48
+
+# UCP resources must use `free` pricing and omit `payments`. The backend
+# processes the buyer's payment from the checkout request.
+#
+# `inputBindings` maps `path` to the merchant's URL parameters (`{ id }`) and
+# `body` to the UCP document. Keep `additionalProperties: true` on `body`.
+# Otherwise the gateway closes the schema and rejects every document field.
+resources:
+  ucp_checkout_create:
+    name: Create checkout
+    description: UCP createCheckout. Answers 201 with a checkout.
+    input:
+      type: object
+      properties:
+        body: { type: object, additionalProperties: true }
+      required: [body]
+    backend:
+      type: http
+      method: POST
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/checkouts
+      inputBindings: { body: body }
+      timeoutMs: 10000
+    pricing:
+      type: free
+    expose: [ucp]
+
+  ucp_checkout_get:
+    name: Get checkout
+    description: UCP getCheckout.
+    input: &path_input # reused below
+      type: object
+      properties:
+        path:
+          type: object
+          properties:
+            id: { type: string }
+          required: [id]
+      required: [path]
+    backend:
+      type: http
+      method: GET
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/checkouts/{id}
+      inputBindings: { path: path }
+      timeoutMs: 10000
+    pricing:
+      type: free
+    expose: [ucp]
+
+  ucp_checkout_update:
+    name: Update checkout
+    description: UCP updateCheckout. The body replaces the checkout.
+    input: &path_and_body_input # reused below
+      type: object
+      properties:
+        path:
+          type: object
+          properties:
+            id: { type: string }
+          required: [id]
+        body: { type: object, additionalProperties: true }
+      required: [path, body]
+    backend:
+      type: http
+      method: PUT
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/checkouts/{id}
+      inputBindings: { path: path, body: body }
+      timeoutMs: 10000
+    pricing:
+      type: free
+    expose: [ucp]
+
+  ucp_checkout_complete:
+    name: Complete checkout
+    description: UCP completeCheckout. The buyer's payment reaches the backend as ordinary input.
+    input: *path_and_body_input
+    backend:
+      type: http
+      method: POST
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/checkouts/{id}/complete
+      inputBindings: { path: path, body: body }
+      timeoutMs: 15000
+    pricing:
+      type: free
+    expose: [ucp]
+
+  ucp_checkout_cancel:
+    name: Cancel checkout
+    description: UCP cancelCheckout.
+    input: *path_input
+    backend:
+      type: http
+      method: POST
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/checkouts/{id}/cancel
+      inputBindings: { path: path }
+      timeoutMs: 10000
+    pricing:
+      type: free
+    expose: [ucp]
+
+  ucp_order_get:
+    name: Get order
+    description: UCP getOrder.
+    input: *path_input
+    backend:
+      type: http
+      method: GET
+      url: ${MERCHANT_API_BASE_URL:-http://localhost:3000}/orders/{id}
+      inputBindings: { path: path }
+      timeoutMs: 10000
+    pricing:
+      type: free
+    expose: [ucp]
+
+payments: {}

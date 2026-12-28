@@ -159,9 +159,11 @@ export function createRequirementBuilders(
     // The URL is outside the EIP-3009 signature; verification rejects a
     // mismatched URL only when the proof echoes it.
     const resourceId = encodeURIComponent(context.resource.id);
-    const surface = context.protocol === 'acp' ? undefined : context.protocol;
+    const { protocol } = context;
     const publicUrl =
-      surface !== undefined ? options.resourceUrls?.[context.resource.id]?.[surface] : undefined;
+      protocol === 'http' || protocol === 'mcp' || protocol === 'a2a'
+        ? options.resourceUrls?.[context.resource.id]?.[protocol]
+        : undefined;
     const envelope: PaymentRequired = {
       x402Version: X402_VERSION,
       resource: {

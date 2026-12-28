@@ -18,6 +18,7 @@
       "!contracts/lib",
       "!package-lock.json",
       "!src/protocols/acp/spec",
+      "!src/protocols/ucp/spec",
       "!tests/fixtures/acp",
       "!tests/fixtures/a2a",
       "!tests/fixtures/ap2/v0.2.0/schemas",

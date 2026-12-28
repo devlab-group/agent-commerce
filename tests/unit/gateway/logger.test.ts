@@ -75,6 +75,8 @@ describe('createGatewayLogger', () => {
       AUTHORIZATION_HEADER,
       // Redelivery makes this header a credential for the stored response
       'idempotency-key',
+      // UCP accepts an API key here or in the Authorization header
+      'x-api-key',
     ]) {
       const { pino: root, core } = createGatewayLogger({ level: 'info', prettyPrint: false });
       const lines = captureLines(root);

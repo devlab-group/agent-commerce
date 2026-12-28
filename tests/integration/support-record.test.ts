@@ -38,6 +38,7 @@ import { ACP_SPEC_VERSION } from '../../src/protocols/acp/constants';
 import { buildDescriptor as buildAcpDescriptor } from '../../src/protocols/acp/descriptor';
 import { MCP_MODERN_PROTOCOL_REVISION } from '../../src/protocols/mcp/constants';
 import { buildDescriptor as buildMcpDescriptor } from '../../src/protocols/mcp/descriptor';
+import { createUcpAdapter, UCP_SPEC_VERSION, type UcpAdapterOptions } from '../../src/ucp';
 
 const records = Object.fromEntries(
   SUPPORT_RECORD_NAMES.map((name) => [name, readSupportRecord(name)]),
@@ -291,6 +292,40 @@ describe('ap2 descriptor with receipts on and off', () => {
   });
 });
 
+// The descriptor should advertise order retrieval, discounts and fulfillment only when configured
+describe('ucp descriptor with and without the optional capabilities', () => {
+  const record = records.ucp;
+  const CHECKOUT = {
+    createCheckout: 'create',
+    getCheckout: 'get',
+    updateCheckout: 'update',
+    completeCheckout: 'complete',
+    cancelCheckout: 'cancel',
+  };
+  const descriptor = (options: Partial<UcpAdapterOptions>) =>
+    createUcpAdapter({ mountPath: '/ucp', operations: CHECKOUT, ...options } as UcpAdapterOptions)
+      .descriptor;
+
+  it('claims every recorded feature when all are configured', () => {
+    const full = descriptor({
+      operations: { ...CHECKOUT, getOrder: 'order' },
+      discount: true,
+      fulfillment: {},
+    });
+    expect(full.status).toBe(descriptorStatus(record));
+    expect(full.unsupported).toEqual(exclusionNames(record));
+    expect(full.supportedSpec).toBe(record.spec?.revisions[0]);
+    expect(full.capabilities).toEqual(featureNames(record));
+  });
+
+  it('leaves out what the merchant did not configure', () => {
+    const optional = ['getOrder', 'discount extension', 'fulfillment extension'];
+    expect(descriptor({ discount: false }).capabilities).toEqual(
+      featureNames(record).filter((name) => !optional.includes(name)),
+    );
+  });
+});
+
 describe('revisions the records restate from code', () => {
   it('mcp: the modern revision and the SDK latest legacy one', () => {
     expect(records.mcp.spec?.revisions).toEqual([
@@ -299,9 +334,10 @@ describe('revisions the records restate from code', () => {
     ]);
   });
 
-  it('a2a, acp, ap2 and x402: the pinned revision', () => {
+  it('a2a, acp, ucp, ap2 and x402: the pinned revision', () => {
     expect(records.a2a.spec?.revisions).toEqual([A2A_SPEC_VERSION]);
     expect(records.acp.spec?.revisions).toEqual([ACP_SPEC_VERSION]);
+    expect(records.ucp.spec?.revisions).toEqual([UCP_SPEC_VERSION]);
     expect(records.ap2.spec?.revisions).toEqual([`v${AP2_SPEC_VERSION}`]);
     expect(records.x402.spec?.revisions).toEqual([`v${X402_VERSION}`]);
   });
@@ -384,6 +420,18 @@ describe('drift between the records, package.json and the docs', () => {
   it('finds none on the real tree, and --write would change no file', () => {
     expect(supportProblems(tree)).toEqual([]);
     expect([...regionUpdates(tree).keys()]).toEqual([]);
+  });
+
+  it('links an upstream directory as a tree and a file as a blob, at the pin', () => {
+    const pins = renderRegions(tree.records, tree.manifest)
+      .get('docs/protocols/ucp.md')
+      ?.get('pins')?.body;
+    const base = 'https://github.com/Universal-Commerce-Protocol/ucp';
+    const pin = '9c9d6fce39ffa8bf7cb66309c378b79fb75b5382';
+    expect(pins).toContain(`[\`source/schemas/\`](${base}/tree/${pin}/source/schemas/)`);
+    expect(pins).toContain(
+      `[\`docs/specification/order.md\`](${base}/blob/${pin}/docs/specification/order.md)`,
+    );
   });
 
   const HAND_EDIT: Change = {
@@ -709,7 +757,7 @@ describe('drift between the records, package.json and the docs', () => {
       'an experimental profile missing from the Versioning sentence',
       {
         edit: {
-          'README.md': (content) => content.replace('MPP, ACP, AP2,', 'ACP, AP2,'),
+          'README.md': (content) => content.replace('MPP, ACP, UCP, AP2,', 'ACP, UCP, AP2,'),
         },
       },
       [

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatConfigError, runValidate } from '../../../src/cli/commands/validate';
+import type { GatewayConfig } from '../../../src/config';
 import { CommerceError } from '../../../src/core';
 import { validRawConfig } from '../config/fixtures';
 import { createCapturingIo, makeGatewayConfig } from './fixtures';
@@ -61,6 +62,27 @@ describe('runValidate with an injected loader (isolated branch coverage)', () =>
         }),
     });
     expect(io.out.join('\n')).toContain('protocols: http=off mcp=off');
+  });
+
+  it('names ucp only when it is enabled', async () => {
+    const protocolsLine = async (protocols: GatewayConfig['protocols']) => {
+      const io = createCapturingIo();
+      await runValidate({}, io, { loadConfig: async () => makeGatewayConfig({ protocols }) });
+      return /protocols: .*/.exec(io.out.join('\n'))?.[0];
+    };
+    const { protocols } = makeGatewayConfig();
+    const ucp = {
+      enabled: true as const,
+      mountPath: '/ucp',
+      platforms: [],
+      operations: {},
+      paymentHandlers: {},
+      idempotency: { retentionHours: 48 },
+    } as unknown as NonNullable<GatewayConfig['protocols']['ucp']>;
+
+    const off = await protocolsLine(protocols);
+    expect(off).not.toContain('ucp');
+    expect(await protocolsLine({ ...protocols, ucp })).toBe(`${off} ucp=on`);
   });
 
   it('reports every payment rail and authorization method, not only x402', async () => {
@@ -331,7 +353,7 @@ payments: {}
     expect(io.err.join('\n')).toContain('root must be a mapping');
   });
 
-  it('rejects an unsupported protocol on a resource', async () => {
+  it('rejects a resource exposed through a protocol that is off', async () => {
     const configPath = join(dir, 'config.yaml');
     writeFileSync(
       configPath,
@@ -372,7 +394,7 @@ payments: {}
     const io = createCapturingIo();
     const code = await runValidate({ configPath }, io);
     expect(code).toBe(1);
-    expect(io.err.join('\n')).toMatch(/ucp/i);
+    expect(io.err.join('\n')).toContain('"ucp" but protocols.ucp.enabled is false');
   });
 
   it('rejects an invalid payment combination (fixed pricing with no payment method named)', async () => {

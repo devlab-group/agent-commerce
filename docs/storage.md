@@ -20,6 +20,11 @@ across restarts:
 - the first signed AP2 receipt for each mandate reference, when
   [Checkout Receipts](protocols/ap2.md#checkout-receipts) are enabled
   (2.11.0 onward);
+- from 2.15.0, UCP idempotency claims and unencrypted responses for completed
+  requests. Responses may include the buyer's name, email and address.
+  [`protocols.ucp.idempotency.retentionHours`](configuration.md#protocolsucp)
+  sets the replay window. A later claim deletes expired rows. Unresolved claims
+  never expire.
 - a record of each deprecated store file it imported.
 
 The gateway creates the file at 0600, and any missing directory at 0700, and
@@ -134,8 +139,8 @@ Restoring a backup discards local records written after its snapshot:
   twice, but the backend may run again.
 - An AP2 mandate consumed after the backup can authorize another purchase
   until it expires. That purchase still requires payment.
-- Retrying an ACP checkout under a key claimed after the backup reaches the
-  merchant again with the same derived `Idempotency-Key`.
+- Restoring a backup loses ACP and UCP keys claimed since the snapshot. A
+  retry can reach the merchant again with the same derived `Idempotency-Key`.
 - Payment retry keys claimed after the snapshot are lost. A fresh proof with
   such a key follows the normal purchase flow; an exact resend faces the
   spent-proof checks above.

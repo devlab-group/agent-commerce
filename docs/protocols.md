@@ -15,6 +15,7 @@ subset. Each protocol's page describes that subset in detail.
 | **MPP**                | Experimental | Payment rail, carried by HTTP, MCP and A2A.                                                                                                                                       | drafts at `tempoxyz/mpp-specs@806fdb8`; `mppx@0.23.5`                                                             | `charge`/`evm`/EIP-3009 with USDC on Base Sepolia and Base, over HTTP, MCP and A2A                                                                                    |
 | **A2A**                | Supported    | Transport that carries x402 and MPP payments in `SendMessage`, including through the x402 extension.                                                                              | v1.0.1; negotiation `1.0`; `JSONRPC` binding                                                                      | Agent Card, `SendMessage` with `returnImmediately`, `GetTask`, `ListTasks`, `CancelTask` and the paid flow                                                            |
 | **ACP**                | Experimental | Checkout API that forwards checkout operations to the merchant, whose payment handler receives `payment_data`. Gateway checkout routes are free and carry no x402 or MPP payment. | stable snapshot `2026-04-17`; REST binding                                                                        | discovery and the five checkout operations                                                                                                                            |
+| **UCP**                | Experimental | Forwards checkout and order requests to the merchant, whose payment handler receives the buyer's credentials. UCP routes are free and carry no x402 or MPP payments.              | version `2026-04-08`, commit `9c9d6fc`; REST binding                                                              | business profile, five checkout operations, order retrieval and the `discount` and `fulfillment` extensions                                                           |
 | **AP2**                | Experimental | Authorization method, not a payment rail: a paid resource can require a verified mandate in addition to its x402 or MPP payment, never instead of it.                             | v0.2.0, tag 2026-04-28, commit `b4587ac`; Direct mode; `jose@6.2.12`, `@sd-jwt/core@0.20.1`, `canonicalize@5.0.0` | closed Checkout Mandate verification before settlement and optional Checkout Receipts                                                                                 |
 | **ERC-8409**           | Experimental | x402 feature: EIP-712 signed quotes on the EVM offers of a challenge.                                                                                                             | draft `SergeevDmitry/ERCs@0ee33230`                                                                               | signed quotes on x402 EVM offers; issuer published in `/.well-known/agent-commerce`                                                                                   |
 | **A2A x402 extension** | Experimental | A2A feature: x402 payment inside a task, through status message metadata and a follow-up payment message.                                                                         | v0.1.0, commit `a5590226`                                                                                         | `TASK_STATE_INPUT_REQUIRED` with x402 v2 requirements, payment by a follow-up message on the task, receipts in the final status; A2A 1.0 wire forms, x402 only        |
@@ -22,7 +23,7 @@ subset. Each protocol's page describes that subset in detail.
 <!-- support-record:end -->
 
 Experimental components are disabled unless configured and support only the
-subsets their pages describe. UCP is planned and has no implementation.
+subsets their pages describe.
 
 AP2 is an authorization method, not a transport or payment rail. It appears in
 `authorizationProviders` in gateway discovery and has no AP2-specific mount or
@@ -36,8 +37,8 @@ its proof. See [Choosing a rail](payment-flow.md#choosing-a-rail).
 
 `GET /.well-known/agent-commerce` reports descriptors for registered adapters
 and providers, including `supportedSpec`, `capabilities`, `unsupported` and
-`status`. When enabled, A2A, ACP and AP2 also print their detailed unsupported
-lists in `agent-commerce doctor`.
+`status`. For each enabled A2A, ACP, UCP or AP2 component,
+`agent-commerce doctor` lists the features it doesn't support.
 
 ## Tested combinations
 
@@ -120,9 +121,11 @@ A2A TCK at MUST level and compares failures and skips with the record.
   and exclusions
 - [ACP](protocols/acp.md): headers, checkout operations, the payment boundary,
   idempotency, errors, discovery, and exclusions
+- [UCP](protocols/ucp.md) covers platform registration, checkout, order lookup,
+  payment handling, idempotency, errors, signed order events and exclusions
 - [x402](protocols/x402.md): the `exact` scheme on EVM, Solana and NEAR,
-  Nano (experimental), offer configuration, payment flows, the public
-  resource URL, Bazaar metadata and mainnet guardrails
+  offer configuration, payment flows, the public resource URL, Bazaar metadata
+  and mainnet guardrails
 - [MPP](protocols/mpp.md): the pinned drafts, the `charge` profile, payment
   flow, problem documents, and exclusions
 - [AP2](protocols/ap2.md): mandate verification before a paid resource settles

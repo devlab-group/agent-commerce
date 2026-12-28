@@ -7,7 +7,7 @@
  */
 import type { IncomingMessage } from 'node:http';
 import { isUsableIdempotencyKey } from '../../core/idempotency-key';
-import { readCappedBody } from '../http';
+import { isJsonMediaType, readCappedBody } from '../http';
 import {
   ACP_API_VERSION,
   ACP_API_VERSION_HEADER,
@@ -255,8 +255,7 @@ function checkContentType(
           'ACP request bodies must be sent as "application/json".',
         );
   }
-  const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
-  if (mediaType === 'application/json' || mediaType?.endsWith('+json')) return undefined;
+  if (isJsonMediaType(contentType)) return undefined;
   return acpFailure(
     415,
     'invalid_request',

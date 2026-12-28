@@ -270,6 +270,34 @@ describe('HttpBackendExecutor', () => {
     expect(debugCalls[0]?.['bodySnippet']).toBe(`${bigBody.slice(0, 512)}…`);
   });
 
+  // A backend error can echo a credential. Match only field names
+  it.each([
+    ['a payment credential', { body: { payment: { credential: { token: 't' } } } }, false],
+    ['the word in a value', { body: { note: 'my "credential": none' } }, true],
+    ['no credential', { body: { note: 'x' } }, true],
+  ])(
+    'logs the error body of a request with %s only when it is safe',
+    async (_label, input, logged) => {
+      const debugCalls: Array<Record<string, unknown>> = [];
+      const executor = new HttpBackendExecutor({
+        fetchImpl: (async () => jsonResponse(422, { input })) as unknown as typeof fetch,
+        logger: {
+          ...NOOP_LOGGER,
+          debug: (obj: Record<string, unknown>) => debugCalls.push(obj),
+        },
+      });
+      const call = executor.call(
+        { type: 'http', method: 'POST', url: 'http://backend.local/api' },
+        { requestId: 'r', resourceId: 'res', input },
+      );
+
+      await expect(call).rejects.toMatchObject({ code: 'BACKEND_ERROR' });
+      expect(debugCalls).toHaveLength(1);
+      expect(debugCalls[0]).toMatchObject({ requestId: 'r', status: 422 });
+      expect('bodySnippet' in (debugCalls[0] ?? {})).toBe(logged);
+    },
+  );
+
   it('throws BACKEND_ERROR on transport failure', async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error('ECONNREFUSED');
@@ -351,6 +379,109 @@ describe('HttpBackendExecutor', () => {
         error.code === 'BACKEND_TIMEOUT' &&
         error.details?.['timeoutMs'] === 20,
     );
+  });
+
+  it('throws BACKEND_TIMEOUT when a streamed response body stalls past handler.timeoutMs', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"partial":'));
+        // Never closes; simulates a backend that sends headers then stalls mid-body
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      executor.call(
+        { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 25 },
+        { requestId: 'r', resourceId: 'res', input: {} },
+      ),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isCommerceError(error) &&
+        error.code === 'BACKEND_TIMEOUT' &&
+        error.httpStatus === 504 &&
+        error.retryable === true &&
+        error.details?.['timeoutMs'] === 25,
+    );
+  });
+
+  it('throws BACKEND_TIMEOUT when reading the response body fails with an AbortError', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new DOMException('aborted', 'AbortError'));
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () => new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } }),
+    );
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      executor.call(
+        { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 500 },
+        { requestId: 'r', resourceId: 'res', input: {} },
+      ),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isCommerceError(error) &&
+        error.code === 'BACKEND_TIMEOUT' &&
+        error.details?.['timeoutMs'] === 500,
+    );
+  });
+
+  it('keeps BACKEND_ERROR with read-error for a non-abort body read failure', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new Error('connection reset'));
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () => new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } }),
+    );
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      executor.call(
+        { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 500 },
+        { requestId: 'r', resourceId: 'res', input: {} },
+      ),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isCommerceError(error) &&
+        error.code === 'BACKEND_ERROR' &&
+        JSON.stringify(error.details) === JSON.stringify({ reason: 'read-error' }),
+    );
+  });
+
+  it('delivers a streamed response body that finishes within handler.timeoutMs (control)', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(encoder.encode('{"ok":'));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        controller.enqueue(encoder.encode('true}'));
+        controller.close();
+      },
+    });
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    const result = await executor.call(
+      { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 500 },
+      { requestId: 'r', resourceId: 'res', input: {} },
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ok: true });
+    expect(result.durationMs).toBeGreaterThanOrEqual(5);
   });
 
   it('parses non-JSON content types as text', async () => {
@@ -707,6 +838,32 @@ describe('HttpBackendExecutor', () => {
         JSON.stringify(error.details) ===
           JSON.stringify({ reason: 'response-too-large', maxBytes: 1024 * 1024 }),
     );
+  });
+
+  it.each([
+    ['never finishes', () => new Promise<void>(() => {})],
+    ['fails', () => Promise.reject(new Error('cancel failed'))],
+  ])('refuses an oversized body when its cancel %s', async (_case, onCancel) => {
+    const cancel = vi.fn(onCancel);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+      },
+      cancel,
+    });
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 200 }));
+    const executor = new HttpBackendExecutor({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await expect(
+      executor.call(
+        { type: 'http', method: 'GET', url: 'http://backend.local/api', timeoutMs: 100 },
+        { requestId: 'r', resourceId: 'res', input: {} },
+      ),
+    ).rejects.toMatchObject({
+      code: 'BACKEND_ERROR',
+      details: { reason: 'response-too-large', maxBytes: 1024 * 1024 },
+    });
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('accepts a response of exactly the cap (control)', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@devlab.group/agent-commerce",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "description": "Open-source, self-hosted, non-custodial commerce and payment orchestration gateway for AI agents.",
   "license": "Apache-2.0",
   "type": "module",
@@ -36,6 +36,10 @@
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
     },
+    "./ucp": {
+      "types": "./dist/ucp.d.ts",
+      "import": "./dist/ucp.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -69,6 +73,8 @@
     "agent-to-agent",
     "acp",
     "agent-commerce-protocol",
+    "ucp",
+    "universal-commerce-protocol",
     "ap2",
     "agent-payment-protocol",
     "mpp",
@@ -92,6 +98,7 @@
     "check:metadata": "node scripts/check-package-metadata.mjs",
     "support:write": "tsx scripts/support-record.ts --write",
     "support:upstream": "tsx scripts/support-upstream.ts",
+    "ucp:schemas": "tsx scripts/ucp-schemas.ts",
     "verify": "npm run check:contract && npm run lint && npm run typecheck && npm test",
     "agent-commerce": "tsx src/cli/index.ts",
     "doctor": "tsx src/cli/index.ts doctor",

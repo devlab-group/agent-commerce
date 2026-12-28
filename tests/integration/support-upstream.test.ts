@@ -50,6 +50,39 @@ describe('compareSource', () => {
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ghp_test');
   });
 
+  it('compares with the branch a record names, and reports a pin that left it', async () => {
+    const source = { ...SOURCE, branch: 'release/2026-04-08' };
+    const fetcher = answering({ ...ahead(5, []), status: 'diverged' });
+
+    expect(await compareSource(source, fetcher)).toEqual({
+      commits: 0,
+      problems: [
+        'acp: owner/spec@6b828681: the pinned commit is not on release/2026-04-08 (comparison status "diverged")',
+      ],
+    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      `https://api.github.com/repos/owner/spec/compare/${COMMIT}...release%2F2026-04-08?per_page=1`,
+    );
+  });
+
+  it('names each file changed under a pinned directory, and ignores its siblings', async () => {
+    const comparison = ahead(2, [
+      { filename: 'spec/schemas/order.json', status: 'modified' },
+      { filename: 'spec/old/a.json', previous_filename: 'spec/schemas/a.json', status: 'renamed' },
+      { filename: 'spec/schemas-draft/order.json', status: 'added' },
+    ]);
+
+    expect(
+      await compareSource({ ...SOURCE, paths: ['spec/schemas/'] }, answering(comparison)),
+    ).toEqual({
+      commits: 2,
+      problems: [
+        `acp: spec/schemas/order.json modified upstream since owner/spec@6b828681; review ${HTML_URL}`,
+        `acp: spec/old/a.json renamed upstream since owner/spec@6b828681; review ${HTML_URL}`,
+      ],
+    });
+  });
+
   it('sends no authorization header without a token', async () => {
     const fetcher = answering(ahead(0, []));
     await compareSource(SOURCE, fetcher);

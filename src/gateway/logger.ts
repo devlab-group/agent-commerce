@@ -60,13 +60,16 @@ const SECRET_CONFIG_PATHS = [
   'receipts.signingKey',
 ] as const;
 
-// Proof headers use wire constants so renames stay redacted. agent-authorization
-// carries an AP2 mandate; MPP's idempotency-key is a retry credential on redelivery resources.
+// Use wire constants so proof headers stay redacted if their names change.
+// `agent-authorization` carries an AP2 mandate. MPP uses `idempotency-key` as
+// a retry credential when redelivery is enabled. A UCP platform can send its
+// API key in `authorization` or `x-api-key`.
 const SECRET_HEADERS = [
   'authorization',
   PAYMENT_HEADER,
   AUTHORIZATION_HEADER,
   'idempotency-key',
+  'x-api-key',
 ] as const;
 
 export const REDACT_PATHS: readonly string[] = [

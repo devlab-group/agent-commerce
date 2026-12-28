@@ -13,6 +13,9 @@
  * package's own `dependencies`, so a gateway serving free HTTP resources
  * installs no peer. The A2A and ACP adapters are here because they need no
  * peer.
+ *
+ * The separate `./ucp` entry has no peer dependencies and widens
+ * `ProtocolName` only when imported.
  */
 
 export type { GatewayConfig } from './config';

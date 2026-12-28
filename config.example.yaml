@@ -77,6 +77,18 @@ protocols:
   acp:
     enabled: false
     mountPath: /acp
+  # UCP (Universal Commerce Protocol) 2026-04-08 is experimental and off by default.
+  # To enable checkout, map all five operations to free resources, configure
+  # paymentHandlers and register an API key and profile URLs for each platform.
+  # Use HTTPS for publicBaseUrl except on loopback.
+  #
+  # The gateway serves operations under mountPath and publishes the business
+  # profile at /.well-known/ucp. Your backend processes the buyer's payment.
+  # To support getOrder, publish public signing keys here and have your backend
+  # sign and send order events. See examples/ucp-checkout/ and docs/protocols/ucp.md.
+  ucp:
+    enabled: false
+    mountPath: /ucp
 
 resources:
   # --- free resource: exposes a merchant API endpoint -----------------------

@@ -1,11 +1,11 @@
-// Compare A2A TCK results with the expected failures, skips and shared skip
-// messages in src/support/a2a.json
+// Check JUnit failures, skips and shared skip messages against the expectations
+// in `src/support/<record>.json`. Omit the record name to check the A2A TCK.
 //
-//   npx tsx scripts/tck-compare.ts <reports/junitreport.xml>
+//   npx tsx scripts/tck-compare.ts <junitreport.xml> [record]
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readSupportRecord, type SupportRecord } from './support-record';
+import { readSupportRecord, type SupportRecord, type SupportRecordName } from './support-record';
 
 export type UpstreamSuite = NonNullable<NonNullable<SupportRecord['conformance']>['upstream']>;
 
@@ -112,30 +112,30 @@ export function compareTck(cases: readonly TckCase[], suite: UpstreamSuite): str
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const path = process.argv[2];
+  const [path, name = 'a2a'] = process.argv.slice(2);
   if (path === undefined) {
-    console.error('usage: tsx scripts/tck-compare.ts <junitreport.xml>');
+    console.error('usage: tsx scripts/tck-compare.ts <junitreport.xml> [record]');
     process.exit(2);
   }
   if (!existsSync(path)) {
-    console.error(`no report at ${path}: the TCK did not finish`);
+    console.error(`no report at ${path}: the suite did not finish`);
     process.exit(1);
   }
-  const suite = readSupportRecord('a2a').conformance?.upstream;
+  const suite = readSupportRecord(name as SupportRecordName).conformance?.upstream;
   if (suite === undefined) {
-    console.error('src/support/a2a.json records no upstream suite');
+    console.error(`src/support/${name}.json records no upstream suite`);
     process.exit(2);
   }
   const cases = parseJunit(readFileSync(path, 'utf8'));
   const count = (outcome: TckCase['outcome']) => cases.filter((c) => c.outcome === outcome).length;
   console.log(
-    `TCK: ${count('passed')} passed, ${count('failed')} failed, ${count('skipped')} skipped`,
+    `${suite.repo}: ${count('passed')} passed, ${count('failed')} failed, ${count('skipped')} skipped`,
   );
   const problems = compareTck(cases, suite);
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {
-    console.error(`${problems.length} difference(s) from src/support/a2a.json`);
+    console.error(`${problems.length} difference(s) from src/support/${name}.json`);
     process.exit(1);
   }
-  console.log('The run matches src/support/a2a.json');
+  console.log(`The run matches src/support/${name}.json`);
 }

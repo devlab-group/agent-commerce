@@ -4,18 +4,26 @@ Protocol adapters and payment providers translate external protocols into the
 canonical contracts in `src/core`; they must not copy protocol-specific types
 into core.
 
-`ProtocolName` and `PaymentMethodName` are closed frozen-contract unions. A new
-implementation for an existing name needs no core change. A new protocol or
-rail name requires approval and a contract update before implementation; see
-[contracts.md](contracts.md).
+A new implementation for an existing protocol or rail name needs no core
+changes. Only this package may extend `ProtocolName` and `PaymentMethodName`.
+Both unions are part of the frozen [public contract](contracts.md). For a new
+name, get approval and update the contract before implementation.
 
 ## Registering a new protocol or rail name
 
 A new name crosses the public contract and runtime wiring. After approval:
 
-1. Add the name to `ProtocolName` and `PROTOCOL_NAME_KEYS`, or
-   `PaymentMethodName` and `PAYMENT_METHOD_NAME_KEYS`, in
-   `src/core/domain/common.ts`. The runtime lists derive from those records.
+1. Update the type and its `_KEYS` record. `src/core/domain/common.ts` builds
+   the runtime lists from these records.
+
+   - Give each new protocol its own subpath. Augment `ProtocolNames` in the
+     entry file, as in `src/ucp.ts`, so existing exhaustive checks still work
+     in programs that don't import the subpath. Exclude the new name from
+     the key type of `PROTOCOL_NAME_KEYS`.
+   - Do not add rail names in 2.x. Each new name widens the union for every
+     consumer. In a later major release, add the name to both
+     `PaymentMethodName` and `PAYMENT_METHOD_NAME_KEYS`.
+
 2. Add its strict config block to `src/config/schema/raw.ts`, and its
    normalization to a module under `src/config/schema/` that `normalize.ts`
    calls.

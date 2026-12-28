@@ -34,7 +34,8 @@ import type { NormalizedProtocols } from './types';
 import { toBoolean, toNumber } from './values';
 import type { NormalizedX402 } from './x402';
 
-const SUPPORTED_PROTOCOLS: ReadonlySet<string> = new Set(PROTOCOL_NAMES);
+// Include `ucp` here because the `./ucp` import extends only the TypeScript union
+const SUPPORTED_PROTOCOLS: ReadonlySet<string> = new Set([...PROTOCOL_NAMES, 'ucp']);
 
 const SUPPORTED_PAYMENT_METHODS: ReadonlySet<string> = new Set(PAYMENT_METHOD_NAMES);
 const DEFAULT_REDELIVERY_RETENTION_HOURS = 24;
@@ -68,10 +69,9 @@ export function normalizeResource(
 
   for (const protocol of entry.expose) {
     if (!SUPPORTED_PROTOCOLS.has(protocol)) {
-      const hint = protocol === 'ucp' ? ' (UCP is planned, not supported in this release)' : '';
       throw new CommerceError(
         'CONFIG_INVALID',
-        `Resource "${id}" exposes unsupported protocol "${protocol}"${hint}. Supported: ${PROTOCOL_NAMES.join(', ')}.`,
+        `Resource "${id}" exposes unsupported protocol "${protocol}". Supported: ${[...SUPPORTED_PROTOCOLS].join(', ')}.`,
         { details: { path: `resources.${id}.expose`, resourceId: id, protocol } },
       );
     }
@@ -103,6 +103,13 @@ export function normalizeResource(
     throw new CommerceError(
       'CONFIG_INVALID',
       `Resource "${id}" is exposed via "acp" but protocols.acp.enabled is false`,
+      { details: { path: `resources.${id}.expose`, resourceId: id } },
+    );
+  }
+  if (entry.expose.includes('ucp') && protocols.ucp === undefined) {
+    throw new CommerceError(
+      'CONFIG_INVALID',
+      `Resource "${id}" is exposed via "ucp" but protocols.ucp.enabled is false`,
       { details: { path: `resources.${id}.expose`, resourceId: id } },
     );
   }

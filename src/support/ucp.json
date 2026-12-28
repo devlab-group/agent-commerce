@@ -1,0 +1,296 @@
+{
+  "name": "ucp",
+  "kind": "protocol",
+  "title": "UCP",
+  "status": "experimental",
+  "role": "Forwards checkout and order requests to the merchant, whose payment handler receives the buyer's credentials. UCP routes are free and carry no x402 or MPP payments.",
+  "subset": "business profile, five checkout operations, order retrieval and the `discount` and `fulfillment` extensions",
+  "spec": {
+    "revisions": ["2026-04-08"],
+    "display": "version `2026-04-08`, commit `9c9d6fc`; REST binding",
+    "source": {
+      "repo": "Universal-Commerce-Protocol/ucp",
+      "commit": "9c9d6fce39ffa8bf7cb66309c378b79fb75b5382",
+      "branch": "release/2026-04-08",
+      "paths": [
+        "source/discovery/",
+        "source/schemas/",
+        "source/services/shopping/rest.openapi.json",
+        "docs/specification/overview.md",
+        "docs/specification/checkout.md",
+        "docs/specification/checkout-rest.md",
+        "docs/specification/order.md",
+        "docs/specification/order-rest.md",
+        "docs/specification/fulfillment.md",
+        "docs/specification/discount.md",
+        "docs/specification/signatures.md"
+      ]
+    },
+    "stable": true,
+    "statement": "Stable spec release version 2026-04-08.",
+    "checked": "2026-12-26"
+  },
+  "packages": [],
+  "artifacts": [
+    {
+      "path": "src/protocols/ucp/spec/2026-04-08",
+      "revision": "9c9d6fce39ffa8bf7cb66309c378b79fb75b5382"
+    }
+  ],
+  "features": [
+    {
+      "name": "rest transport",
+      "status": "experimental"
+    },
+    {
+      "name": "well-known discovery",
+      "status": "experimental"
+    },
+    {
+      "name": "API key authentication",
+      "status": "experimental"
+    },
+    {
+      "name": "capability negotiation",
+      "status": "experimental"
+    },
+    {
+      "name": "createCheckout",
+      "status": "experimental"
+    },
+    {
+      "name": "getCheckout",
+      "status": "experimental"
+    },
+    {
+      "name": "updateCheckout",
+      "status": "experimental"
+    },
+    {
+      "name": "completeCheckout",
+      "status": "experimental"
+    },
+    {
+      "name": "cancelCheckout",
+      "status": "experimental"
+    },
+    {
+      "name": "getOrder",
+      "status": "experimental"
+    },
+    {
+      "name": "discount extension",
+      "status": "experimental"
+    },
+    {
+      "name": "fulfillment extension",
+      "status": "experimental"
+    }
+  ],
+  "exclusions": [
+    {
+      "name": "order webhooks sent by the gateway (the merchant backend signs and sends order events)",
+      "note": "[Order events](#order-events) shows how to sign and send a webhook."
+    },
+    {
+      "name": "order reads authorized by the buyer through OAuth",
+      "note": "The merchant must restrict each platform to orders it originated."
+    },
+    {
+      "name": "cart capability"
+    },
+    {
+      "name": "catalog capability"
+    },
+    {
+      "name": "identity linking"
+    },
+    {
+      "name": "loyalty extension"
+    },
+    {
+      "name": "buyer consent extension"
+    },
+    {
+      "name": "UCP AP2 mandates extension",
+      "note": "UCP mandates differ from the mandates the [AP2](ap2.md) adapter verifies."
+    },
+    {
+      "name": "MCP binding"
+    },
+    {
+      "name": "A2A binding"
+    },
+    {
+      "name": "embedded binding"
+    },
+    {
+      "name": "HTTP message signatures (RFC 9421)",
+      "note": "The gateway skips request signature verification and leaves responses unsigned."
+    },
+    {
+      "name": "OAuth and mutual TLS platform authentication",
+      "note": "Each platform authenticates with its own API key."
+    },
+    {
+      "name": "multiple UCP versions"
+    }
+  ],
+  "obligations": [
+    {
+      "requirement": "Serve the business profile and all UCP routes over HTTPS with TLS 1.3 or later.",
+      "spec": "Checkout REST, Transport Security; Overview, Hosting",
+      "note": "The gateway listens on HTTP, so terminate TLS in front of it."
+    },
+    {
+      "requirement": "Check `UCP-Agent` before granting access. A platform may read or change only its own checkouts and retrieve only orders it originated.",
+      "spec": "Order, Authorization",
+      "note": "The gateway authenticates the platform and puts its first registered profile URL in `UCP-Agent`. If the checkout or order belongs to another platform, return 404. For GET requests, you can also return 403."
+    },
+    {
+      "requirement": "Return the full checkout or order on success. Use integers in minor currency units. Include exactly one `subtotal` and one `total`. Add `display_text` for any total type UCP doesn't define. If a total has `lines`, their amounts must add up to that total.",
+      "spec": "Checkout, Rendering Contract and Sub-Lines; Order, Operations",
+      "note": "The gateway fills in `ucp` and validates the result against the bundled schemas. If the amounts disagree, it logs a warning and still returns the checkout."
+    },
+    {
+      "requirement": "Ignore platform values for fields you control, such as `id`, `status` and `totals`.",
+      "spec": "`ucp_request` marks in the checkout schema",
+      "note": "The gateway passes these fields through to your backend."
+    },
+    {
+      "requirement": "Return HTTP 200 or 201 on success. For business errors such as an out-of-stock item, return HTTP 200 with a `messages` array.",
+      "spec": "Checkout REST, Business Outcomes",
+      "note": "The platform receives 201 for a newly created checkout and 200 for other successful operations. The gateway converts 404, 409 and 410 responses to HTTP 200 with a generic UCP message. It handles 403 the same way on GET only. It never forwards HTTP error bodies."
+    },
+    {
+      "requirement": "When `status` is `requires_escalation`, supply an absolute HTTPS `continue_url` and at least one message with severity `requires_buyer_input` or `requires_buyer_review`.",
+      "spec": "Checkout, Continue URL and Guidelines",
+      "note": "If a checkout passes schema validation but fails these checks, the gateway logs a warning and returns it."
+    },
+    {
+      "requirement": "Before completing checkout, verify every accepted `context.eligibility` claim the platform hasn't withdrawn. If verification fails, return `eligibility_invalid` with severity `recoverable`. Unknown or inapplicable claims must never block checkout.",
+      "spec": "Checkout, Eligibility Verification at Completion; Discount, Eligibility Claims"
+    },
+    {
+      "requirement": "Treat `context` as a hint. Enforce policies such as export controls using the final transaction data. Keep `attribution` from affecting the response or negotiation.",
+      "spec": "Checkout, Context; Overview, Attribution"
+    },
+    {
+      "requirement": "Process payments with your own handler. List only handlers that apply to the current cart in `ucp.payment_handlers`. Follow PCI-DSS and GDPR guidelines for payment and personal data.",
+      "spec": "Overview, Payment Handlers and Data Privacy",
+      "note": "The gateway forwards credentials in the request body, keeps them out of logs and strips `credential` fields before returning or storing the response. If you omit `ucp.payment_handlers` at checkout, it uses the configured handlers."
+    },
+    {
+      "requirement": "Email the buyer a confirmation after checkout completes.",
+      "spec": "Checkout, Guidelines"
+    },
+    {
+      "requirement": "Set `presentation: disclosure` for warnings that buyers must see alongside the affected item.",
+      "spec": "Checkout, Warning Presentation"
+    },
+    {
+      "requirement": "Return one group per fulfillment method unless the platform sets `supports_multi_group` to `true`. Give each option a distinct title. Descriptions must add information without repeating the title or total.",
+      "spec": "Fulfillment, Business Response Behavior and Business Responsibilities",
+      "note": "Read `supports_multi_group` from the profile identified by `Agent-Platform-Profile`. The gateway doesn't forward this setting."
+    },
+    {
+      "requirement": "Include every line item the order has ever contained, even after edits or exchanges.",
+      "spec": "Order, Key Concepts"
+    },
+    {
+      "requirement": "Send a signed event containing the full order when you create it and after every update. Retry failed deliveries.",
+      "spec": "Order, Events; Message Signatures",
+      "note": "Save the `Agent-Platform-Profile` URL from `completeCheckout` with the order. Send events to the `webhook_url` in that profile. The gateway publishes the public keys in `protocols.ucp.signingKeys`. See [Order events](#order-events)."
+    }
+  ],
+  "deviations": [
+    {
+      "summary": "For a completed request, a retry with the same `Idempotency-Key` and identical body bytes gets the stored status and body. The gateway releases the key if it knows the merchant call never ran or the merchant returned 429. A retry can then run again. If the outcome remains unresolved because the merchant may have acted, matching retries get HTTP 500 with `outcome_unknown`.",
+      "spec": "Checkout REST, Specific Header Requirements; Message Signatures, Replay Protection",
+      "tests": ["tests/conformance/ucp/idempotency.test.ts"]
+    },
+    {
+      "summary": "A pickup location can match both the retail location and shipping destination schemas. UCP's `oneOf` rejects that overlap. The gateway uses `anyOf` so a destination can match either schema or both.",
+      "spec": "Fulfillment, `types/fulfillment_destination.json`",
+      "tests": [
+        "tests/conformance/ucp/operations.test.ts",
+        "tests/unit/protocols-ucp/validation.test.ts"
+      ]
+    }
+  ],
+  "conformance": {
+    "suite": "CI runs the upstream UCP suite against the gateway and a stub merchant that tracks checkouts and orders. Local tests cover API key authentication, isolation between platforms and crash recovery during checkout. They also verify order event signatures with the key in the gateway's public profile. See the merchant obligations section for backend requirements.",
+    "tests": [
+      "tests/conformance/ucp/crash.test.ts",
+      "tests/conformance/ucp/discovery.test.ts",
+      "tests/conformance/ucp/idempotency.test.ts",
+      "tests/conformance/ucp/operations.test.ts",
+      "tests/conformance/ucp/order-state.test.ts",
+      "tests/conformance/ucp/snapshot.test.ts"
+    ],
+    "skipped": [],
+    "upstream": {
+      "repo": "Universal-Commerce-Protocol/conformance",
+      "commit": "c30531e47498c2c2ffc34b084e659d80e102add0",
+      "command": "pytest --junitxml=report.xml",
+      "workflow": ".github/workflows/ci.yml",
+      "job": "ucp-suite",
+      "results": [
+        {
+          "test": "common.payments.ap2_test.Ap2MandateTest::test_ap2_mandate_completion",
+          "outcome": "skipped",
+          "message": "Needs a signed SD-JWT+kb checkout mandate fixture",
+          "reason": "The pinned suite always skips this test because it lacks a signed mandate fixture. The gateway also excludes the UCP AP2 mandates extension."
+        },
+        {
+          "test": "shopping.checkout.escalation_test.CheckoutEscalationTest::test_requires_escalation_carries_continue_url_and_buyer_message",
+          "outcome": "skipped",
+          "message": "the business did not return requires_escalation on this path",
+          "reason": "The stub merchant never requests a buyer handoff. `tests/conformance/ucp/operations.test.ts` checks how the gateway handles `requires_escalation`."
+        }
+      ],
+      "skipClasses": [
+        {
+          "reason": "The business profile omits capabilities the gateway doesn't support.",
+          "messages": [
+            "capability not advertised: 'dev.ucp.common.identity_linking' (min_version: any)",
+            "capability not advertised: 'dev.ucp.common.payment.ap2_mandate' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.buyer_consent' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.cart' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.catalog.lookup' (min_version: any)",
+            "capability not advertised: 'dev.ucp.shopping.catalog.search' (min_version: any)"
+          ]
+        },
+        {
+          "reason": "The gateway offers UCP only over REST.",
+          "messages": ["Server does not advertise an MCP shopping service"]
+        },
+        {
+          "reason": "These tests cover requirements or capabilities introduced after UCP 2026-04-08.",
+          "messages": [
+            "capability not advertised: 'dev.ucp.common.payment.terms' (min_version: any)",
+            "not applicable: lost-response fixture requires UCP 2026-08-25 or later",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0010, REQ-SHOPPING-CHECKOUT-0011 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0044 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-CHECKOUT-0086 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state REQ-SHOPPING-FULFILLMENT-0012, REQ-SHOPPING-FULFILLMENT-0013, REQ-SHOPPING-FULFILLMENT-0015 (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08, which doesn't state that stored user state needs a user-authenticated request (introduced in 2026-08-25)",
+            "not applicable: the server implements 2026-04-08; ucp#976 added these rules on main after v2026-08-25"
+          ]
+        },
+        {
+          "reason": "UCP defines only `GET /orders/{id}`. These tests use the sample server's custom `PUT` endpoint.",
+          "messages": [
+            "not exercised: PUT /orders/{id} returned 405; the spec defines only GET /orders/{id}, so the server is not required to support order updates"
+          ]
+        },
+        {
+          "reason": "The fixture omits saved addresses because the gateway authenticates the platform without verifying the buyer's identity.",
+          "messages": ["no trigger declared: known_customer with stored addresses"]
+        }
+      ]
+    }
+  },
+  "gaps": [],
+  "docs": ["docs/protocols/ucp.md"]
+}

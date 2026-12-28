@@ -33,7 +33,6 @@ import {
   assertBalanceDelta,
   expectRealSettlement,
   readBalances,
-  waitForBalances,
 } from '../../fixtures/x402/settlement';
 
 const PORT = 18792;
@@ -549,8 +548,9 @@ describe('MPP settlement - real local chain', () => {
       expect(attempt?.status).toBe('settlement-uncertain');
       // The transfer may land after the 502 because the response was lost.
       // Poll balances to confirm the payment despite the uncertain attempt.
-      const after = await waitForBalances(balanceQuery(), (s) => s.buyer < before.buyer, 30_000);
-      assertBalanceDelta(before, after, ONE_USDC);
+      await vi.waitFor(async () => assertBalanceDelta(before, await balances(), ONE_USDC), {
+        timeout: 30_000,
+      });
     } finally {
       await rpc.close();
     }

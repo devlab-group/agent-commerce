@@ -236,23 +236,20 @@ describe('startAndMountAdapters / adapter isolation', () => {
   });
 
   describe('a chunked body whose socket bytes pass the limit', () => {
-    let started = 0;
-    let exited = 0;
-    let dispatched = 0;
+    let counts = { started: 0, exited: 0, dispatched: 0 };
 
     // Apply the built-in adapters' byte limit to the body after HTTP framing
     async function listen(): Promise<{ port: number; server: FastifyInstance }> {
-      started = 0;
-      exited = 0;
-      dispatched = 0;
+      const own = { started: 0, exited: 0, dispatched: 0 };
+      counts = own;
       const server = Fastify({ logger: false });
       const adapter = createFakeHttpAdapter({
         mountPath: '/mcp',
         handleHttp: async (req, res) => {
-          started += 1;
+          own.started += 1;
           const read = await readCappedBody(req, MOUNT_BODY_LIMIT_BYTES);
-          exited += 1;
-          if (read.kind === 'ok') dispatched += 1;
+          own.exited += 1;
+          if (read.kind === 'ok') own.dispatched += 1;
           if (!res.headersSent) res.writeHead(read.kind === 'ok' ? 200 : 413);
           res.end();
         },
@@ -277,9 +274,9 @@ describe('startAndMountAdapters / adapter isolation', () => {
       const socket = net.connect(port, '127.0.0.1');
       socket.on('error', () => {});
       await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
-      const before = started;
+      const before = counts.started;
       socket.write('POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n');
-      await vi.waitFor(() => expect(started).toBe(before + 1));
+      await vi.waitFor(() => expect(counts.started).toBe(before + 1));
       let received = '';
       const status = new Promise<string>((resolve) => {
         socket.on('data', (data) => {
@@ -302,7 +299,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       socket.destroy();
 
       expect(status).toBe('HTTP/1.1 200 OK');
-      expect(dispatched).toBe(1);
+      expect(counts.dispatched).toBe(1);
       await server.close();
     });
 
@@ -316,11 +313,11 @@ describe('startAndMountAdapters / adapter isolation', () => {
         expect(status).toBe('HTTP/1.1 413 Payload Too Large');
       }
 
-      await vi.waitFor(() => expect(exited).toBe(MOUNT_MAX_CONCURRENT_REQUESTS + 1));
+      await vi.waitFor(() => expect(counts.exited).toBe(MOUNT_MAX_CONCURRENT_REQUESTS + 1));
       const { status, socket } = await chunked(port, `${frame(2)}0\r\n\r\n`);
       socket.destroy();
       expect(status).toBe('HTTP/1.1 200 OK');
-      expect(dispatched).toBe(1);
+      expect(counts.dispatched).toBe(1);
       await server.close();
     });
 
@@ -354,7 +351,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       for (const size of [over, over, over, 2]) statuses.push(await send(size));
 
       expect(statuses).toEqual([413, 413, 413, 200]);
-      expect(dispatched).toBe(1);
+      expect(counts.dispatched).toBe(1);
       agent.destroy();
       await server.close();
     });
@@ -365,9 +362,9 @@ describe('startAndMountAdapters / adapter isolation', () => {
       socket.write('0\r\n\r\n');
       socket.end();
 
-      await vi.waitFor(() => expect(exited).toBe(1));
+      await vi.waitFor(() => expect(counts.exited).toBe(1));
       expect(status).toBe('HTTP/1.1 413 Payload Too Large');
-      expect(dispatched).toBe(0);
+      expect(counts.dispatched).toBe(0);
       await server.close();
     });
 
@@ -385,7 +382,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
       await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
       socket.write('POST /mcp HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n');
-      await vi.waitFor(() => expect(started).toBe(1));
+      await vi.waitFor(() => expect(counts.started).toBe(1));
       socket.write(frame(100).repeat(2600));
       return { socket, events, closed, received: () => received };
     }
@@ -405,7 +402,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       expect(upload.received()).toMatch(/^HTTP\/1\.1 413 Payload Too Large\r\n/);
       expect(upload.received().toLowerCase()).toContain('\r\nconnection: close\r\n');
       expect(upload.events).toEqual(['end']);
-      expect(dispatched).toBe(0);
+      expect(counts.dispatched).toBe(0);
       await server.close();
     });
 
@@ -415,7 +412,7 @@ describe('startAndMountAdapters / adapter isolation', () => {
       const { port, server } = await listen();
       const upload = await overLimit(port);
 
-      await vi.waitFor(() => expect(exited).toBe(1), { timeout: 5_000 });
+      await vi.waitFor(() => expect(counts.exited).toBe(1), { timeout: 5_000 });
       expect(upload.events).toEqual(['end']);
       upload.socket.destroy();
       await server.close();

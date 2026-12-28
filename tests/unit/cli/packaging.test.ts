@@ -8,7 +8,16 @@
  * clone; CI runs `npm run build` first and then this file.
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -41,6 +50,7 @@ const BUILTINS = new Set([
   'path',
   'url',
   'crypto',
+  'dns',
   'module',
   'child_process',
   'fs/promises',
@@ -695,6 +705,90 @@ describe.skipIf(!existsSync(libEntry))('optional-peer subpaths', () => {
       { encoding: 'utf8' },
     );
     expect(out).toBe('true');
+  });
+});
+
+describe.skipIf(!existsSync(libEntry))('the ./ucp entry', () => {
+  // A temporary project makes TypeScript resolve the built package through
+  // its exports map, just as it would for an installed dependency
+  const compile = (source: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-commerce-types-'));
+    try {
+      mkdirSync(join(dir, 'node_modules', '@devlab.group'), { recursive: true });
+      symlinkSync(pkgRoot, join(dir, 'node_modules', '@devlab.group', 'agent-commerce'), 'dir');
+      writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+      writeFileSync(join(dir, 'consumer.ts'), source);
+      const tsc = join(pkgRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+      const flags = '--noEmit --strict --skipLibCheck --module nodenext --target es2023 --types';
+      const { stdout, stderr } = spawnSync(
+        process.execPath,
+        [tsc, ...flags.split(' '), join(pkgRoot, 'node_modules', '@types', 'node'), 'consumer.ts'],
+        { cwd: dir, encoding: 'utf8' },
+      );
+      return stdout + stderr;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  // Adding `ucp` to `ProtocolName` makes this record incomplete
+  const EXHAUSTIVE = `import type { ProtocolName } from '@devlab.group/agent-commerce';
+    export const labels: Record<ProtocolName, string> = { http: '', mcp: '', a2a: '', acp: '' };`;
+
+  it('leaves the protocol names alone for a consumer of every other entry', () => {
+    const others = Object.keys(manifest.exports ?? {}).filter(
+      (entry) => entry !== './ucp' && entry !== './package.json',
+    );
+    expect(others).toContain('./x402');
+    const imports = others.map(
+      (entry) => `import '@devlab.group/agent-commerce${entry.slice(1)}';`,
+    );
+    expect(
+      compile(`${imports.join('\n')}
+        ${EXHAUSTIVE}
+        // @ts-expect-error
+        export const name: ProtocolName = 'ucp';`),
+    ).toBe('');
+  }, 60_000);
+
+  it('adds ucp, and nothing else, for a consumer that imports it', () => {
+    expect(
+      compile(`import '@devlab.group/agent-commerce/ucp';
+        import { createUcpAdapter, type UcpAdapterOptions } from '@devlab.group/agent-commerce/ucp';
+        import { createGateway, type ProtocolName } from '@devlab.group/agent-commerce';
+        export const labels: Record<ProtocolName, string> = {
+          http: '', mcp: '', a2a: '', acp: '', ucp: '',
+        };
+        type Options = Parameters<typeof createGateway>[0];
+        export const gateway = (options: Omit<Options, 'protocolAdapters'>, ucp: UcpAdapterOptions) =>
+          createGateway({ ...options, protocolAdapters: [createUcpAdapter(ucp)] });
+        // @ts-expect-error
+        export const name: ProtocolName = 'other';`),
+    ).toBe('');
+    expect(
+      compile(`import '@devlab.group/agent-commerce/ucp';
+        ${EXHAUSTIVE}`),
+    ).toContain("Property 'ucp' is missing");
+  }, 60_000);
+
+  it('imports no optional peer, and keeps ucp out of the runtime list', () => {
+    const entry = join(pkgRoot, 'dist', 'ucp.js');
+    // The import scanner returns an empty list for a missing entry
+    expect(existsSync(entry)).toBe(true);
+    expect(bareImportsOf(entry)).toEqual(['ajv', 'ajv-formats']);
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { createUcpAdapter, UCP_SPEC_VERSION } from '@devlab.group/agent-commerce/ucp';
+         import { PROTOCOL_NAMES } from '@devlab.group/agent-commerce';
+         const { mountPath } = createUcpAdapter({ mountPath: '/ucp', operations: {} });
+         process.stdout.write([mountPath, UCP_SPEC_VERSION, ...PROTOCOL_NAMES].join(' '));`,
+      ],
+      { cwd: pkgRoot, encoding: 'utf8' },
+    );
+    expect(out).toBe('/ucp 2026-04-08 http mcp a2a acp');
   });
 });
 

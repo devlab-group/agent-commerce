@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { readSupportRecord } from '../../scripts/support-record';
 import { compareTck, parseJunit, type UpstreamSuite } from '../../scripts/tck-compare';
 
@@ -150,14 +152,20 @@ describe('compareTck', () => {
   });
 });
 
-describe('the A2A record', () => {
-  it('records the TCK run the tck job checks', () => {
-    const suite = readSupportRecord('a2a').conformance?.upstream;
+describe('a record with an upstream suite', () => {
+  it.each([
+    ['a2a', 'a2aproject/a2a-tck', 'tck'],
+    ['ucp', 'Universal-Commerce-Protocol/conformance', 'ucp-suite'],
+  ] as const)('%s names the repository and the CI job that runs it', (record, repo, job) => {
+    const suite = readSupportRecord(record).conformance?.upstream;
 
-    expect(suite).toMatchObject({
-      repo: 'a2aproject/a2a-tck',
-      workflow: '.github/workflows/ci.yml',
-      job: 'tck',
-    });
+    expect(suite).toMatchObject({ repo, workflow: '.github/workflows/ci.yml', job });
+    const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const steps = JSON.stringify(workflow.jobs[job].steps);
+    // CI must use the same record to select the suite revision and check the results
+    expect(steps).toContain(`src/support/${record}.json').conformance.upstream.commit`);
+    expect(steps).toMatch(
+      new RegExp(`tck-compare\\.ts \\S+\\.xml${record === 'a2a' ? '' : ` ${record}`}"`),
+    );
   });
 });

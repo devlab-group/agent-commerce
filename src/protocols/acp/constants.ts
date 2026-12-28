@@ -103,7 +103,3 @@ export const ACP_FORWARDED_HEADERS = [
 
 /** Maximum forwarded header value length; longer values are dropped */
 export const ACP_MAX_FORWARDED_HEADER_LENGTH = 2048;
-
-/** Fallback and maximum `Retry-After` seconds for merchant 429 or 503 */
-export const ACP_MERCHANT_RETRY_AFTER_DEFAULT_SECONDS = 5;
-export const ACP_MERCHANT_RETRY_AFTER_MAX_SECONDS = 300;

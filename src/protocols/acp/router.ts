@@ -4,11 +4,8 @@
  * The route table is closed: anything else under the mount is a 404, so a
  * client cannot discover an unimplemented ACP service by probing paths.
  */
+import { routeSegments } from '../http';
 import type { AcpCheckoutOperation } from './constants';
-
-// Longest raw path segment accepted before decoding, which also bounds
-// `checkout_session_id`
-const MAX_SEGMENT_LENGTH = 512;
 
 const COLLECTION = 'checkout_sessions';
 
@@ -34,9 +31,7 @@ export type AcpRouteResult =
 
 /**
  * Matches `method` + `url` against the checkout routes below `mountPath`.
- *
- * The URL arrives raw from Node, so it still carries any query string and may
- * be percent-encoded; both are handled here rather than by every caller.
+ * Pass the raw request URL so `routeSegments` can decode each segment separately.
  */
 export function matchAcpRoute(
   method: string | undefined,
@@ -62,7 +57,7 @@ export function matchAcpRoute(
   }
 
   const sessionId = segments[1];
-  if (sessionId === undefined || !isSessionId(sessionId)) return { kind: 'not-found' };
+  if (sessionId === undefined) return { kind: 'not-found' };
 
   // GET|POST /checkout_sessions/{id}
   if (segments.length === 2) {
@@ -110,46 +105,8 @@ export function matchAcpRoute(
   return { kind: 'not-found' };
 }
 
-// Accept decoded merchant ids such as `gid://shop/Checkout/1`. Reject empty
-// ids and ASCII control characters.
-function isSessionId(value: string): boolean {
-  if (value.length === 0) return false;
-  for (const char of value) {
-    const code = char.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) return false;
-  }
-  return true;
-}
-
 // Re-encode each segment so `/` inside a session id cannot become a route
 // separator or a distinct idempotency scope
 function endpointPath(mountPath: string, segments: readonly string[]): string {
   return `${mountPath.replace(/\/+$/, '')}/${segments.map(encodeURIComponent).join('/')}`;
-}
-
-/**
- * Path segments below the mount, or `undefined` when the URL is not under it.
- *
- * A percent-encoded separator (`%2F`) is decoded per segment *after* the split,
- * so an id can never smuggle in an extra path segment.
- */
-function routeSegments(url: string | undefined, mountPath: string): readonly string[] | undefined {
-  if (url === undefined) return undefined;
-  const path = url.split('?')[0]?.split('#')[0] ?? '';
-  const base = mountPath.replace(/\/+$/, '');
-  if (path !== base && !path.startsWith(`${base}/`)) return undefined;
-
-  const rest = path.slice(base.length);
-  const segments: string[] = [];
-  for (const raw of rest.split('/')) {
-    if (raw.length === 0) continue;
-    if (raw.length > MAX_SEGMENT_LENGTH) return undefined;
-    try {
-      segments.push(decodeURIComponent(raw));
-    } catch {
-      // A malformed escape is not a route this adapter serves
-      return undefined;
-    }
-  }
-  return segments;
 }
