@@ -48,6 +48,34 @@ function describePaymentFlow(
   return `paymentFlow=${rail.paymentFlow ?? defaultFlow}${overrideCount}`;
 }
 
+// MPP conformance evidence covers only `upfront`, because `authorization` runs
+// the backend before the transfer and departs from draft-payment-intent-charge-00's
+// atomicity rule. Warn whenever the rail default or a resource override uses it.
+function mppFlowCheck(mpp: {
+  readonly paymentFlow?: string | undefined;
+  readonly resourcePaymentFlows?: Readonly<Record<string, string>> | undefined;
+}): DoctorCheck | undefined {
+  const railAuthorization = mpp.paymentFlow === 'authorization';
+  const authResources = Object.entries(mpp.resourcePaymentFlows ?? {})
+    .filter(([, flow]) => flow === 'authorization')
+    .map(([id]) => id)
+    .sort((a, b) => a.localeCompare(b));
+  if (!railAuthorization && authResources.length === 0) return undefined;
+  const where = [
+    ...(railAuthorization ? ['payments.mpp.paymentFlow=authorization'] : []),
+    ...(authResources.length > 0
+      ? [`payments.mpp.resourcePaymentFlows (${authResources.join(', ')})`]
+      : []),
+  ].join(' and ');
+  return {
+    name: 'Payments (MPP flow)',
+    status: 'WARN',
+    detail:
+      `${where} runs the backend before settlement, which departs from the charge intent's atomicity rule (${MPP_SPEC_DRAFTS.intent}). ` +
+      'MPP conformance evidence covers paymentFlow=upfront.',
+  };
+}
+
 // One offer's public settlement terms; `payTo` holds x402 `payTo` or MPP `recipient`
 interface RailOffer {
   readonly network: string;
@@ -692,6 +720,8 @@ export async function paymentChecks(
       );
       if (offerHealth !== undefined) checks.push(offerHealth);
     }
+    const flowWarning = mppFlowCheck(mpp);
+    if (flowWarning !== undefined) checks.push(flowWarning);
     if (mode === 'mainnet') {
       checks.push(
         mainnetSafetyCheck(

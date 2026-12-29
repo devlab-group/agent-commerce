@@ -52,7 +52,10 @@ includes the transfer, and counts a backend call as partial access. Choosing
 or unconfirmed settlement withholds its response but leaves its work unpaid.
 Under `authorization`, backend time also counts toward the challenge lifetime,
 `challengeTtlSeconds` (default 300), because `mppx` signs `validBefore` equal
-to the challenge's `expires`.
+to the challenge's `expires`. Because MPP conformance evidence covers only
+`upfront`, `agent-commerce doctor` emits a `Payments (MPP flow)` warning
+whenever `payments.mpp.paymentFlow` or `payments.mpp.resourcePaymentFlows`
+selects `authorization`.
 
 Over HTTP, the unpaid 402 and MPP verification, replay, settlement, and
 provider errors use `application/problem+json` and the core draft's problem
@@ -136,6 +139,8 @@ another payer returns 422 `Unprocessable Content`, following section 2.7 of
 <!-- support-record:begin obligations -->
 
 - **draft-payment-intent-charge-00, `recipient`**: Set `recipient` to an EVM address the merchant controls. Settlement pays that address directly. The merchant keeps custody of the recipient account.
+- **draft-httpauth-payment-01 §11.2; draft-payment-intent-charge-00 §8.5; draft-evm-charge-00 §10.1**: Serve MPP endpoints over HTTPS with TLS 1.2 or later (TLS 1.3 recommended), and never issue Payment challenges or accept Payment credentials over unencrypted HTTP. The gateway listens on HTTP, so terminate TLS in front of deployed endpoints.
+- **draft-evm-charge-00 §5.2, §6.3, §6.5**: Use an EIP-3009 token contract for `asset` and ensure the settlement facilitator maintains native gas balance to submit `transferWithAuthorization` transactions. Canonical USDC on Base and Base Sepolia implements EIP-3009; local development chains require an EIP-3009 token.
 
 <!-- support-record:end -->
 
@@ -169,6 +174,65 @@ and the tests that hold the behavior.
 - **draft-payment-intent-charge-00**: With `paymentFlow: authorization`, the backend runs before the transfer, which the charge intent counts as partial access before payment. The default, `upfront`, settles first. Tests: `tests/e2e/payment/mpp-settlement.e2e.test.ts`.
 
 <!-- support-record:end -->
+
+## Conformance
+
+MPP remains **experimental** regardless of conformance evidence: its upstream
+specifications are Internet-Drafts, `mppx` is pre-1.0, and one MUST-level gap
+remains open (on-chain receipt and `Transfer` log verification).
+
+The conformance claim covers the `charge`/`evm`/EIP-3009 `authorization`
+profile under `paymentFlow: upfront`. Configuring `authorization` on
+`payments.mpp.paymentFlow` or any entry in `payments.mpp.resourcePaymentFlows`
+falls outside this claim and triggers a `Payments (MPP flow)` warning in
+`agent-commerce doctor`.
+
+### Mandatory requirements matrix
+
+Every applicable server `MUST`, `MUST NOT`, and `REQUIRED` requirement from the
+pinned drafts (`tempoxyz/mpp-specs@806fdb8`):
+
+| Draft & section | Requirement | Status | Evidence / notes |
+| --- | --- | --- | --- |
+| `draft-httpauth-payment-01` §4.1, §4.2 | Return 402 with `WWW-Authenticate: Payment` when unpaid or credential fails; map failure classes to Problem Details types; return 403 without a Payment challenge on policy denial; never return 402 without a Payment challenge | Met (with deviations) | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/payments-mpp/problems.test.ts`; see [Deviations](#deviations) for dual-rail x402 refusals and 409 on reserved/uncertain attempts |
+| `draft-httpauth-payment-01` §5.1 | Emit required challenge params (`id` non-empty, `realm`, lowercase ASCII `method`, `intent`, JCS unpadded base64url `request`), flat string-map JCS `opaque`, RFC 3339 `expires`, RFC 9530 `digest` | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-httpauth-payment-01` §5.1 | Bind challenge `id` to `realm`, `method`, `intent`, `request`, `expires`, `digest`, `opaque`, `header` and reject any tampered echoed parameter | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-httpauth-payment-01` §5.1 | Recompute RFC 9530 body digest on paid request and reject mismatches | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-httpauth-payment-01` §5.2 | Accept a Payment credential only from the field selected by the challenge (`Authorization` when `header` is omitted) | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/integration/mpp-carriers.test.ts` |
+| `draft-httpauth-payment-01` §5.3 | Emit unpadded base64url `Payment-Receipt` with `status: "success"` on 200; never emit `Payment-Receipt` on error responses | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/integration/rail-wire-goldens.test.ts` |
+| `draft-httpauth-payment-01` §7.4 | Treat absent `Accept-Payment` as accepting any method/intent | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/gateway/rail-selection.test.ts` |
+| `draft-httpauth-payment-01` §9.2, §9.4 | Ignore unknown credential fields; accept credentials of at least 4 KiB (up to 64 KiB in `mppx`) | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-httpauth-payment-01` §11.2 | Serve challenges and accept credentials only over TLS 1.2+ | Merchant obligation | See [Merchant obligations](#merchant-obligations) |
+| `draft-httpauth-payment-01` §11.2.1, §11.2.2 | Never log or disclose Payment credentials or HMAC challenge secret | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/unit/gateway/logger.test.ts`, `tests/unit/cli/doctor.test.ts` |
+| `draft-httpauth-payment-01` §11.3, §11.5 | Enforce single-use proofs and ensure concurrent identical credentials settle and deliver at most once | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/integration/mpp-carriers.test.ts`, `tests/e2e/payment/mpp-settlement.e2e.test.ts` |
+| `draft-httpauth-payment-01` §11.4 | Perform no backend side effects on unpaid or refused requests | Met (with deviation) | `tests/conformance/mpp/http-auth.test.ts`; see [Deviations](#deviations) for recording a `resource.requested` event on unpaid 402s |
+| `draft-httpauth-payment-01` §11.7 | Require no user account for payment | Met | `tests/conformance/mpp/http-auth.test.ts` |
+| `draft-httpauth-payment-01` §11.10 | Send `Cache-Control: no-store` on 402 responses and `Cache-Control: private` on responses carrying `Payment-Receipt` | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/integration/rail-wire-goldens.test.ts` |
+| `draft-payment-intent-charge-00` §4.4 | No partial access before payment verification/settlement completes | Met (`upfront`) / Deviation (`authorization`) | `tests/conformance/mpp/charge-evm.test.ts`, `tests/e2e/payment/mpp-settlement.e2e.test.ts`; see [Deviations](#deviations) |
+| `draft-payment-intent-charge-00` §5 | JCS-encoded `request` with `amount` and `currency`; do not duplicate `expires` inside `request` | Met | `tests/conformance/mpp/charge-evm.test.ts` |
+| `draft-payment-intent-charge-00` §6.2, §7.1, §8.3 | Verify challenge binding, expiry, proof, amount, recipient; enforce single-use challenge `id` across same and distinct payers | Met | `tests/conformance/mpp/charge-evm.test.ts`, `tests/integration/mpp-carriers.test.ts`, `tests/e2e/payment/mpp-settlement.e2e.test.ts` |
+| `draft-evm-charge-00` §5.1, §5.2 | Emit base-unit `amount`, EIP-55 `currency`/`recipient` compared by 20-byte decoded value, numeric `chainId`, canonical `permit2Address`, `credentialTypes: ["authorization"]` | Met | `tests/conformance/mpp/charge-evm.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-evm-charge-00` §5.2, §6.3, §6.5 | Advertise `"authorization"` only for EIP-3009 tokens; maintain facilitator gas balance | Merchant obligation | See [Merchant obligations](#merchant-obligations) |
+| `draft-evm-charge-00` §5.2, §6.3, §7 | Reject unsupported credential types (`permit2`, `transaction`, `hash`) and split requests | Met | `tests/conformance/mpp/charge-evm.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-evm-charge-00` §6.3 | Derive EIP-3009 `nonce` from `challenge.id` and `challenge.realm` | Deviation | Follows pinned `mppx` (`JSON.stringify([id, realm])`) instead of `abi.encodePacked(id, realm)`; see [Deviations](#deviations) |
+| `draft-evm-charge-00` §7.2 (steps 1–8) | Verify EIP-712 signature, `from`/`to`/`value`/`nonce`, `validAfter`/`validBefore`, and balance before submitting `transferWithAuthorization` | Met | `tests/conformance/mpp/charge-evm.test.ts`, `tests/unit/payments-mpp/provider.test.ts`, `tests/e2e/payment/mpp-settlement.e2e.test.ts` |
+| `draft-evm-charge-00` §7.2 (steps 9–10), §7.5 | Emit `Payment-Receipt` only after verifying an on-chain transaction receipt and matching `Transfer` log | Open gap | Recorded as open gap in `src/support/mpp.json`: the gateway trusts the facilitator's settle result |
+| `draft-evm-charge-00` §7.6 | Include `method`, `challengeId`, `reference`, `status: "success"`, RFC 3339 `timestamp`, `chainId` in `Payment-Receipt` | Met | `tests/conformance/mpp/http-auth.test.ts`, `tests/conformance/mpp/mppx-validator.test.ts` |
+| `draft-evm-charge-00` §8 | Maintain consumed replay tokens (`from` + EIP-3009 `nonce`) and block cross-rail replay | Met | `tests/conformance/mpp/charge-evm.test.ts`, `tests/unit/payments-mpp/provider.test.ts` |
+| `draft-evm-charge-00` §9 | Reject invalid credentials with HTTP 402, fresh challenge, and RFC 9457 Problem Details | Met (with deviation) | `tests/conformance/mpp/http-auth.test.ts`; see [Deviations](#deviations) for 409 on reserved/uncertain attempts |
+
+### `mppx` validator
+
+`tests/conformance/mpp/mppx-validator.test.ts` runs `mppx@0.23.5`'s validator
+(`mppx/validation`) against the listening HTTP gateway on every `npm test` run
+(both MPP-only and dual-rail `x402` + `mpp` endpoints):
+
+| Phase | Outcome | Details |
+| --- | --- | --- |
+| Discovery | 1 fail, 1 suggested (excluded) | `Document found` (`/openapi.json` with `x-payment-info`) fails and `llms.txt found and nonempty` is suggested because the gateway excludes `discovery extension`. |
+| Challenge | 11/11 pass | `Returns 402 without credentials`, `WWW-Authenticate header present`, `Challenge parseable`, `Challenge has id`, `Challenge has realm`, `Challenge expires in the future`, `Realm matches server hostname`, `Valid recipient address`, `Valid currency address`, `Amount is valid integer string`, `Has chainId` (plus `x402 payment challenge` on dual-rail endpoints). |
+| Error handling | 2/2 pass | `Malformed credential returns 402`, `Error response includes fresh challenge`. |
+| Payment | 2/2 pass | `Payment: successful` and `Payment-Receipt valid` using `mppx/client` (`charge` EVM client) and `Receipt.fromResponse`. |
 
 ## MPP exclusions
 
