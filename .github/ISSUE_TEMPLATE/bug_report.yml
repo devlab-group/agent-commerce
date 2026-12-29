@@ -1,0 +1,77 @@
+name: Bug report
+description: Something does not work as documented
+title: '[Bug] '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is it a security problem? Stop here** and [report it privately](https://github.com/devlab-group/agent-commerce/security/advisories/new).
+
+        An issue with missing or invented details may be closed without an answer.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: 2.15.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Node version, operating system, and the network if a payment is involved.
+      placeholder: Node 22.18, Ubuntu 24.04, Base Sepolia
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest steps that show the bug, with the config they need. Replace secrets with placeholders.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Paste the exact error or response.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `agent-commerce doctor --json`
+      description: Leave it empty if the bug has nothing to do with a running gateway. Remove any URL or address you want to keep private.
+      render: json
+  - type: dropdown
+    id: ai-use
+    attributes:
+      label: Did AI tools generate any part of this issue?
+      description: Include text, code, logs and analysis. Spelling fixes and translation do not count. See the [rules](https://github.com/devlab-group/agent-commerce/blob/master/CONTRIBUTING.md#ai-assisted-contributions).
+      options:
+        - 'No'
+        - 'Yes'
+    validations:
+      required: true
+  - type: input
+    id: ai-tools
+    attributes:
+      label: If yes, which tools, and what did they generate?
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: If AI tools generated any part of this issue, I named them above, reproduced the bug and checked every statement myself.
+          required: true
+        - label: I searched open and closed issues and found no duplicate.
+          required: true
+        - label: This issue has no secrets and does not describe a vulnerability.
+          required: true

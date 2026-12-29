@@ -9,9 +9,8 @@ support, payment behavior and area boundaries consistent.
    and A2A. A2A is off by default; its x402 extension is experimental.
    MPP, ACP, UCP and AP2 are experimental and off by default. The OpenAPI
    import CLI command is experimental too. New protocols and rails land after the
-   adapter model survives real use. Classify every proposal as `BLOCKER` /
-   `QUALITY` / `NICE-TO-HAVE` / `POST-1.0` - the default answer to a new
-   capability is `POST-1.0`.
+   adapter model survives real use. Maintainers set the priority of each
+   proposal, and new capabilities are deferred by default.
 2. **Never make the gateway custodial.** No PR may introduce storage of a
    merchant or buyer private key, seed phrase or fund custody. See
    [`SECURITY.md`](SECURITY.md).
@@ -23,6 +22,51 @@ support, payment behavior and area boundaries consistent.
    negative path is not a complete change.
 6. **Accurate support claims.** Label partial support `experimental`,
    `partial` or `planned`. Back wider compatibility claims with tests.
+
+## AI-assisted contributions
+
+You may use AI tools. You are responsible for everything you submit, whichever
+tool wrote it.
+
+1. **Disclose it.** If AI generated any code, tests, docs or text in your issue,
+   PR or comment, name the tool and what it generated. The issue and PR
+   templates have a section for this, and CI fails a PR from a fork until it is
+   filled in. Spelling fixes, translation, search and single-line completions do
+   not count.
+2. **Check it yourself.** Read every line and run the code and its tests.
+   Reproduce a bug before you report it. Never submit output, logs or
+   benchmarks you did not produce.
+3. **Understand it.** You must be able to explain every change. Answer review
+   comments yourself instead of pasting a tool's reply.
+4. **Keep a person in charge.** Bots and agents may not open issues or PRs, or
+   comment, on their own unless a maintainer set them up.
+5. **Cut the noise.** Remove filler, repeated tests and unrelated edits before
+   you ask for review.
+
+Maintainers, the people with write access to this repository, do not have to
+disclose AI use. The other rules apply to them too.
+
+Disclosure does not count against you. Hidden AI use or unchecked output does:
+maintainers may close the issue or PR without review and block repeat
+offenders.
+
+## Security rules for PRs
+
+1. **Report vulnerabilities privately**, as [`SECURITY.md`](SECURITY.md)
+   describes. Do not open a public issue or PR for one, even with a fix.
+2. **No secrets.** Keep private keys, tokens, `.env` files and customer data out
+   of code, tests, logs and screenshots. A development key must be a well-known
+   public one, labeled `LOCAL DEVELOPMENT ONLY - DO NOT FUND`.
+3. **Justify dependencies.** Explain every added or upgraded package. A new
+   runtime dependency needs an agreed issue first.
+4. **Leave `.github/` and `deploy/` alone** unless an agreed issue covers the
+   change. Pin actions to a commit SHA, give each job the fewest permissions it
+   needs, and never use `pull_request_target`.
+5. **Keep tests offline.** `npm test` and `npm run test:e2e` must not call
+   public RPCs, hosted facilitators or AI services. Never add a CI job that
+   spends funds.
+6. **No hidden behavior.** Do not add telemetry, install scripts, obfuscated
+   code or prebuilt binaries.
 
 ## Getting set up
 
@@ -210,13 +254,16 @@ test(acp): add stable checkout conformance coverage
 ```
 
 A PR should say what changed, why, how you tested it, and what it does **not**
-cover.
+cover. Fill in every section of the PR template. A feature or behavior change
+needs an issue where a maintainer agreed to it; bug fixes and doc corrections
+can go straight to a PR.
 
 ## Reporting bugs
 
-Include the version or commit, your `agent-commerce doctor --json` output (it
-contains no secrets), what you expected, and what happened. For security issues,
-follow [`SECURITY.md`](SECURITY.md) instead - do not open a public issue.
+Use the bug report form. Include the version or commit, your
+`agent-commerce doctor --json` output (it contains no secrets), what you
+expected, and what happened. For security issues, follow
+[`SECURITY.md`](SECURITY.md) instead - do not open a public issue.
 
 ## Code of conduct
 

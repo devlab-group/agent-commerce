@@ -1,0 +1,9 @@
+# People with write access still get a blank issue option
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/devlab-group/agent-commerce/security/advisories/new
+    about: Report it privately. Do not open a public issue.
+  - name: Question, idea or showcase
+    url: https://github.com/devlab-group/agent-commerce/discussions
+    about: Post it in Discussions. Issues are for bugs and concrete feature requests.

@@ -1,0 +1,56 @@
+name: Feature request
+description: A concrete change to the gateway
+title: '[Feature] '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [ground rules](https://github.com/devlab-group/agent-commerce/blob/master/CONTRIBUTING.md#ground-rules) first. New capabilities are deferred by default.
+
+        Wait for a maintainer to agree before you start work on a PR.
+
+        Listings, promotions and general questions belong in [Discussions](https://github.com/devlab-group/agent-commerce/discussions).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can you not do today, and who needs it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What should the gateway do? Link the spec if a protocol or payment rail is involved.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+  - type: dropdown
+    id: ai-use
+    attributes:
+      label: Did AI tools generate any part of this issue?
+      description: Include text, code, logs and analysis. Spelling fixes and translation do not count. See the [rules](https://github.com/devlab-group/agent-commerce/blob/master/CONTRIBUTING.md#ai-assisted-contributions).
+      options:
+        - 'No'
+        - 'Yes'
+    validations:
+      required: true
+  - type: input
+    id: ai-tools
+    attributes:
+      label: If yes, which tools, and what did they generate?
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: If AI tools generated any part of this issue, I named them above and checked every statement and link myself.
+          required: true
+        - label: I searched open and closed issues and found no duplicate.
+          required: true
+        - label: The proposal keeps the gateway non-custodial and never delivers a paid resource without payment.
+          required: true

@@ -22,6 +22,17 @@ Please report security issues **privately** - do not open a public issue.
 
 We credit reporters in the release notes unless you would rather we did not.
 
+### Rules for reports
+
+- Reproduce the problem on the latest release or `master` before you report it,
+  and send the exact steps and output. A report that does not reproduce may be
+  closed.
+- If an AI tool or scanner found the problem or wrote any part of the report,
+  name it. Check every claim against the code yourself first.
+- Test only on systems and funds you own. The local demo chain is enough for
+  most reports. Do not probe someone else's gateway, facilitator or wallet.
+- Report one vulnerability at a time and keep the report short.
+
 ### Out of scope for reports
 
 - The deliberately public Anvil development keys and the local demo chain.
