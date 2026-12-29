@@ -231,4 +231,191 @@ describe('renderResourcesYaml', () => {
     expect(order?.handler.url).toBe('https://api.example.com/orders/{orderId}');
     expect(order?.handler.inputBindings).toEqual({ path: 'path' });
   });
+
+  it('shows the source API operation above each resource, with or without operationId and policy', async () => {
+    const petstore = buildResourceDrafts(await loadOpenApiDocument(fixture('petstore-3.0.yaml')), {
+      policy: { pricing: { type: 'free' }, expose: ['http'] },
+    });
+    const yaml = renderResourcesYaml(petstore);
+
+    expect(yaml).toContain('# Operation: GET /pets (operationId: listPets)\n  listPets:');
+    expect(yaml).toContain('# Operation: POST /pets\n  post_pets:');
+    expect(yaml).toContain('# Operation: GET /pets/{petId} (operationId: getPet)\n  getPet:');
+    expect(yaml).not.toContain('REVIEW:');
+
+    // Normalized operationId still names the original OpenAPI operationId
+    const minimal = buildResourceDrafts(await loadOpenApiDocument(fixture('minimal-3.1.json')));
+    expect(renderResourcesYaml(minimal)).toContain(
+      '# Operation: GET /things (operationId: list things!)',
+    );
+  });
+
+  it('places each warning beside the resource it concerns without duplicating auth guidance', async () => {
+    const yaml = renderResourcesYaml(result);
+
+    // getOrder warnings sit directly above getOrder, not above createOrder
+    const getOrderSection = yaml.slice(yaml.indexOf('resources:'), yaml.indexOf('  getOrder:'));
+    expect(getOrderSection).toContain('# Operation: GET /orders/{orderId} (operationId: getOrder)');
+    expect(getOrderSection).toContain(
+      '# Warning: responses 200, 201 all carry a JSON body; used 200',
+    );
+    expect(getOrderSection).toContain(
+      '# Warning: dropped minimum - this gateway validates structure only',
+    );
+    expect(getOrderSection.match(/backend authentication/g)).toHaveLength(1);
+
+    // createOrder has no warnings
+    const createOrderSection = yaml.slice(
+      yaml.indexOf('  getOrder:'),
+      yaml.indexOf('  createOrder:'),
+    );
+    expect(createOrderSection).not.toContain('# Warning:');
+
+    // union carries its omitted-output warning directly above union
+    const unionSection = yaml.slice(yaml.indexOf('  ping:'), yaml.indexOf('  union:'));
+    expect(unionSection).toContain('# Operation: GET /unions (operationId: union)');
+    expect(unionSection).toContain('# Warning: omitted the output schema');
+
+    // Discovery-stage warnings (server variable defaults) also sit beside their resource
+    const vars = buildResourceDrafts(await loadOpenApiDocument(fixture('variables-3.2.yaml')));
+    const varsYaml = renderResourcesYaml(vars);
+    const healthSection = varsYaml.slice(
+      varsYaml.indexOf('  createReport:'),
+      varsYaml.indexOf('  health:'),
+    );
+    expect(healthSection).toContain('# Warning: Server URL for GET /health uses declared defaults');
+  });
+
+  it('lists every skipped operation and its reason in the header, and omits the section when none were skipped', async () => {
+    // responses-3.1.yaml skips nothing
+    expect(renderResourcesYaml(result)).not.toContain('Skipped operations');
+
+    // Warning-severity skipped method (HEAD)
+    const petstore = buildResourceDrafts(await loadOpenApiDocument(fixture('petstore-3.0.yaml')));
+    const petstoreYaml = renderResourcesYaml(petstore);
+    expect(petstoreYaml).toContain('# Skipped operations (1):');
+    expect(petstoreYaml).toContain(
+      '#   - HEAD /pets/{petId}: only GET, POST, PUT, PATCH and DELETE are supported',
+    );
+
+    // Error-severity skips, invalid path keys, and suppression of warnings from skipped operations
+    const mixed = buildResourceDrafts({
+      version: '3.1',
+      sourcePath: '/tmp/mixed.yaml',
+      document: {
+        openapi: '3.1.0',
+        info: { title: 'Mixed', version: '1.0.0' },
+        servers: [{ url: 'https://api.example.com' }],
+        paths: {
+          'not-leading-slash': { get: { operationId: 'badPath' } },
+          '/ok': {
+            get: {
+              operationId: 'ok',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+          '/broken': {
+            post: {
+              operationId: 'broken',
+              parameters: [
+                { name: 'X-Optional', in: 'header', schema: { type: 'string' } },
+                { name: 'X-Required', in: 'header', required: true, schema: { type: 'string' } },
+              ],
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+    });
+    const mixedYaml = renderResourcesYaml(mixed);
+    expect(mixedYaml).toContain('# Skipped operations (2):');
+    expect(mixedYaml).toContain('#   - "not-leading-slash": a Paths key must start with "/"');
+    expect(mixedYaml).toContain('#   - POST /broken: header parameter "X-Required" is required');
+    // Warnings on the skipped operation itself do not leak as orphaned warnings
+    expect(mixedYaml).not.toContain('X-Optional');
+    expect(mixedYaml).not.toContain('# Warnings (');
+    expect(parseYaml(mixedYaml)).toMatchObject({
+      resources: { ok: expect.any(Object) },
+    });
+  });
+
+  it('produces identical output across runs with skipped operations and sorted dropped constraints', () => {
+    const doc = {
+      version: '3.1' as const,
+      sourcePath: '/tmp/deterministic.yaml',
+      document: {
+        openapi: '3.1.0',
+        info: { title: 'Deterministic', version: '1.0.0' },
+        servers: [{ url: 'https://api.example.com' }],
+        paths: {
+          '/items': {
+            post: {
+              operationId: 'createItem',
+              requestBody: {
+                required: true,
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: {
+                        name: { type: 'string', pattern: '^[a-z]+$', minLength: 2 },
+                        count: { type: 'integer', minimum: 1, maximum: 10 },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: { '200': { description: 'ok' } },
+            },
+            head: { responses: { '200': { description: 'ok' } } },
+          },
+        },
+      },
+    };
+    const first = renderResourcesYaml(buildResourceDrafts(doc));
+    const second = renderResourcesYaml(buildResourceDrafts(doc));
+    expect(first).toBe(second);
+    expect(first).toContain('dropped maximum, minLength, minimum, pattern');
+  });
+
+  it('sanitizes newlines in OpenAPI-derived strings so comments cannot inject YAML keys', () => {
+    const adversarial = buildResourceDrafts({
+      version: '3.1',
+      sourcePath: '/tmp/evil.yaml',
+      document: {
+        openapi: '3.1.0',
+        info: { title: 'Adversarial', version: '1.0.0' },
+        servers: [{ url: 'https://api.example.com' }],
+        paths: {
+          'bad\n  injected: true': { get: { operationId: 'bad' } },
+          '/safe': {
+            get: {
+              operationId: 'safe\n  pricing:\n    type: free',
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+    });
+    const yaml = renderResourcesYaml(adversarial);
+    const parsed = parseYaml(yaml) as {
+      injected?: unknown;
+      resources: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.injected).toBeUndefined();
+    expect(Object.keys(parsed.resources)).toEqual(['safe_pricing_type_free']);
+    expect(parsed.resources['safe_pricing_type_free']).not.toHaveProperty('pricing');
+    expect(yaml).toContain('#   - "bad   injected: true": a Paths key must start with "/"');
+  });
+
+  it('renders document-level warnings that are not tied to a resource or skipped operation', () => {
+    const yaml = renderResourcesYaml({
+      ...result,
+      diagnostics: [
+        ...result.diagnostics,
+        { severity: 'warning', code: 'doc-note', message: 'Document-level note' },
+      ],
+    });
+    expect(yaml).toContain('# Warnings (1):\n#   - Document-level note');
+  });
 });

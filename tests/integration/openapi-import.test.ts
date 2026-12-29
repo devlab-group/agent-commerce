@@ -473,6 +473,12 @@ describe('imported resources over the real gateway', () => {
     expect(written).toContain('No credential was imported');
     expect(written).not.toContain('X-Api-Key');
     expect(written).not.toContain('apiKey');
+    // Skipped operations, source operations and per-resource warnings are all in the draft
+    expect(written).toContain('# Skipped operations (2):');
+    expect(written).toContain('#   - POST /uploads:');
+    expect(written).toContain('#   - GET /tenant-report:');
+    expect(written).toContain('# Operation: GET /search (operationId: search)');
+    expect(written).toContain('# Warning: Omitted optional query parameter "tags"');
   });
 
   it('refuses an external $ref without attempting a single connection', async () => {
