@@ -14,6 +14,7 @@ import {
   type PaymentResult,
 } from '../../../src/core';
 import { createExecutionPipeline } from '../../../src/core/execution/pipeline';
+import { CHALLENGE_CLAIM_METADATA_KEY } from '../../../src/core/execution/pipeline/challenge-claim';
 import { createResourceRegistry } from '../../../src/core/execution/registry';
 import {
   createMppPaymentProvider,
@@ -153,8 +154,11 @@ function issuedChallenge(requirement: PaymentRequirement): Challenge.Challenge {
 }
 
 // The external happy path: a credential exactly as the mppx buyer client makes it
-async function clientCredential(requirement: PaymentRequirement): Promise<string> {
-  const client = clientCharge({ account: buyer, authorization: AUTHORIZATION });
+async function clientCredential(
+  requirement: PaymentRequirement,
+  account: LocalAccount = buyer,
+): Promise<string> {
+  const client = clientCharge({ account, authorization: AUTHORIZATION });
   return String(
     await client.createCredential({
       challenge: issuedChallenge(requirement) as EvmChallenge,
@@ -313,7 +317,7 @@ describe('MPP createRequirement', () => {
 
     expect(Challenge.verify(challenge, { secretKey: SECRET })).toBe(true);
     expect(challenge).toMatchObject({ method: 'evm', intent: 'charge', realm: 'gateway.test' });
-    expect(challenge.meta).toEqual({ resource: 'market_report' });
+    expect(challenge.meta).toEqual({ resource: 'market_report', _mpp_nonce: 'req-1' });
     expect(request.amount).toBe('10000');
     expect(request.recipient).toBe(recipient);
     expect(request.currency).toBe(ASSET);
@@ -422,6 +426,27 @@ describe('MPP createRequirement', () => {
       expect(requirement.paymentFlow).toBe(expected ? 'authorization' : 'upfront');
     },
   );
+
+  it('gives distinct challenge ids to two requests issued at the same timestamp', async () => {
+    const provider = makeProvider();
+    const resource = paidResource();
+    const requestedAt = new Date().toISOString();
+    const first = await provider.createRequirement({
+      requestId: 'req-a',
+      resource,
+      amount: '0.01',
+      currency: 'USDC',
+      requestedAt,
+    });
+    const second = await provider.createRequirement({
+      requestId: 'req-b',
+      resource,
+      amount: '0.01',
+      currency: 'USDC',
+      requestedAt,
+    });
+    expect(issuedChallenge(first).id).not.toBe(issuedChallenge(second).id);
+  });
 
   it('refuses a resource priced in anything but USDC', async () => {
     await expect(requirementFor(makeProvider(), paidResource(), '0.01', 'EUR')).rejects.toSatisfy(
@@ -617,6 +642,39 @@ describe('MPP verify', () => {
     );
   });
 
+  it('emits the same challengeClaim key for two payers signing one challenge, with distinct replayKeys', async () => {
+    const provider = makeProvider();
+    const requirement = await requirementFor(provider);
+    const secondBuyer = privateKeyToAccount(generatePrivateKey());
+
+    const first = await verifyWith(provider, requirement, await clientCredential(requirement));
+    const second = await verifyWith(
+      provider,
+      requirement,
+      await clientCredential(requirement, secondBuyer),
+    );
+
+    expect(first.status).toBe('verified');
+    expect(second.status).toBe('verified');
+    expect(first.replayKey).not.toBe(second.replayKey);
+    const firstClaim = first.metadata?.[CHALLENGE_CLAIM_METADATA_KEY] as {
+      key: string;
+      expiresAt: string;
+      reason: string;
+    };
+    const secondClaim = second.metadata?.[CHALLENGE_CLAIM_METADATA_KEY] as {
+      key: string;
+      expiresAt: string;
+      reason: string;
+    };
+    expect(firstClaim).toEqual({
+      key: expect.stringMatching(/^[0-9a-f]{64}$/),
+      expiresAt: requirement.expiresAt,
+      reason: 'challenge_already_used',
+    });
+    expect(secondClaim).toEqual(firstClaim);
+  });
+
   it('rejects when the x402 check derives another replay key', async () => {
     const settlement = x402Settlement();
     const provider = withSettlement({
@@ -785,6 +843,31 @@ describe('MPP verify', () => {
         );
       },
     );
+
+    it('refuses a challenge with an unknown key in opaque', async () => {
+      const extraOpaque = Challenge.fromMethod(Methods.charge, {
+        secretKey: SECRET,
+        realm: 'gateway.test',
+        expires: new Date(Date.now() + 300_000),
+        meta: { resource: 'market_report', extra: 'unexpected' },
+        request: {
+          amount: '0.01',
+          currency: ASSET,
+          recipient,
+          chainId: 31337,
+          decimals: 6,
+          credentialTypes: ['authorization'],
+          permit2Address: PERMIT2_ADDRESS,
+        },
+      });
+      const provider = makeProvider();
+      const result = await verifyWith(
+        provider,
+        await requirementFor(provider),
+        await signedCredential(extraOpaque),
+      );
+      expect(result).toMatchObject({ status: 'rejected', rejectionReason: 'wrong_resource' });
+    });
 
     it('refuses a challenge once its expiry has passed', async () => {
       const clock = movableClock();

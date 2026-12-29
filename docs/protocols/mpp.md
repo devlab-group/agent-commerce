@@ -16,7 +16,9 @@ remains experimental.
 
 The implemented profile is `charge` intent, `evm` method and EIP-3009
 `authorization` credential, using USDC on Base Sepolia or Base. The challenge
-is HMAC-bound to the resource and terms. It includes the canonical Permit2
+is HMAC-bound to the resource, a per-request `_mpp_nonce` (so concurrent
+challenges issued in the same millisecond get distinct IDs), and the payment
+terms. It includes the canonical Permit2
 address in `methodDetails.permit2Address`, as `draft-evm-charge-00` requires
 for every credential type. The credential is verified locally,
 then checked by the x402 settlement provider. Both checks run in `verify`,
@@ -61,10 +63,14 @@ HTTP status. `detail` is a sentence; the reason token stays in `message` and
 `chainId`.
 
 A credential whose challenge already paid for a request is `invalid-challenge`
-with reason `challenge_already_used`. The gateway learns this from the
-facilitator's reason or the token's `authorizationState`. When neither shows
-it, including when that read fails, the facilitator's reason is reported
-instead, under `verification-failed`.
+with reason `challenge_already_used`. For the same payer, the gateway learns
+this from the facilitator's reason or the token's `authorizationState` (or
+reports the facilitator's reason under `verification-failed` when neither shows
+it, including when that read fails). To prevent a second payer from settling the
+same challenge, the pipeline also claims each verified challenge ID for 10
+minutes past its expiry — persisted in the receipt store when it supports
+idempotency claims, or in memory otherwise — and refuses any other payer with
+402 `invalid-challenge` (`challenge_already_used`) before settlement.
 
 Terminate TLS in front of deployed MPP endpoints. The core draft forbids
 issuing challenges over plain HTTP.

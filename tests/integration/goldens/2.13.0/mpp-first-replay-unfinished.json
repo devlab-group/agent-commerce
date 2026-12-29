@@ -10,9 +10,9 @@
         "type": "https://paymentauth.org/problems/invalid-challenge",
         "title": "Invalid Challenge",
         "status": 409,
-        "detail": "Payment authorization has already been used (replayKey=0x321292256d61cd5f9e76ead7a95b765fda42fef95454955508f06ef8108cfe3b)",
+        "detail": "Payment authorization has already been used (replayKey=0xe6b430a9115ad3c0002f4b8a50907ad19ae349f9abce955a84af62747b9ed84a)",
         "code": "PAYMENT_REPLAYED",
-        "message": "Payment authorization has already been used (replayKey=0x321292256d61cd5f9e76ead7a95b765fda42fef95454955508f06ef8108cfe3b)",
+        "message": "Payment authorization has already been used (replayKey=0xe6b430a9115ad3c0002f4b8a50907ad19ae349f9abce955a84af62747b9ed84a)",
         "retryable": false,
         "requestId": "req-3",
         "resourceId": "mpp_then_x402",
@@ -41,17 +41,17 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4)\",\"retryable\":false,\"requestId\":\"mcp-3\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
+                  "text": "{\"status\":\"error\",\"code\":\"PAYMENT_REPLAYED\",\"message\":\"Payment authorization has already been used (replayKey=0x589f9182ae5637b7d79e5cc479c7afe23eba12c718f677b88c881f91aa1f4f24)\",\"retryable\":false,\"requestId\":\"mcp-3\",\"resourceId\":\"mpp_then_x402\",\"details\":{\"provider\":\"mpp\",\"attemptStatus\":\"settlement-uncertain\",\"network\":\"eip155:84532\"}}"
                 },
                 {
                   "type": "text",
-                  "text": "PAYMENT_REPLAYED: Payment authorization has already been used (replayKey=0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4)"
+                  "text": "PAYMENT_REPLAYED: Payment authorization has already been used (replayKey=0x589f9182ae5637b7d79e5cc479c7afe23eba12c718f677b88c881f91aa1f4f24)"
                 }
               ],
               "structuredContent": {
                 "status": "error",
                 "code": "PAYMENT_REPLAYED",
-                "message": "Payment authorization has already been used (replayKey=0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4)",
+                "message": "Payment authorization has already been used (replayKey=0x589f9182ae5637b7d79e5cc479c7afe23eba12c718f677b88c881f91aa1f4f24)",
                 "retryable": false,
                 "requestId": "mcp-3",
                 "resourceId": "mpp_then_x402",
@@ -96,7 +96,7 @@
                 "taskId": "<uuid>",
                 "parts": [
                   {
-                    "text": "Payment authorization has already been used (replayKey=0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4)"
+                    "text": "Payment authorization has already been used (replayKey=0xd6275ea605d4b67de5b4eaa22a5e98eb5539f318b777a8a6860037c569b97180)"
                   }
                 ]
               }
@@ -109,7 +109,7 @@
                     "data": {
                       "status": "error",
                       "code": "PAYMENT_REPLAYED",
-                      "message": "Payment authorization has already been used (replayKey=0x94161e651ac8b4bbf2ed97b94aaf748c92aa62553498e22829b6820b3dc43ae4)",
+                      "message": "Payment authorization has already been used (replayKey=0xd6275ea605d4b67de5b4eaa22a5e98eb5539f318b777a8a6860037c569b97180)",
                       "retryable": false,
                       "requestId": "a2a-3",
                       "resourceId": "mpp_then_x402",

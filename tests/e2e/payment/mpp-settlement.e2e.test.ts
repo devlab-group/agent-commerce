@@ -12,7 +12,7 @@
 import { PERMIT2_ADDRESS } from '@x402/evm';
 import { Challenge, Credential, Receipt } from 'mppx';
 import { charge as clientCharge } from 'mppx/evm/client';
-import { createTestClient, http, type LocalAccount } from 'viem';
+import { createTestClient, http, type LocalAccount, parseAbi } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseConfig } from '../../../src/config';
@@ -26,6 +26,7 @@ import {
 import { createGateway, type GatewayInstance } from '../../../src/gateway';
 import { createConfiguredPaymentProviders } from '../../../src/gateway/payment-providers';
 import { createPaymentProof } from '../../../src/payments/x402';
+import { createLocalFacilitatorClient } from '../../../src/payments/x402/chain';
 import { type AnvilHandle, deployLocalChain, startAnvil } from '../../../src/payments/x402/testing';
 import { createSqliteReceiptStore } from '../../../src/storage/receipts';
 import { startLossyRpc } from '../../fixtures/x402/lossy-rpc';
@@ -664,4 +665,91 @@ describe('MPP settlement - real local chain', () => {
       ]);
     },
   );
+
+  it('12. one MPP challenge settles for at most one payer on chain', async () => {
+    const { gateway, store } = await startGateway();
+    const secondBuyer = privateKeyToAccount(generatePrivateKey());
+    const chainClient = createLocalFacilitatorClient(
+      anvil.rpcUrl,
+      deployment.facilitator.privateKey,
+    );
+    const tokenAbi = parseAbi([
+      'function mint(address to, uint256 amount) external',
+      'function balanceOf(address owner) view returns (uint256)',
+    ]);
+    const mintTx = await chainClient.writeContract({
+      address: deployment.asset,
+      abi: tokenAbi,
+      functionName: 'mint',
+      args: [secondBuyer.address, 5n * ONE_USDC],
+    });
+    await chainClient.waitForTransactionReceipt({ hash: mintTx });
+
+    const sign = async (wwwAuthenticate: string, account: LocalAccount) => {
+      const challenge = Challenge.deserialize(wwwAuthenticate);
+      const client = clientCharge({
+        account,
+        authorization: { name: deployment.assetName, version: deployment.assetVersion },
+      });
+      return String(
+        await client.createCredential({
+          challenge: challenge as unknown as EvmChallenge,
+          context: {},
+        }),
+      );
+    };
+
+    const challenged = await invoke(gateway);
+    expect(challenged.statusCode).toBe(402);
+    const challengeHeader = String(challenged.headers['www-authenticate']);
+    const firstCred = await sign(challengeHeader, buyer);
+    const secondCred = await sign(challengeHeader, secondBuyer);
+
+    const before = await balances();
+    const secondBefore = await chainClient.readContract({
+      address: deployment.asset,
+      abi: tokenAbi,
+      functionName: 'balanceOf',
+      args: [secondBuyer.address],
+    });
+    const callsBefore = backendCalls;
+
+    const first = await invoke(gateway, { authorization: firstCred });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['payment-receipt']).toBeDefined();
+
+    // A second funded payer signing the exact same challenge is refused without being charged
+    const second = await invoke(gateway, { authorization: secondCred });
+    expect(second.statusCode).toBe(402);
+    expect(second.body['code']).toBe('PAYMENT_INVALID');
+    expect(second.body['type']).toBe('https://paymentauth.org/problems/invalid-challenge');
+    expect(second.body['details']).toMatchObject({ reason: 'challenge_already_used' });
+    expect(second.headers['www-authenticate']).toMatch(/^Payment /);
+    expect(second.headers['payment-receipt']).toBeUndefined();
+
+    assertBalanceDelta(before, await balances(), ONE_USDC);
+    const secondAfterRefusal = await chainClient.readContract({
+      address: deployment.asset,
+      abi: tokenAbi,
+      functionName: 'balanceOf',
+      args: [secondBuyer.address],
+    });
+    expect(secondAfterRefusal).toBe(secondBefore);
+    expect(backendCalls).toBe(callsBefore + 1);
+    expect(await store.listPaymentAttempts()).toMatchObject([
+      { provider: 'mpp', payer: buyer.address, status: 'settled' },
+    ]);
+
+    // Paying the fresh replacement challenge succeeds for the second payer
+    const freshCred = await sign(String(second.headers['www-authenticate']), secondBuyer);
+    const retried = await invoke(gateway, { authorization: freshCred });
+    expect(retried.statusCode).toBe(200);
+    const secondAfterRetry = await chainClient.readContract({
+      address: deployment.asset,
+      abi: tokenAbi,
+      functionName: 'balanceOf',
+      args: [secondBuyer.address],
+    });
+    expect(secondBefore - secondAfterRetry).toBe(ONE_USDC);
+  });
 });

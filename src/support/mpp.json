@@ -136,8 +136,8 @@
   ],
   "gaps": [
     {
-      "requirement": "Each challenge id is single-use (charge intent); two payers can each settle against one challenge",
-      "state": "open"
+      "requirement": "Each challenge id is single-use (charge intent)",
+      "state": "closed"
     },
     {
       "requirement": "Payment-Receipt only after an on-chain receipt with a matching Transfer log; the gateway trusts the facilitator's settle result",

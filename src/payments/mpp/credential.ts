@@ -51,8 +51,8 @@ export function bindingMismatch(
     return 'unsupported_method';
   }
   // Only the encoded `opaque` survives the credential round trip, not `meta`,
-  // so compare it with the encoding of this resource's binding
-  if (echoed.opaque !== PaymentRequest.serialize({ resource: resourceId })) {
+  // so decode it and verify this resource's binding
+  if (!matchesResourceOpaque(echoed.opaque, resourceId)) {
     return 'wrong_resource';
   }
   // `issued` was built for the request carrying this credential, so a
@@ -93,6 +93,23 @@ interface ChargeRequest {
   readonly currency?: string;
   readonly recipient?: string;
   readonly methodDetails?: { readonly chainId?: number };
+}
+
+function matchesResourceOpaque(opaque: string | undefined, resourceId: string): boolean {
+  if (opaque === undefined) return false;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = PaymentRequest.deserialize(opaque);
+  } catch {
+    return false;
+  }
+  if (parsed['resource'] !== resourceId) return false;
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key === 'resource') continue;
+    if (key === '_mpp_nonce' && typeof value === 'string' && value.length > 0) continue;
+    return false;
+  }
+  return true;
 }
 
 // The encoding mppx binds into the challenge HMAC, so key order cannot
