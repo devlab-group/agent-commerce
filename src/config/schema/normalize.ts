@@ -50,7 +50,12 @@ function normalizeA2aTasks(
 export function normalize(raw: RawConfig): GatewayConfig {
   const ucp = normalizeUcp(raw.protocols.ucp, raw.merchant.publicBaseUrl);
   const protocols: NormalizedProtocols = {
-    http: { enabled: toBoolean(raw.protocols.http.enabled, 'protocols.http.enabled') },
+    http: {
+      enabled: toBoolean(raw.protocols.http.enabled, 'protocols.http.enabled'),
+      ...(toBoolean(raw.protocols.http.llmsTxt ?? false, 'protocols.http.llmsTxt')
+        ? { llmsTxt: true }
+        : {}),
+    },
     mcp: {
       enabled: toBoolean(raw.protocols.mcp.enabled, 'protocols.mcp.enabled'),
       mountPath: raw.protocols.mcp.mountPath,

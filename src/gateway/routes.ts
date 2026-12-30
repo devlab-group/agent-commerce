@@ -44,6 +44,7 @@ import {
 } from '../payments/payment-response';
 import { buildOperatorTokenHook, HEALTH_PATH } from './access-control';
 import type { AdapterRuntime } from './adapters';
+import { buildLlmsTxt } from './llms-txt';
 import { toPublicResource } from './public-resource';
 import { createReadinessProbe } from './readiness';
 import { buildWellKnownDocument } from './well-known';
@@ -110,12 +111,18 @@ export function registerRoutes(options: RegisterRoutesOptions): void {
   // List provider-backed rails in challenge order
   const backed = (method: string) =>
     options.paymentProviders.some((provider) => provider.name === method);
-  server.get('/api/resources', async () => ({
-    resources: options.resources.list().map((resource) => {
-      const listed = toPublicResource(resource);
-      return { ...listed, paymentMethods: listed.paymentMethods.filter(backed) };
-    }),
-  }));
+  const listed = () =>
+    options.resources.list().map((resource) => ({
+      ...resource,
+      paymentMethods: resource.paymentMethods.filter(backed),
+    }));
+  server.get('/api/resources', async () => ({ resources: listed().map(toPublicResource) }));
+
+  if (options.config.protocols.http.llmsTxt === true) {
+    // Render once from the resources and providers registered at startup
+    const llmsTxt = buildLlmsTxt(options.config, listed());
+    server.get('/llms.txt', async () => llmsTxt);
+  }
 
   server.post(
     '/api/resources/:id/invoke',

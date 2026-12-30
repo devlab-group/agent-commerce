@@ -1387,6 +1387,28 @@ describe('parseConfig', () => {
     expect(config.protocols.http.enabled).toBe(true);
   });
 
+  it('turns llms.txt on only when asked, and leaves the key out otherwise', () => {
+    const withLlmsTxt = (llmsTxt?: unknown) => {
+      const raw = validRawConfig();
+      if (llmsTxt !== undefined) {
+        (raw['protocols'] as { http: Record<string, unknown> }).http['llmsTxt'] = llmsTxt;
+      }
+      return raw;
+    };
+    const http = (llmsTxt?: unknown) => parseConfig(withLlmsTxt(llmsTxt), {}).protocols.http;
+
+    expect(http()).toEqual({ enabled: true });
+    expect(http(false)).toEqual({ enabled: true });
+    expect(http('false')).toEqual({ enabled: true });
+    expect(http(true)).toEqual({ enabled: true, llmsTxt: true });
+    expect(http('true')).toEqual({ enabled: true, llmsTxt: true });
+    expectConfigInvalid(
+      () => parseConfig(withLlmsTxt('yes'), {}),
+      'protocols.http.llmsTxt',
+      'must be a boolean',
+    );
+  });
+
   it('rejects a non-integer port', () => {
     const raw = validRawConfig();
     (raw['server'] as Record<string, unknown>)['port'] = 8080.5;
@@ -1466,6 +1488,7 @@ describe('protocols.mcp.mountPath', () => {
     ['another route the gateway serves', '/api/receipts', 'must not collide'],
     ['the payment attempts operator route', '/api/payment-attempts', 'must not collide'],
     ['the transactions operator route', '/api/transactions', 'must not collide'],
+    ['the llms.txt route', '/llms.txt', 'must not collide'],
     ['a prefix of a gateway route', '/api', 'must not collide'],
     ['the root path, which is a prefix of everything', '/', 'must not collide'],
   ])('rejects %s', (_label, mountPath, message) => {

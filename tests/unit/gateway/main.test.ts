@@ -377,6 +377,54 @@ describe.concurrent('gateway entry points (main.ts and agent-commerce start)', (
     }
   }, 30_000);
 
+  it('serves an llms.txt whose links and payment headers all work', async () => {
+    const dir = tempDir();
+    const config = fullConfig(dir);
+    config.protocols['http'] = { enabled: true, llmsTxt: 'true' };
+    // Isolate the x402 and MPP challenges from the AP2 mandate requirement
+    delete (config.resources['market_report'] as Section)['authorization'];
+    const gateway = startMain(dir, config);
+    try {
+      await gateway.printed('"gateway listening"');
+      const text = await (await fetch(`${gateway.url()}/llms.txt`)).text();
+      const links = [...text.matchAll(/^- \[.+?\]\((\S+)\)/gm)].map((match) => {
+        const { origin, pathname } = new URL(match[1] as string);
+        expect(origin).toBe('http://localhost:8080');
+        return pathname;
+      });
+      const [invoke, ...discovery] = links as [string, ...string[]];
+      expect(discovery).toEqual([
+        '/api/resources',
+        '/.well-known/agent-commerce',
+        '/mcp',
+        '/.well-known/agent-card.json',
+        '/.well-known/acp.json',
+      ]);
+      for (const path of discovery.filter((path) => path !== '/mcp')) {
+        expect((await fetch(`${gateway.url()}${path}`)).status, path).toBe(200);
+      }
+      await mcpServerInfo(gateway.url());
+
+      const unpaid = await fetch(`${gateway.url()}${invoke}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(unpaid.status).toBe(402);
+      expect(text).toContain('0.01 USDC per call (x402, mpp).');
+      expect(text).toContain('`PAYMENT-REQUIRED`');
+      expect(unpaid.headers.get('payment-required')).not.toBeNull();
+      expect(text).toContain('`WWW-Authenticate: Payment`');
+      expect(unpaid.headers.get('www-authenticate')).toMatch(/^Payment /);
+      for (const secret of [RPC_KEY, 'acp-token', 'mpp-challenge-secret', 'localhost:3000']) {
+        expect(text).not.toContain(secret);
+      }
+    } finally {
+      gateway.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('serves UCP from config, without publishing its mapping or an API key', async () => {
     const dir = tempDir();
     const profile = { version: '2026-01-11', id: 'example_pay' };

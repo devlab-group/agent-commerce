@@ -360,6 +360,8 @@ and these interfaces:
 
 - `agent-commerce import openapi`.
 - `agent-commerce test-purchase`.
+- [`GET /llms.txt`](docs/protocols/http.md#llmstxt) and the
+  `protocols.http.llmsTxt` setting that enables it.
 - `agent-commerce export mcp-registry`, `doctor --registry` and the
   `protocols.mcp.registry` keys.
 - `PaymentProvider.reconcile` and the `ReceiptStore` methods and types added

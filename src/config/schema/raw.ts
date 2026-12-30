@@ -97,6 +97,7 @@ const RESERVED_GATEWAY_PATHS = [
   ACP_WELL_KNOWN_PATH,
   // Fixed by the UCP specification
   UCP_WELL_KNOWN_PATH,
+  '/llms.txt',
   '/api/resources',
   '/api/resources/:id/invoke',
   '/api/receipts',
@@ -166,7 +167,13 @@ const UcpPlatformSchema = z
 
 const ProtocolsSchema = z
   .object({
-    http: z.object({ enabled: BooleanOrString }).strict(),
+    http: z
+      .object({
+        enabled: BooleanOrString,
+        // The experimental `GET /llms.txt` route is off by default
+        llmsTxt: BooleanOrString.optional(),
+      })
+      .strict(),
     mcp: z
       .object({
         enabled: BooleanOrString,

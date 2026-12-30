@@ -41,6 +41,9 @@ storage:
 protocols:
   http:
     enabled: true
+    # Uncomment to publish a guide for AI agents at GET /llms.txt (experimental).
+    # It lists resources, prices and how to pay. See docs/protocols/http.md#llmstxt.
+    # llmsTxt: true
   mcp:
     enabled: true
     mountPath: /mcp

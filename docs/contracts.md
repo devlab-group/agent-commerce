@@ -744,6 +744,10 @@ persistence must not fail the commerce flow.
     usable. The reader stops when a chunk takes the body over twice the cap.
     If an upload crosses the socket byte limit before the request is complete,
     the mount attempts to send a 413 and then closes the connection.
+- 2.16.0 adds the experimental `GatewayConfig.protocols.http.llmsTxt` setting.
+  When enabled, the config loader sets it to `true` and `createGateway` builds
+  the guide once at startup for `GET /llms.txt`. Otherwise, the loader omits
+  the key. In either case, it rejects `/llms.txt` as an adapter `mountPath`.
 
 ### Authorization and AP2
 
@@ -1506,7 +1510,8 @@ export interface GatewayConfig {
     readonly receipts: { readonly driver: 'sqlite'; readonly path: string };
   };
   readonly protocols: {
-    readonly http: { readonly enabled: boolean };
+    // Experimental `llmsTxt`; present only when `true`
+    readonly http: { readonly enabled: boolean; readonly llmsTxt?: boolean };
     readonly mcp: {
       readonly enabled: boolean;
       readonly mountPath: string;
@@ -1594,6 +1599,7 @@ unset `adminToken` makes operator routes return 404; an empty
 | `GET /ready`                             | Returns 503 if the store, an adapter, or either provider kind reports `fail`; `warn` remains ready. Results are briefly cached and concurrent probes share one check.                                                                                                                                                                                                                               |
 | `GET /.well-known/agent-commerce`        | Publishes merchant and sanitized adapter, provider, store, and protocol metadata.                                                                                                                                                                                                                                                                                                                   |
 | `GET /api/resources`                     | Lists canonical resources without secrets.                                                                                                                                                                                                                                                                                                                                                          |
+| `GET /llms.txt`                          | This experimental route returns 404 unless `protocols.http.llmsTxt` is `true`. When enabled, it lists resources, prices, payment instructions and discovery links in plain text. It omits backend URLs and headers.                                                                                                                                                                                 |
 | `POST /api/resources/:id/invoke`         | Invokes the HTTP surface. Payment and authorization use their defined headers; an unpaid request returns 402. A delivery relays the backend's status, body and text `Content-Type`; see [security.md](security.md#backend-response-relay).                                                                                                                                                          |
 | `GET /api/receipts?limit=`               | Lists recent receipts behind the operator-token gate; `undelivered=true` filters for failed deliveries.                                                                                                                                                                                                                                                                                             |
 | `GET /api/events?limit=`                 | Lists recent events through the operator-token gate.                                                                                                                                                                                                                                                                                                                                                |
