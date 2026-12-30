@@ -44,6 +44,9 @@ let merchantServer: Server;
 let store: SqliteReceiptStore;
 let gateway: GatewayInstance;
 let gatewayUrl: string;
+// Forward each signed request twice and show the CLI only the second response
+let resender: Server;
+let resenderUrl: string;
 const merchant = { status: 200, calls: 0 };
 
 const configPath = () => join(dir, 'config.yaml');
@@ -104,12 +107,16 @@ const balances = (): Promise<BalanceSnapshot> =>
   });
 
 // Run the CLI and capture its report alongside the buyer's change in balance
-async function testPurchase(resourceId: string, invoiceId: string, maxAmount = '1') {
+async function testPurchase(
+  resourceId: string,
+  invoiceId: string,
+  { maxAmount = '1', url = gatewayUrl } = {},
+) {
   const before = await balances();
   const io = createCapturingIo();
   const args = ['test-purchase', resourceId, '--max-amount', maxAmount, '--json'];
   args.push('--input', JSON.stringify({ invoiceId }));
-  args.push('--config', configPath(), '--gateway', gatewayUrl);
+  args.push('--config', configPath(), '--gateway', url);
   await buildProgram(io).parseAsync(args, { from: 'user' });
   const code = process.exitCode;
   process.exitCode = undefined;
@@ -161,6 +168,30 @@ beforeAll(async () => {
     logger: NOOP_LOGGER,
   });
   gatewayUrl = (await gateway.listen()).url;
+  resender = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const proof = request.headers['payment-signature'];
+    const send = () =>
+      fetch(new URL(request.url ?? '/', gatewayUrl), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(typeof proof === 'string' ? { 'payment-signature': proof } : {}),
+        },
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+    if (proof !== undefined) await (await send()).text();
+    const answer = await send();
+    const challenge = answer.headers.get('payment-required');
+    response.writeHead(answer.status, {
+      'content-type': 'application/json',
+      ...(challenge !== null ? { 'payment-required': challenge } : {}),
+    });
+    response.end(await answer.text());
+  });
+  await new Promise<void>((resolve) => resender.listen(0, '127.0.0.1', resolve));
+  resenderUrl = `http://127.0.0.1:${(resender.address() as AddressInfo).port}`;
   vi.stubEnv(BUYER_KEY_VARIABLE, deployment.buyer.privateKey);
 }, 180_000);
 
@@ -171,6 +202,8 @@ beforeEach(() => {
 
 afterAll(async () => {
   vi.unstubAllEnvs();
+  resender?.closeAllConnections();
+  await new Promise((resolve) => resender?.close(resolve));
   await gateway?.close();
   await store?.close();
   await front?.close();
@@ -199,7 +232,7 @@ describe('agent-commerce test-purchase', () => {
   });
 
   it('spends nothing over the cap', async () => {
-    const result = await testPurchase('report', 'INV-2', '0.999999');
+    const result = await testPurchase('report', 'INV-2', { maxAmount: '0.999999' });
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('more than --max-amount 0.999999');
@@ -207,7 +240,7 @@ describe('agent-commerce test-purchase', () => {
     expect(merchant.calls).toBe(0);
   });
 
-  it('pays a unique purchase that requires a retry id, then is refused uncharged', async () => {
+  it('pays a unique purchase that requires a retry id only once', async () => {
     const first = await testPurchase('report_unique', 'INV-3');
     expect(first.statuses).toEqual(ALL_PASS);
     expect(first.spent).toBe(PRICE);
@@ -216,7 +249,7 @@ describe('agent-commerce test-purchase', () => {
 
     expect(second.code).toBe(1);
     expect(second.payment).toContain('HTTP 409, PAYMENT_REPLAYED');
-    expect(second.payment).toContain('Nothing was charged');
+    expect(second.payment).toContain('may have been charged');
     expect(second.spent).toBe(0n);
     expect(merchant.calls).toBe(1);
   });
@@ -258,5 +291,18 @@ describe('agent-commerce test-purchase', () => {
     expect(result.payment).toContain('may have been charged');
     expect(result.payment).not.toContain('Nothing was charged');
     expect(result.spent).toBe(PRICE);
+  });
+
+  it('warns that a payment may have been charged when a proxy sends it twice', async () => {
+    const result = await testPurchase('report', 'INV-7', { url: resenderUrl });
+
+    expect(result.code).toBe(1);
+    expect(result.payment).toContain('HTTP 402, PAYMENT_INVALID');
+    expect(result.payment).toContain('may have been charged');
+    expect(result.payment).not.toContain('Nothing was charged');
+    expect(result.spent).toBe(PRICE);
+    expect(merchant.calls).toBe(1);
+    // The CLI points buyers to the attempt list to confirm whether they paid
+    expect(await store.listPaymentAttempts({ limit: 1 })).toMatchObject([{ status: 'settled' }]);
   });
 });

@@ -41,6 +41,14 @@ const PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/;
 const DECIMAL = /^\d+(\.\d+)?$/;
 const REQUEST_TIMEOUT_MS = 30_000;
 
+// A proxy can resend a proof and return only the second response. These
+// refusals can hide a successful payment on the first attempt.
+const RESENT_PAYMENT_REASONS: ReadonlySet<unknown> = new Set([
+  'invalid_exact_evm_nonce_already_used',
+  'invalid_exact_evm_transaction_simulation_failed',
+  'invalid_exact_evm_payload_authorization_valid_before',
+]);
+
 export interface TestPurchaseOptions {
   readonly resourceId: string;
   /** Spending limit in the token's display units */
@@ -324,7 +332,7 @@ async function purchase(
     (Number.isFinite(window) ? Math.min(window, 3600) * 1000 : 0) +
     (resource.handler.timeoutMs ?? DEFAULT_BACKEND_TIMEOUT_MS);
   const unsure =
-    'The payment may have been charged: run agent-commerce reconcile and check the result before testing again';
+    'The payment may have been charged. Before testing again, find the attempt in GET /api/payment-attempts (needs server.adminToken): settled means it was charged. If it is unresolved, run agent-commerce reconcile';
   let paid: Answer;
   try {
     paid = await invoke(timeoutMs, proof);
@@ -395,7 +403,7 @@ function extensionsOf(challenge: unknown): { extensions?: Record<string, unknown
 
 function errorEnvelope(
   answer: Answer,
-): { readonly code: string; readonly message: string } | undefined {
+): { readonly code: string; readonly message: string; readonly reason: unknown } | undefined {
   let body: unknown;
   try {
     body = JSON.parse(answer.body ?? '');
@@ -403,8 +411,9 @@ function errorEnvelope(
     return undefined;
   }
   if (!isRecord(body)) return undefined;
-  const { code, message } = body;
-  return typeof code === 'string' && typeof message === 'string' ? { code, message } : undefined;
+  const { code, message, details } = body;
+  if (typeof code !== 'string' || typeof message !== 'string') return undefined;
+  return { code, message, reason: isRecord(details) ? details['reason'] : undefined };
 }
 
 function describeError(answer: Answer): string {
@@ -414,10 +423,13 @@ function describeError(answer: Answer): string {
 
 // Without settlement confirmation, treat a 4xx or backend failure as uncharged
 // only if the response has the gateway's error format. Other 5xx responses
-// and a lost reply can leave the payment outcome unknown.
+// and lost replies leave the outcome uncertain. Check for signs of a replay
+// before treating a refusal as evidence that the buyer wasn't charged.
 function wasNotCharged(answer: Answer): boolean {
-  const code = errorEnvelope(answer)?.code;
-  if (code === undefined) return false;
+  const error = errorEnvelope(answer);
+  if (error === undefined) return false;
+  const { code, reason } = error;
+  if (code === 'PAYMENT_REPLAYED' || RESENT_PAYMENT_REASONS.has(reason)) return false;
   return (
     (answer.status >= 400 && answer.status < 500) ||
     code === 'BACKEND_ERROR' ||

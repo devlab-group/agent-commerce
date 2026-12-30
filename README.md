@@ -622,9 +622,17 @@ it also looks for a receipt matching the resource and settled transaction.
 Without the token, it warns and skips the receipt check.
 
 The CLI doesn't read the chain. To verify the transfer, look up the printed
-transaction ID in a block explorer. If the CLI says you may have been
-charged, run `reconcile` and confirm the outcome before trying again.
-Each run can sign a new payment.
+transaction ID in a block explorer.
+
+Each run can sign a new payment. If the CLI warns of a possible charge,
+use `GET /api/payment-attempts` with `server.adminToken` to check the
+original attempt. Retry only after you confirm the payment didn't settle.
+
+- `settled` means the buyer was charged. `reconcile` skips these attempts.
+- `rejected` means the payment didn't settle.
+- Run `reconcile` for `settlement-uncertain` attempts. For `reserved` attempts
+  in the journal, wait until they're at least 15 minutes old (the default
+  `--min-age`).
 
 Failed checks set exit code 1. Warnings alone leave it at 0. Use `--json`
 for a machine-readable report.

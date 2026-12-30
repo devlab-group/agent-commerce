@@ -112,14 +112,21 @@ const settled = (body = '{"report":"ok"}', status = 200) =>
     },
   });
 
-const refusal = (status: number, code: string, headers: Record<string, string> = {}) =>
+const refusal = (
+  status: number,
+  code: string,
+  headers: Record<string, string> = {},
+  details?: Record<string, unknown>,
+) =>
   new Response(
-    JSON.stringify({ status: 'error', code, message: `${code} text`, retryable: false }),
+    JSON.stringify({ status: 'error', code, message: `${code} text`, retryable: false, details }),
     {
       status,
       headers,
     },
   );
+
+const invalidProof = (reason: string) => refusal(402, 'PAYMENT_INVALID', {}, { reason });
 
 const receipts = (payment: Record<string, unknown> = {}, resourceId = 'report') =>
   jsonResponse({
@@ -374,8 +381,32 @@ describe('test-purchase signs nothing when the challenge is wrong', () => {
 
 describe('test-purchase reports whether an unconfirmed payment may have charged', () => {
   it.each<[string, () => Response | (() => never), string, string]>([
-    ['a refused proof', () => refusal(402, 'PAYMENT_INVALID'), 'PAYMENT_INVALID text', NOT_CHARGED],
-    ['a paid purchase', () => refusal(409, 'PAYMENT_REPLAYED'), 'HTTP 409', NOT_CHARGED],
+    [
+      'a refused proof',
+      () => invalidProof('invalid_exact_evm_insufficient_balance'),
+      'PAYMENT_INVALID text',
+      NOT_CHARGED,
+    ],
+    ['a refusal without a reason', () => refusal(402, 'PAYMENT_INVALID'), 'HTTP 402', NOT_CHARGED],
+    ['a replayed payment', () => refusal(409, 'PAYMENT_REPLAYED'), 'HTTP 409', MAYBE_CHARGED],
+    [
+      'a spent nonce',
+      () => invalidProof('invalid_exact_evm_nonce_already_used'),
+      'HTTP 402',
+      MAYBE_CHARGED,
+    ],
+    [
+      'an unexplained simulation failure',
+      () => invalidProof('invalid_exact_evm_transaction_simulation_failed'),
+      'HTTP 402',
+      MAYBE_CHARGED,
+    ],
+    [
+      'an expired authorization',
+      () => invalidProof('invalid_exact_evm_payload_authorization_valid_before'),
+      'HTTP 402',
+      MAYBE_CHARGED,
+    ],
     ['a backend error', () => refusal(502, 'BACKEND_ERROR'), 'BACKEND_ERROR', NOT_CHARGED],
     ['a backend timeout', () => refusal(504, 'BACKEND_TIMEOUT'), 'BACKEND_TIMEOUT', NOT_CHARGED],
     [
@@ -423,6 +454,19 @@ describe('test-purchase reports whether an unconfirmed payment may have charged'
     expect(result.report.purchase.transaction).toBeUndefined();
     // An uncertain result must never trigger another payment
     expect(fake.calls).toHaveLength(2);
+  });
+
+  // Check the attempt first because `reconcile` skips those marked `settled`
+  it('sends the user to the payment attempts before reconcile', async () => {
+    const lost = () => {
+      throw fetchFailed('ECONNRESET', 'read ECONNRESET');
+    };
+
+    const result = await run(gateway(challenge(), lost));
+
+    expect(result.checks['Payment']?.detail).toMatch(
+      /GET \/api\/payment-attempts.*settled.*agent-commerce reconcile/,
+    );
   });
 });
 
