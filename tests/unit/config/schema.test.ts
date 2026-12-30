@@ -3113,7 +3113,7 @@ describe('resource idempotency', () => {
     expectConfigInvalid(
       () => parseConfig(withIdempotency('market_report', {}), {}),
       'resources.market_report.idempotency',
-      'merchantKey or redelivery',
+      'merchantKey, redelivery or uniquePurchase',
     );
   });
 
@@ -3122,6 +3122,121 @@ describe('resource idempotency', () => {
       () => parseConfig(withIdempotency('market_report', { merchantKeys: true }), {}),
       'resources.market_report.idempotency',
     );
+  });
+
+  describe('uniquePurchase', () => {
+    const PURCHASE_PATH = 'resources.market_report.idempotency.uniquePurchase';
+    const INPUT = {
+      type: 'object',
+      properties: {
+        invoiceId: { type: 'string' },
+        year: { type: 'integer' },
+        amount: { type: 'number' },
+        note: { type: 'string' },
+        untyped: {},
+        either: { type: ['string', 'integer'] },
+        paid: { type: 'boolean' },
+        path: {
+          type: 'object',
+          properties: { invoiceId: { type: 'string' }, note: { type: 'string' } },
+          required: ['invoiceId'],
+        },
+        optional: {
+          type: 'object',
+          properties: { invoiceId: { type: 'string' } },
+          required: ['invoiceId'],
+        },
+      },
+      required: ['invoiceId', 'year', 'amount', 'untyped', 'either', 'paid', 'path'],
+      additionalProperties: false,
+    };
+
+    function withPurchase(uniquePurchase: unknown) {
+      const raw = withIdempotency('market_report', { uniquePurchase });
+      const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+      resources['market_report'] = { ...resources['market_report'], input: INPUT };
+      return raw;
+    }
+
+    it('reads the fields, nested ones too, and sets no window by default', () => {
+      const uniquePurchase = { fields: ['invoiceId', 'year', 'amount', 'path.invoiceId'] };
+
+      expect(resource(withPurchase(uniquePurchase), 'market_report')?.idempotency).toEqual({
+        uniquePurchase,
+      });
+    });
+
+    it.each([
+      [1, 1],
+      ['720', 720],
+      [8760, 8760],
+    ])('reads a window of %s hours', (windowHours, expected) => {
+      const raw = withPurchase({ fields: ['invoiceId'], windowHours });
+
+      expect(resource(raw, 'market_report')?.idempotency).toEqual({
+        uniquePurchase: { fields: ['invoiceId'], windowHours: expected },
+      });
+    });
+
+    it.each([[0], [-1], [1.5], [8761], ['a day'], ['']])(
+      'refuses a window of %s hours',
+      (windowHours) => {
+        expectConfigInvalid(
+          () => parseConfig(withPurchase({ fields: ['invoiceId'], windowHours }), {}),
+          `${PURCHASE_PATH}.windowHours`,
+        );
+      },
+    );
+
+    it.each([
+      ['an optional field', 'note'],
+      ['an undeclared field', 'invoice'],
+      ['a field without a type', 'untyped'],
+      ['a field with several types', 'either'],
+      ['a boolean', 'paid'],
+      ['an object', 'path'],
+      ['an optional nested field', 'path.note'],
+      ['a field under an optional object', 'optional.invoiceId'],
+      ['a path through a scalar', 'invoiceId.length'],
+      ['an inherited property', 'constructor'],
+    ])('refuses %s', (_name, field) => {
+      expectConfigInvalid(
+        () => parseConfig(withPurchase({ fields: ['invoiceId', field] }), {}),
+        `${PURCHASE_PATH}.fields`,
+        `uniquePurchase on "${field}"`,
+      );
+    });
+
+    it.each([
+      [
+        'an input schema that requires the field without declaring it',
+        { required: ['invoiceId'], additionalProperties: true },
+      ],
+      ['no input schema', undefined],
+    ])('refuses %s', (_name, input) => {
+      const raw = withPurchase({ fields: ['invoiceId'] });
+      const resources = raw['resources'] as Record<string, Record<string, unknown>>;
+      resources['market_report'] = { ...resources['market_report'], input };
+
+      expectConfigInvalid(() => parseConfig(raw, {}), `${PURCHASE_PATH}.fields`);
+    });
+
+    it('refuses an empty field list', () => {
+      expectConfigInvalid(
+        () => parseConfig(withPurchase({ fields: [] }), {}),
+        `${PURCHASE_PATH}.fields`,
+      );
+    });
+
+    it.each([
+      ['an empty field name', { fields: [''] }],
+      ['an unknown key', { fields: ['invoiceId'], windowDays: 30 }],
+      ['no fields', { windowHours: 24 }],
+    ])('refuses %s', (_name, uniquePurchase) => {
+      expect(() => parseConfig(withPurchase(uniquePurchase), {})).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID' }),
+      );
+    });
   });
 
   describe('redelivery', () => {

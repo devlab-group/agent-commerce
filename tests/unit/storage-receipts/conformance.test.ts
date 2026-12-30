@@ -98,6 +98,26 @@ describe('the conformance runner', () => {
     for (const c of replayCases) await expect(c.run()).rejects.toBeInstanceOf(AssertionError);
   });
 
+  it('skips the purchase cases for a store that does not list the capability', async () => {
+    const cases = await receiptStoreConformanceCases(({ clock }) => {
+      const store = createSqliteReceiptStore({ path: ':memory:', clock });
+      const capabilities = store.descriptor.capabilities.filter((c) => c !== 'unique-purchases');
+      return {
+        store: Object.assign(store, { descriptor: { ...store.descriptor, capabilities } }),
+      };
+    });
+
+    expect(cases.filter((c) => c.skip?.includes('unique-purchases')).map((c) => c.name)).toEqual([
+      'a purchase is refused while an attempt that may have charged holds it',
+      'attempts with another purchase key or none do not hold a purchase',
+      'concurrent reservations of one purchase let exactly one win',
+      'settledAfter ignores older settled purchases and never an unresolved one',
+      'a rejected attempt cannot be reclaimed for a purchase another attempt holds',
+      'resolving an attempt as rejected frees its purchase, and as settled keeps it',
+      'a purchase stays held after a reopen',
+    ]);
+  });
+
   it('skips the claim reads for a store without getIdempotencyKey, whose claim group stays whole', async () => {
     const cases = await receiptStoreConformanceCases(({ clock }) => ({
       store: Object.assign(createSqliteReceiptStore({ path: ':memory:', clock }), {

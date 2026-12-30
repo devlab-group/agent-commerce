@@ -33,6 +33,7 @@ import {
   transactionState,
 } from '../../core';
 import { PAYMENT_KEY_ENDPOINT_PREFIX } from '../../core/domain/store-records';
+import { UNIQUE_PURCHASES_CAPABILITY } from '../../core/execution/pipeline/purchase';
 import { PACKAGE_VERSION } from '../../version';
 import { openSqliteDatabase } from '../sqlite';
 import { createAuthorizationReceiptMethods } from './authorization-receipts';
@@ -45,7 +46,7 @@ import {
   missingLegacyImports,
   recordedLegacyImports,
 } from './legacy-import';
-import { clampListLimit } from './params';
+import { clampListLimit, storedIso } from './params';
 import { createPendingTaskMethods, sweepExpiredPendingTasks } from './pending-tasks';
 import { redact } from './redact';
 import {
@@ -248,8 +249,8 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
   );
 
   const insertPaymentAttemptStmt = db.prepare<Record<string, unknown>, PaymentAttemptRow>(
-    `INSERT INTO payment_attempts (id, request_id, resource_id, provider, replay_key, status, amount, currency, payer, payee, external_reference, rejection_reason, created_at, updated_at, transaction_id)
-     VALUES (@id, @request_id, @resource_id, @provider, @replay_key, @status, @amount, @currency, @payer, @payee, @external_reference, @rejection_reason, @created_at, @updated_at, @transaction_id)
+    `INSERT INTO payment_attempts (id, request_id, resource_id, provider, replay_key, status, amount, currency, payer, payee, external_reference, rejection_reason, created_at, updated_at, transaction_id, purchase_key)
+     VALUES (@id, @request_id, @resource_id, @provider, @replay_key, @status, @amount, @currency, @payer, @payee, @external_reference, @rejection_reason, @created_at, @updated_at, @transaction_id, @purchase_key)
      RETURNING *`,
   );
   // Keeps the rejected row a reclaim is about to overwrite
@@ -264,9 +265,22 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
        status = 'reserved', amount = @amount, currency = @currency,
        payer = @payer, payee = @payee, external_reference = NULL, rejection_reason = NULL,
        created_at = @created_at, updated_at = @updated_at,
-       transaction_id = @transaction_id, resolution_json = NULL
+       transaction_id = @transaction_id, resolution_json = NULL,
+       purchase_key = @purchase_key
      WHERE replay_key = @replay_key AND provider = @provider AND status = 'rejected'
      RETURNING *`,
+  );
+  // A `rejected` attempt charged nothing. The cutoff applies only to settled
+  // payments. Unresolved attempts still block the purchase until the payment
+  // finishes or `reconcile` or `resolve` records the outcome.
+  const purchaseHolderStmt = db.prepare<
+    { purchase_key: string; settled_after: string | null },
+    Pick<PaymentAttemptRow, 'id' | 'status'>
+  >(
+    `SELECT id, status FROM payment_attempts
+     WHERE purchase_key = @purchase_key AND status <> 'rejected'
+       AND (status <> 'settled' OR @settled_after IS NULL OR updated_at > @settled_after)
+     ORDER BY seq DESC LIMIT 1`,
   );
   // Omitted fields bind as NULL, so COALESCE preserves stored values. A
   // status-only update must retain external_reference: it may identify funds
@@ -375,15 +389,35 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
     if (row !== undefined) setTransactionStateStmt.run(rowToTransaction(row, now).state, id);
   }
 
-  // IMMEDIATE locks before checking the replay key. Once a rejected attempt is
-  // reserved again, a competing claim hits the unique replay-key constraint.
-  // Journal creation shares the transaction, so a failure also rolls back the
-  // attempt insert or reclaim.
+  // IMMEDIATE takes the write lock before checking the purchase and replay
+  // keys. The unique replay key prevents concurrent reclaims of a rejected
+  // attempt. A failed journal write rolls back the insert or reclaim too.
   const reserve = db.transaction(
     (
       reservation: PaymentAttemptReservation,
       params: Record<string, unknown>,
     ): PaymentAttemptRow => {
+      const purchase = reservation.uniquePurchase;
+      if (purchase !== undefined) {
+        const holder = purchaseHolderStmt.get({
+          purchase_key: purchase.key,
+          settled_after:
+            purchase.settledAfter !== undefined
+              ? storedIso(purchase.settledAfter, 'settledAfter')
+              : null,
+        });
+        if (holder !== undefined) {
+          throw new CommerceError(
+            'PAYMENT_REPLAYED',
+            'Another payment attempt already holds this purchase',
+            {
+              requestId: reservation.requestId,
+              resourceId: reservation.resourceId,
+              details: { purchase: { attemptId: holder.id, status: holder.status } },
+            },
+          );
+        }
+      }
       let row: PaymentAttemptRow | undefined;
       // Reclaim only if the rail permits reusing an authorization whose
       // attempt was rejected. NEAR client retries reuse the access key's
@@ -543,6 +577,7 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
       'pending-tasks',
       'task-records',
       'authorization-receipts',
+      UNIQUE_PURCHASES_CAPABILITY,
     ],
     status: 'stable',
   };
@@ -606,6 +641,7 @@ function storeOn(db: Database.Database, options: SqliteReceiptStoreOptions): Sql
         created_at: now,
         updated_at: now,
         transaction_id: reservation.transaction?.id ?? null,
+        purchase_key: reservation.uniquePurchase?.key ?? null,
       };
       let row: PaymentAttemptRow;
       try {

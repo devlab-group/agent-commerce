@@ -3,6 +3,7 @@ import type { AuthorizationSubmission, CanonicalRequest, ProtocolAdapterContext 
 import { CommerceError, toCommerceError } from '../../core';
 import { toLogInfo } from '../../core/errors';
 import { isRecord } from '../../core/is-record';
+import { isRepeatReason } from '../../payments/payment-response';
 import type { BackgroundRuns } from './background';
 import { A2A_TASK_STATE_FAILED } from './constants';
 import {
@@ -261,8 +262,8 @@ async function payPending(
   let text: string;
   if (metadata[X402_PAYMENT_STATUS_KEY] === 'payment-completed') {
     text = 'Payment settled, but the resource could not be delivered.';
-  } else if (typeof reason === 'string' && reason.startsWith('payment_identifier_')) {
-    // Retry-key refusals make no new charge; show the specific error message
+  } else if (isRepeatReason(reason)) {
+    // Show why the gateway blocked the request without charging the buyer again
     text = error.message;
   } else {
     // Show the metadata's failure reason in the status text (a2a-x402 v0.1 §8)

@@ -28,6 +28,7 @@ import {
 } from './challenge-claim';
 import type { PaymentScoreInput, PaymentScorer, PipelineContext, SettleArgs } from './context';
 import { assertSettlementOrder, lifecycleOf } from './lifecycle';
+import { purchaseOf, purchaseRefusal } from './purchase';
 import { assertRetrySupport, type RetryGate } from './retry';
 
 // Time to wait for each offer when building a challenge for several rails
@@ -67,6 +68,13 @@ export function createPaymentAdmission(
       resource,
       options.store,
       options.deployment,
+      request.requestId,
+    );
+    const purchase = purchaseOf(
+      resource,
+      options.store,
+      options.clock,
+      validInput,
       request.requestId,
     );
     const offered = offeredProviders(options.paymentProviders, resource.paymentMethods);
@@ -337,6 +345,7 @@ export function createPaymentAdmission(
           requirement.metadata?.[REUSE_REJECTED_AUTHORIZATION_METADATA_KEY] === true
             ? { reclaimRejected: true }
             : {}),
+          ...(purchase !== undefined ? { uniquePurchase: purchase } : {}),
           transaction: newTransaction(
             flow,
             resource,
@@ -359,6 +368,7 @@ export function createPaymentAdmission(
           'STORAGE_ERROR',
           'Payment attempt could not be recorded',
         );
+        const repeated = purchaseRefusal(mapped);
         await hold?.finalize('release');
         await safeEmit(
           buildEvent(flow, {
@@ -367,10 +377,10 @@ export function createPaymentAdmission(
             adapter: request.protocol,
             paymentProvider: provider.name,
             status: 'error',
-            data: { reason: mapped.code },
+            data: repeated?.data ?? { reason: mapped.code },
           }),
         );
-        throw replayError(mapped, requirement);
+        throw replayError(repeated?.error ?? mapped, requirement);
       }
 
       // Score after verification, authorization and replay reservation.

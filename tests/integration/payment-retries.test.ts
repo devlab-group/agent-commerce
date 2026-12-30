@@ -74,6 +74,8 @@ const RPC_URL = 'http://127.0.0.1:19321'; // never contacted: the facilitator cl
 const ID = 'purchase-0123456789abcdef';
 const KEY = 'order-42-retry';
 const REPORT = { report: 'paid' };
+const OSLO = { city: 'Oslo' };
+const OSLO_BODY = JSON.stringify(OSLO);
 const OK: BackendResponse = { status: 200, body: REPORT, headers: {}, durationMs: 1 };
 
 type EvmChallenge = Parameters<ReturnType<typeof clientCharge>['createCredential']>[0]['challenge'];
@@ -106,6 +108,7 @@ const RESOURCES = [
   resource('x402_required', ['x402'], { redelivery: { retentionHours: 24, required: true } }),
   resource('mpp_report', ['mpp'], OPTIONAL),
   resource('mpp_plain', ['mpp']),
+  resource('invoice', ['x402', 'mpp'], { ...OPTIONAL, uniquePurchase: { fields: ['city'] } }),
 ];
 
 // Tests initialize MPP's expiry clock at setup and advance it explicitly
@@ -281,8 +284,9 @@ async function mppCredential(
   resourceId: string,
   account: PrivateKeyAccount = buyer,
   instance: GatewayInstance = gateway,
+  body = '{}',
 ): Promise<string> {
-  const challenged = await invoke(resourceId, {}, '{}', instance);
+  const challenged = await invoke(resourceId, {}, body, instance);
   return signMpp(challenged.headers['www-authenticate'], account);
 }
 
@@ -868,6 +872,58 @@ describe('MPP retries over HTTP', () => {
   });
 });
 
+describe('one payment per purchase over HTTP', () => {
+  const pay = async (rail: 'x402' | 'mpp', account?: PrivateKeyAccount) =>
+    invoke(
+      'invoice',
+      rail === 'x402'
+        ? { [PAYMENT_HEADER]: await x402Proof('invoice', undefined, OSLO_BODY) }
+        : { authorization: await mppCredential('invoice', account, gateway, OSLO_BODY) },
+      OSLO_BODY,
+    );
+
+  it('refuses another payer over MPP as Problem Details, not an invalid challenge', async () => {
+    expect((await pay('x402')).statusCode).toBe(200);
+
+    const refused = await pay('mpp', otherBuyer);
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.headers['content-type']).toContain('application/problem+json');
+    expect(refused.json()).toMatchObject({
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail: 'This purchase has already been paid.',
+      code: 'PAYMENT_REPLAYED',
+      retryable: false,
+      details: { provider: 'mpp', reason: 'purchase_already_paid' },
+    });
+    expect(refused.headers['www-authenticate']).toBeUndefined();
+    expect(refused.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+    expect(refused.headers['retry-after']).toBeUndefined();
+    expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    expect(backendCalls).toHaveLength(1);
+  });
+
+  it('refuses another payer over x402 with the reason and no challenge', async () => {
+    expect((await pay('mpp', otherBuyer)).statusCode).toBe(200);
+
+    const refused = await pay('x402');
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({
+      code: 'PAYMENT_REPLAYED',
+      message: 'This purchase has already been paid',
+      retryable: false,
+      details: { provider: 'x402', reason: 'purchase_already_paid' },
+    });
+    expect(refused.headers['www-authenticate']).toBeUndefined();
+    expect(refused.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+    expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    expect(backendCalls).toHaveLength(1);
+  });
+});
+
 // Send a signed x402 proof for one input on one surface
 type Send = (
   resourceId: string,
@@ -1013,9 +1069,40 @@ const REFUSALS: [string, Refusal][] = [
       },
     },
   ],
+  [
+    'a second payment for a paid purchase',
+    {
+      reason: 'purchase_already_paid',
+      settleCalls: 1,
+      code: 'PAYMENT_REPLAYED',
+      message: 'This purchase has already been paid',
+      retryable: false,
+      details: { provider: 'x402', network: 'eip155:31337' },
+      async act(send) {
+        await send('invoice', await x402Proof('invoice', undefined, OSLO_BODY), OSLO);
+        return send('invoice', await x402Proof('invoice', undefined, OSLO_BODY), OSLO);
+      },
+    },
+  ],
+  [
+    'a second payment while the first is unconfirmed',
+    {
+      reason: 'purchase_payment_pending',
+      settleCalls: 1,
+      code: 'PAYMENT_REPLAYED',
+      message: 'An earlier payment for this purchase is still pending',
+      retryable: false,
+      details: { provider: 'x402', network: 'eip155:31337' },
+      async act(send) {
+        facilitator.settle.mockRejectedValueOnce(new Error('connection reset'));
+        await send('invoice', await x402Proof('invoice', undefined, OSLO_BODY), OSLO);
+        return send('invoice', await x402Proof('invoice', undefined, OSLO_BODY), OSLO);
+      },
+    },
+  ],
 ];
 
-describe.each(SURFACES)('x402 retry-key refusals over %s', (_surface, surface) => {
+describe.each(SURFACES)('x402 repeat refusals over %s', (_surface, surface) => {
   it.each(REFUSALS)('refuses %s with its reason and no challenge', async (_case, original) => {
     const row = { ...original, ...surface.refusalOverrides?.[original.reason] };
     const envelope = surface.refusal(await row.act(surface.send), row.reason);

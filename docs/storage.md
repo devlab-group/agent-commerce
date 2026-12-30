@@ -80,8 +80,8 @@ available and the check passes, `start` records that result so later starts
 can omit the key. A file supplied later can still be imported.
 
 `agent-commerce doctor` opens the receipt database read-only. If the schema
-is older than v7, as in databases from 2.5, 2.8 and 2.10, it warns that the
-next `start` will migrate it. For each enabled AP2 or ACP feature, it checks
+predates v8 (as in 2.5, 2.8, 2.10 and 2.15), `doctor` warns that the next
+`start` will migrate it. For each enabled AP2 or ACP feature, it checks
 legacy settings against recorded imports and past-use evidence. It reports
 recorded imports and warns when it cannot check whether an existing file was
 imported. It reports `FAIL` if the source path changed or an unset key or
@@ -101,9 +101,9 @@ does not migrate or import records, or take a write lock on the sources.
   must exist; the command creates it at 0700. An existing directory keeps its
   permissions.
 - `backup` uses `VACUUM INTO` to write a consistent `receipts.sqlite`
-  snapshot. It accepts schema v4 (2.5), v5 (2.6 to 2.8), v6 (2.9 and 2.10)
-  and v7 (2.11). The snapshot includes any unencrypted stored responses,
-  A2A task records and authorization receipts in the database.
+  snapshot. It supports schemas v4 (2.5), v5 (2.6 to 2.8), v6 (2.9 and 2.10),
+  v7 (2.11 to 2.15) and v8 (2.16). The snapshot includes any unencrypted
+  responses, A2A task records and authorization receipts the database holds.
 - For enabled AP2 or ACP, it also copies any configured legacy file that
   exists, is not `:memory:` and has no recorded import. The copies are named
   `ap2-replay.sqlite` or `acp-idempotency.sqlite`. Before the first 2.6.0
@@ -147,6 +147,9 @@ Restoring a backup discards local records written after its snapshot:
   retry can reach the merchant again with the same derived `Idempotency-Key`.
 - Losing an MPP claim made after the snapshot can let another payer settle
   the same challenge before it expires.
+- A purchase made after the snapshot can be paid for again, even with
+  [`idempotency.uniquePurchase`](payment-flow.md#one-payment-per-purchase).
+  The restored database has no record of that payment.
 - Payment retry keys claimed after the snapshot are lost. A fresh proof with
   such a key follows the normal purchase flow; an exact resend faces the
   spent-proof checks above.
@@ -156,8 +159,8 @@ or `resolve` to establish its outcome.
 
 To roll back after a schema upgrade, restore a backup made before migration.
 Gateway 2.5 supports up to schema v4, 2.6 through 2.8 require v5 after
-migration, and 2.9 and 2.10 require v6. A database migrated to v7 by 2.11.0
-requires a gateway that supports v7.
+migration, 2.9 and 2.10 require v6, and 2.11 through 2.15 require v7.
+Once 2.16.0 migrates the database to v8, use a gateway that supports v8.
 
 ## Shutdown
 

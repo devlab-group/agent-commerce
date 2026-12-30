@@ -101,3 +101,11 @@ export function settlementFailure(
     ...(payer !== undefined ? { payer } : {}),
   };
 }
+
+/**
+ * Recognize retry key and purchase errors. Reporting a bad proof or spent
+ * nonce instead could prompt the buyer to pay again.
+ */
+export function isRepeatReason(reason: unknown): reason is string {
+  return typeof reason === 'string' && /^(?:payment_identifier|purchase)_/.test(reason);
+}

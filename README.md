@@ -407,6 +407,11 @@ differ from 2.0; see [Upgrading from 2.0 to 2.x](docs/migration-2.1.md).
   unencrypted in the receipt database. `idempotency.merchantKey` sends a
   derived `Idempotency-Key` to the merchant for paid operations. See
   [Retry after a lost response](docs/payment-flow.md#retry-after-a-lost-response).
+- **One payment per purchase (experimental, disabled by default).** Use
+  `idempotency.uniquePurchase` to identify a purchase by input fields such as
+  `invoiceId`. The gateway blocks a second charge even if the payer or payment
+  rail changes. See
+  [One payment per purchase](docs/payment-flow.md#one-payment-per-purchase).
 - **On-chain settlement in CI.** The end-to-end test asserts the buyer's balance
   falls and the merchant's rises by exactly the price, with a real transaction
   hash in the receipt. A log line saying "payment successful" would not count.
@@ -542,7 +547,7 @@ INFO  AP2                  disabled
 PASS  Payments             x402 v2 (scheme=exact) enabled - LOCAL dev chain (eip155:31337), destination=0x7099…79C8, facilitator=local (in-process), paymentFlow=authorization
 PASS  Payments (offers)    1 offer(s) pass their health checks
 INFO  Payments (MPP)       MPP not configured
-PASS  Storage              sqlite schema v7 writable; receipts=2
+PASS  Storage              sqlite schema v8 writable; receipts=2
 PASS  Transactions         none unresolved
 PASS  Protocol versions    reported by gateway /.well-known/agent-commerce
 

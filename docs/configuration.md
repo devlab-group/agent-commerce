@@ -147,6 +147,38 @@ Removing `redelivery`, renaming a resource or changing `merchant.publicBaseUrl`
 makes its stored responses and unresolved keys unavailable to new requests.
 Reusing a key can then start a new purchase.
 
+Use `idempotency.uniquePurchase` to accept one payment per invoice, order or
+booking. This option is experimental and disabled by default.
+
+```yaml
+    idempotency:
+      uniquePurchase:
+        fields: [invoiceId]
+        # windowHours: 720
+```
+
+In `fields`, list one or more input fields that identify the purchase. The
+config loader checks that `input` declares each field in `properties`, lists
+it in `required` and gives it one type (`string`, `integer` or `number`).
+For a nested field such as `path.invoiceId`, declare and require each part
+at its own level.
+
+If the values match a paid or pending purchase, the gateway returns 409
+without a second charge, even if the payer or rail changes. By default,
+the block lasts as long as the receipt database retains the payment.
+For recurring purchases, set `windowHours` to an integer from 1 to 8760.
+The gateway allows another payment that many hours after it records settlement.
+
+The gateway treats `INV-1` and `inv-1` as separate purchases. Have the backend
+accept only one spelling of each ID. In `authorization` mode, the x402 default,
+the gateway skips the charge if the backend rejects the request.
+
+Payments made while `uniquePurchase` was off don't count. Renaming the
+resource or changing the set of fields gives the purchase a new key.
+Reordering the fields has no effect.
+[One payment per purchase](payment-flow.md#one-payment-per-purchase) explains
+the 409 responses and how to resolve pending payments.
+
 `url` supports `{param}` templating from validated input; values are
 URL-encoded. Remaining input becomes query string for `GET`/`DELETE` and a JSON
 body otherwise - unless `backend.inputBindings` says otherwise, below.
@@ -1136,8 +1168,11 @@ from 1 to 1,000,000 · an invalid or zero `payTo`/`asset`/`recipient` · an
 `x402.accepts` list that is empty or on a resource that cannot use it · a
 `mimeType` that is not a media type, or on a resource that is not fixed-price
 with `x402` in `payments` · an `idempotency` block on a resource that is not
-fixed-price, or with neither `merchantKey` nor `redelivery` · a
-`redelivery.retentionHours` that is not an integer from 1 to 8760 ·
+fixed-price or a block that omits all three options (`merchantKey`,
+`redelivery` and `uniquePurchase`) · `redelivery.retentionHours` or
+`uniquePurchase.windowHours` outside the integer range 1 to 8760 · an empty
+`uniquePurchase.fields` list, an undeclared or optional field, or a field
+without a single type of `string`, `integer` or `number` ·
 `redelivery.required: true` on a resource without `x402` in `payments` · an MPP
 `challengeSecret` with length below 32 · an MPP `realm` containing ASCII control
 characters other than horizontal tabs, or any character above U+00FF · a remote

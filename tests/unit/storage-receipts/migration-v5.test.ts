@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteReceiptStore } from '../../../src/storage/receipts';
 import { SCHEMA_VERSION } from '../../../src/storage/receipts/schema';
-import { dumpTables } from '../../fixtures/sqlite-dump';
+import { dumpTables, withPurchaseKeys } from '../../fixtures/sqlite-dump';
 import { createFakeClock, createFakeIds } from './helpers';
 
 const FIXTURE = readFileSync(new URL('./fixtures/receipts-v4.sql', import.meta.url), 'utf8');
@@ -68,7 +68,7 @@ describe('schema v5 migration', () => {
     const existing = Object.fromEntries(
       Object.entries(after).filter(([table]) => !NEW_TABLES.includes(table)),
     );
-    expect(existing).toStrictEqual(before);
+    expect(existing).toStrictEqual(withPurchaseKeys(before));
   });
 
   it('reads the 2.5.0 journal back through the store', async () => {

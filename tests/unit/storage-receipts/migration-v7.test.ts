@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteReceiptStore } from '../../../src/storage/receipts';
 import { SCHEMA_VERSION } from '../../../src/storage/receipts/schema';
-import { dumpTables } from '../../fixtures/sqlite-dump';
+import { dumpTables, withPurchaseKeys } from '../../fixtures/sqlite-dump';
 import { createFakeClock, createFakeIds } from './helpers';
 
 const FIXTURE = readFileSync(new URL('./fixtures/receipts-v6.sql', import.meta.url), 'utf8');
@@ -56,7 +56,7 @@ describe('schema v7 migration', () => {
     const { authorization_receipts: added, ...existing } = dumpTables(path);
     expect(versionOf(path)).toBe(SCHEMA_VERSION);
     expect(added).toEqual([]);
-    expect(existing).toStrictEqual(before);
+    expect(existing).toStrictEqual(withPurchaseKeys(before));
   });
 
   it('reads the 2.10.0 records back and stores authorization receipts in the upgraded file', async () => {

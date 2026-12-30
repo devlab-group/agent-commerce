@@ -16,6 +16,7 @@ import {
 import { isRecord } from '../../core/is-record';
 import type { StoreGroupMethods } from '../../core/store-method-groups';
 import {
+  isRepeatReason,
   settlementFailure,
   settlementResponse,
   settlementResponseFromDetails,
@@ -307,8 +308,7 @@ export function paymentFailureMetadata(
   // Backend failures before settlement keep their lowercase commerce code.
   const reason = error.details?.['reason'];
   const code =
-    error.code.startsWith('PAYMENT_') ||
-    (typeof reason === 'string' && reason.startsWith('payment_identifier_'))
+    error.code.startsWith('PAYMENT_') || isRepeatReason(reason)
       ? x402ErrorCode(error.code, reason, error.details?.['network'])
       : error.code.toLowerCase();
   const failure = settlementFailure(error.details);

@@ -134,6 +134,10 @@ another payer returns 422 `Unprocessable Content`, following section 2.7 of
 - `payment_identifier_unresolved` (409 `Conflict`): the earlier request may have been charged but has no
   usable stored response.
 
+A blocked [second payment](../payment-flow.md#one-payment-per-purchase) also
+returns 409 `Conflict` with `type: about:blank`. The reason is
+`purchase_already_paid` or `purchase_payment_pending`.
+
 [http.md](http.md) lists the redelivery headers.
 
 ## Merchant obligations

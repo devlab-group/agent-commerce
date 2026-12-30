@@ -3,7 +3,7 @@
  *
  * Current AP2 and ACP implementations write history to their legacy replay
  * and idempotency files. Store factories seed records representing interrupted
- * requests. Dropping the tables added after schema v4
+ * requests. Removing the tables, index and column added after v4
  * recreates schema v4, which is checked against the 2.5.0 fixture.
  * Upgraded gateways run `agent-commerce start` in child processes on these
  * files.
@@ -688,6 +688,9 @@ async function record25(dir: string): Promise<History> {
 
   const db = new Database(receipts);
   for (const table of TABLES_AFTER_V4) db.exec(`DROP TABLE ${table}`);
+  db.exec(
+    'DROP INDEX idx_payment_attempts_purchase_key; ALTER TABLE payment_attempts DROP COLUMN purchase_key',
+  );
   db.pragma('user_version = 4');
   db.close();
 

@@ -1924,6 +1924,25 @@ describe('createGateway startup with payment retry keys', () => {
   });
 });
 
+describe('createGateway startup with unique purchases', () => {
+  it('refuses a store that would ignore them', async () => {
+    const config = makeGatewayConfig();
+    const resources = config.resources.map((resource) =>
+      resource.id === 'market_report'
+        ? { ...resource, idempotency: { uniquePurchase: { fields: ['invoiceId'] } } }
+        : resource,
+    );
+
+    await expect(
+      buildGateway({ config: { ...config, resources }, store: createFakeStore() }),
+    ).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      message:
+        'Resource "market_report" sets idempotency.uniquePurchase on a store without the "unique-purchases" capability',
+    });
+  });
+});
+
 describe('the content type of a delivered HTTP response', () => {
   // The fixture's market_report is paid with x402
   async function paidResponse(backendType: string | undefined, body: unknown, mimeType?: string) {

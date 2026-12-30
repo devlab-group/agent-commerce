@@ -316,6 +316,13 @@ const ResourceEntrySchema = z
           })
           .strict()
           .optional(),
+        uniquePurchase: z
+          .object({
+            fields: z.array(z.string().min(1)).min(1),
+            windowHours: NumberOrString.optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),

@@ -13,6 +13,7 @@ import { isRecord } from '../../core/is-record';
 import type { RailCarrier } from '../carriers';
 import {
   encodeHeaderDocument,
+  isRepeatReason,
   settlementFailure,
   settlementResponse,
   settlementResponseFromDetails,
@@ -56,13 +57,13 @@ const REPLAY_CODES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Preserve `payment_identifier_` refusal reasons: they do not indicate a spent
- * authorization. Other `PAYMENT_REPLAYED` errors use the network family's
+ * Keep retry key and purchase errors distinct from spent authorizations.
+ * For other `PAYMENT_REPLAYED` errors, use the network family's
  * replay code, defaulting to EVM for unknown networks. Otherwise use the
  * provider's reason, or `unexpected_verify_error` if it is not a string.
  */
 export function x402ErrorCode(code: string, reason: unknown, network?: unknown): string {
-  if (typeof reason === 'string' && reason.startsWith('payment_identifier_')) return reason;
+  if (isRepeatReason(reason)) return reason;
   if (code === 'PAYMENT_REPLAYED') {
     const namespace = typeof network === 'string' ? network.split(':')[0] : undefined;
     return (

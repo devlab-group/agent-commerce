@@ -214,7 +214,7 @@ interface CommerceResource {
     readonly exposedVia: ReadonlyArray<keyof ProtocolNames>;
     readonly handler: BackendHandler;
     readonly id: string;
-    readonly idempotency?: { readonly merchantKey?: boolean; readonly redelivery?: { readonly retentionHours: number; readonly required: boolean; }; };
+    readonly idempotency?: { readonly merchantKey?: boolean; readonly redelivery?: { readonly retentionHours: number; readonly required: boolean; }; readonly uniquePurchase?: { readonly fields: readonly string[]; readonly windowHours?: number; }; };
     readonly inputSchema?: JsonSchema;
     readonly name: string;
     readonly outputSchema?: JsonSchema;
@@ -349,6 +349,7 @@ interface PaymentAttemptReservation {
     readonly requestId: string;
     readonly resourceId: string;
     readonly transaction?: NewTransaction;
+    readonly uniquePurchase?: { readonly key: string; readonly settledAfter?: IsoTimestamp; };
   }
 
 interface PaymentAttemptResolution {

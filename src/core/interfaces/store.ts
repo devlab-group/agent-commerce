@@ -47,6 +47,20 @@ export interface PaymentAttemptReservation {
    */
   readonly reclaimRejected?: boolean;
   /**
+   * Block another reservation for a paid or pending purchase. Requires
+   * `unique-purchases` in the store's `descriptor.capabilities`.
+   * This experimental field may change in a minor release.
+   */
+  readonly uniquePurchase?: {
+    /** Digest of the resource ID and the selected input field names and values */
+    readonly key: string;
+    /**
+     * Ignore attempts settled at or before this time. If omitted, all settled
+     * attempts count.
+     */
+    readonly settledAfter?: IsoTimestamp;
+  };
+  /**
    * Journal data to write atomically with the reservation. Stores without
    * journal support ignore it.
    */
@@ -159,6 +173,12 @@ export interface ReceiptStore {
    * With `reclaimRejected`, replace the same provider's `rejected` attempt,
    * which settled nothing. Only one concurrent claim can replace it with the
    * new reservation.
+   *
+   * Stores that support `uniquePurchase` check its `key` atomically with the
+   * reservation, including a reclaim. Ignore `rejected` attempts and those
+   * settled at or before `settledAfter`. For any other match, throw
+   * `CommerceError('PAYMENT_REPLAYED')` with the matching attempt's
+   * `{ attemptId, status }` in `details.purchase`.
    */
   reservePaymentAttempt(reservation: PaymentAttemptReservation): Promise<PaymentAttempt>;
 

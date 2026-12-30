@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteReceiptStore } from '../../../src/storage/receipts';
 import { SCHEMA_VERSION } from '../../../src/storage/receipts/schema';
-import { dumpTables } from '../../fixtures/sqlite-dump';
+import { dumpTables, withPurchaseKeys } from '../../fixtures/sqlite-dump';
 import { createFakeClock, createFakeIds } from './helpers';
 
 const FIXTURE = readFileSync(new URL('./fixtures/receipts-v5.sql', import.meta.url), 'utf8');
@@ -59,7 +59,7 @@ describe('schema v6 migration', () => {
     expect(versionOf(path)).toBe(SCHEMA_VERSION);
     expect(added).toEqual([]);
     expect(receipts).toEqual([]);
-    expect(existing).toStrictEqual(before);
+    expect(existing).toStrictEqual(withPurchaseKeys(before));
   });
 
   it('reads the 2.8.0 records back and stores task records in the upgraded file', async () => {

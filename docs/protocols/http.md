@@ -82,3 +82,7 @@ retry challenge. Other outcomes:
   409 without it. Matching exact resends are answered before verification;
   other proofs are verified first. See
   [retry after a lost response](../payment-flow.md#retry-after-a-lost-response).
+- When [`idempotency.uniquePurchase`](../configuration.md#resources)
+  (experimental) blocks a [second payment](../payment-flow.md#one-payment-per-purchase),
+  the gateway returns 409 without a challenge or `Retry-After`. Check
+  `details.reason` for `purchase_already_paid` or `purchase_payment_pending`.

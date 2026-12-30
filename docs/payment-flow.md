@@ -284,6 +284,46 @@ already-paid response without verification, settlement or a new backend call.
 [Security](security.md#buyer-protection) covers what the key protects and how to
 treat it.
 
+## One payment per purchase
+
+Replay protection stops a buyer from spending the same authorization twice.
+Two different authorizations can still pay the same invoice. To prevent a
+second charge, enable [`idempotency.uniquePurchase`](configuration.md#resources)
+and choose the input fields that identify a purchase. This experimental
+setting applies across payers and rails and is off by default.
+
+Without a payment proof, the buyer gets the usual 402 challenge even for a
+paid invoice. Returning 409 at this point would let anyone check which
+invoices are paid. A buyer may therefore sign a payment and get a 409
+without a charge.
+
+After `verify()`, the store checks the purchase and reserves the replay key
+in one transaction. If two payments arrive together, only one can reserve
+the purchase at a time.
+
+| Earlier attempt                      | Next payment                                                 |
+| ------------------------------------ | ------------------------------------------------------------ |
+| `rejected`                           | Allowed because the earlier attempt charged nothing          |
+| `settled`                            | 409 `purchase_already_paid` unless `windowHours` has elapsed |
+| `reserved` or `settlement-uncertain` | 409 `purchase_payment_pending` until the outcome is known    |
+
+Both 409 responses use `PAYMENT_REPLAYED`, set `retryable: false` and omit the
+challenge. Buyers see `details.reason` without the earlier attempt's ID.
+Operators get that ID in the `payment.rejected` event's `data.attemptId`.
+
+If the gateway crashed or settlement is uncertain, run
+[`reconcile`](#reconciliation). If the outcome remains unknown, check the
+payment and record the result with `agent-commerce resolve`. Marking it
+`rejected` allows another payment. Marking it `settled` keeps the block in
+place, subject to `windowHours`.
+
+A settled payment still counts if delivery fails. For example, if the backend
+fails after `upfront` settlement, deliver the purchase or issue a refund
+outside the gateway.
+
+If the resource also has `redelivery` enabled, a matching retry with the
+original key can still retrieve the stored response.
+
 ## Transactions
 
 After `execute()` resolves a resource, core allocates a `transactionId` for the

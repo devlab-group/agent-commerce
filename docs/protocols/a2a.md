@@ -204,9 +204,11 @@ These outcomes return a terminal task with one artifact:
 | Commerce failure                  | `TASK_STATE_FAILED`    | Shared error envelope                                    |
 
 Every `TASK_STATE_FAILED` task has a `ROLE_AGENT` status message. Ordinary
-failures and `payment_identifier_*` refusals use the envelope's `message` as
-their text. Other extension payment failures summarize the outcome. Their
-`payment-failed` messages end with the `x402.payment.error` code, for example
+failures use the error envelope's `message` as the status text. This also
+applies to retry key errors (`payment_identifier_*`) and blocked
+[duplicate payments](../payment-flow.md#one-payment-per-purchase) (`purchase_*`).
+Other extension payment failures summarize the outcome.
+Their `payment-failed` messages end with the `x402.payment.error` code, as in
 `Payment failed: insufficient_funds.`
 Only extension status messages carry `metadata` and `extensions`.
 
