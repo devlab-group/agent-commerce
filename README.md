@@ -72,9 +72,9 @@ agent-commerce doctor
 ```
 
 Requires **Node >= 22**. The package includes the `agent-commerce` CLI
-(`init`, `validate`, `start`, `doctor`, `reconcile`, `resolve`, `demo`,
-`import openapi`, `export mcp-registry`, `version`) and a library for embedding
-the gateway.
+(`init`, `validate`, `start`, `doctor`, `test-purchase`, `reconcile`,
+`resolve`, `backup`, `demo`, `import openapi`, `export mcp-registry`, `version`)
+and a library for embedding the gateway.
 The default install excludes optional protocol, payment and authorization
 peers. The OpenAPI parser is a regular dependency because import is part of the
 CLI.
@@ -87,8 +87,8 @@ agent-commerce start --config config.yaml --env-file .env
 Install the optional peers for the features you enable, listed below. Missing
 startup imports stop the gateway with an error naming the package; missing
 Solana, NEAR or CDP peers fail provider health checks or payment requests.
-`start`, `validate`, `doctor`, `reconcile`, `resolve` and `export mcp-registry`
-accept `--env-file <path>` to load environment variables before reading the
+`start`, `validate`, `doctor`, `test-purchase`, `reconcile`, `resolve`, `backup` and
+`export mcp-registry` load variables from `--env-file <path>` before reading the
 config. Variables already set in the environment take precedence. To embed the
 gateway in your own process, use the library:
 
@@ -359,6 +359,7 @@ challenges, [Sharp Labs payment scoring](docs/configuration.md#integrationssharp
 and these interfaces:
 
 - `agent-commerce import openapi`.
+- `agent-commerce test-purchase`.
 - `agent-commerce export mcp-registry`, `doctor --registry` and the
   `protocols.mcp.registry` keys.
 - `PaymentProvider.reconcile` and the `ReceiptStore` methods and types added
@@ -585,6 +586,46 @@ without echoing arbitrary registry values or request error messages. See
 [MCP Registry listing](docs/protocols/mcp.md#mcp-registry-listing).
 
 Exits non-zero if anything fails. `--json` for machines.
+
+### `agent-commerce test-purchase`
+
+**This command makes a real purchase.** It pays the merchant and calls their
+API, which may place an order. With `idempotency.uniquePurchase`, a successful
+test can block a later payment for the same purchase.
+
+On a running gateway, choose a fixed-price HTTP resource that doesn't require
+a mandate. This experimental command supports only x402 EIP-3009 on EVM
+networks. It skips Permit2, Solana, NEAR and MPP offers.
+
+Use a separate wallet with a small token balance. Set `TEST_BUYER_PRIVATE_KEY`
+in the buyer's terminal and keep it out of the gateway's environment. The CLI
+signs locally without printing, saving or sending the key. The facilitator
+pays for gas.
+
+```bash
+# TEST_BUYER_PRIVATE_KEY holds the test buyer's key
+npm run agent-commerce -- test-purchase premium_report --max-amount 0.05 --config config.yaml
+```
+
+- `--max-amount` sets the required spending limit in the token's display
+  units. Mainnet purchases also require `--allow-mainnet`.
+- Use `--network` to choose a network. Otherwise, the CLI takes the first
+  eligible offer in your config.
+- `--input` takes a JSON object and defaults to `{}`.
+
+The CLI signs only if the HTTP 402 challenge offers the configured network,
+token, recipient and price. It checks for settlement confirmation from the
+gateway and a 2xx response with a readable body. With `server.adminToken`,
+it also looks for a receipt matching the resource and settled transaction.
+Without the token, it warns and skips the receipt check.
+
+The CLI doesn't read the chain. To verify the transfer, look up the printed
+transaction ID in a block explorer. If the CLI says you may have been
+charged, run `reconcile` and confirm the outcome before trying again.
+Each run can sign a new payment.
+
+Failed checks set exit code 1. Warnings alone leave it at 0. Use `--json`
+for a machine-readable report.
 
 ### `agent-commerce reconcile`
 

@@ -1,8 +1,8 @@
 /**
  * Client-side payment helper: builds and EIP-712-signs an x402 v2 `exact`/EVM
- * authorization on the buyer's side. The demo buyer agent and the test suites
- * use it, and the `/x402` entry exports it. The gateway never calls it and
- * never holds a buyer key.
+ * authorization for the buyer. The `/x402` entry exports this helper.
+ * `agent-commerce test-purchase`, the demo buyer and the tests call it.
+ * The gateway never calls it or holds the buyer's private key.
  *
  * It signs directly rather than through the SDK's `x402Client` because of
  * `overrides`: negative tests need deliberately wrong authorizations that a

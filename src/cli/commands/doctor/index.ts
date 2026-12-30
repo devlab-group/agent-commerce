@@ -37,7 +37,14 @@ import {
 
 const CHECK_TIMEOUT_MS = 1500;
 
-function deriveGatewayUrl(explicit: string | undefined, config: GatewayConfig | undefined): string {
+/**
+ * Use `--gateway` or derive the URL from the configured host and port.
+ * Fall back to `http://localhost:8080` if neither is available.
+ */
+export function deriveGatewayUrl(
+  explicit: string | undefined,
+  config: GatewayConfig | undefined,
+): string {
   if (explicit !== undefined) return explicit.replace(/\/$/, '');
   if (config !== undefined) {
     // `0.0.0.0` and `::` mean all interfaces, so probe loopback. An IPv6
