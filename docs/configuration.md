@@ -859,7 +859,7 @@ This approaches nginx's default 8 KB limit for a single request header field,
 set by [`large_client_header_buffers`](https://nginx.org/en/docs/http/ngx_http_core_module.html#large_client_header_buffers).
 
 Each cache miss requires a signature per EVM offer. Rate-limit unpaid requests
-at the edge; see [Denial of service](security.md#denial-of-service).
+at the edge. See the [nginx example](security.md#rate-limits-at-a-reverse-proxy).
 
 ### Public resource URL
 

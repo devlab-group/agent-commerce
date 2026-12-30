@@ -320,6 +320,65 @@ Available bounds include:
 Rate limiting, per-agent quotas, and adaptive backpressure are not implemented.
 Add them at the edge for public deployments.
 
+### Rate limits at a reverse proxy
+
+This nginx example limits each client IP to an average of 10 requests per
+second and allows bursts of up to 20 extra requests without delay. Include
+it in the `http` block, for example via `/etc/nginx/conf.d/agent-commerce.conf`.
+
+```nginx
+limit_req_zone $binary_remote_addr zone=agent_commerce:10m rate=10r/s;
+
+server {
+    listen 443 ssl;
+    server_name gateway.example.com;
+    ssl_certificate     /etc/ssl/gateway.example.com.pem;
+    ssl_certificate_key /etc/ssl/gateway.example.com.key;
+
+    location / {
+        limit_req zone=agent_commerce burst=20 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_read_timeout 150s;
+    }
+}
+```
+
+To tune the limits, add `limit_req_dry_run on;` inside `location /` and
+check the logs for requests nginx would reject. Remove the directive to
+enforce the limits.
+
+Rate-limit requests with payment headers too. Anyone can send one, and the
+gateway may have to call the facilitator before it can reject a proof.
+
+If this rule returns 429, nginx blocked the request before the gateway could
+charge the buyer. The buyer can retry the same request with the original
+proof before it expires.
+
+If nginx times out, the payment may already have settled. The gateway gives
+a remote facilitator up to 60 seconds to verify a payment and another 60 to
+settle it. The backend timeout (`backend.timeoutMs`) defaults to 10 seconds.
+To allow for these waits, the example raises `proxy_read_timeout` from 60 to
+150 seconds between reads.
+
+Keep `proxy_set_header Host $host` so the gateway can check the requested
+hostname. Without it, nginx would send `Host: 127.0.0.1:8080` in this example.
+The gateway always accepts loopback hostnames.
+
+Behind a CDN or load balancer, nginx sees the proxy's IP. Set
+[`real_ip_header`](https://nginx.org/en/docs/http/ngx_http_realip_module.html)
+to a header your provider overwrites with the client IP. To prevent
+spoofing, trust only that provider's proxy ranges in `set_real_ip_from`.
+
+Agent platforms may need higher limits because many buyers share a few IPs.
+Callers can also rotate IPv6 addresses or distribute requests across hosts.
+Keep separate limits on expensive operations in your API.
+
+ERC-8409 quotes increase response header sizes. See
+[quote header sizing](configuration.md#erc-8409-quotes).
+
 ## Dependencies
 
 Runtime dependencies are pinned exactly, and the release workflow runs

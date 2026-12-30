@@ -773,7 +773,8 @@ reachable by anyone else, know the split:
   that defaults to empty.
 - **There is no rate limiting.** A free resource is an unauthenticated proxy to
   your backend at whatever rate a caller chooses. Quotas and abuse controls
-  belong in your API or your edge.
+  belong in your API or at the edge. See the
+  [nginx rate limit example](docs/security.md#rate-limits-at-a-reverse-proxy).
 
 [SECURITY.md](SECURITY.md) states plainly what this does and does not protect.
 

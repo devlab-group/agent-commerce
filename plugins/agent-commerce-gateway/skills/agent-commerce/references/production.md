@@ -14,7 +14,9 @@ confirmation. Mainnet moves real funds.
   `merchant.publicBaseUrl` to the public `https://` URL: requests whose host
   matches neither it nor a loopback name get 403.
 - **Rate-limit at the proxy or edge.** The gateway has no rate limiting, and a
-  free resource proxies to the API at whatever rate callers choose.
+  free resource lets callers reach the API as often as they like. Adapt the
+  [nginx example](https://github.com/devlab-group/agent-commerce/blob/master/docs/security.md#rate-limits-at-a-reverse-proxy)
+  to the site's traffic.
 - **Keep `storage.receipts.path` on persistent storage** and back it up. It
   holds the receipts and the replay records that stop a payment proof from
   being used twice.
