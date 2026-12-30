@@ -342,6 +342,8 @@ server {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_read_timeout 150s;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
     }
 }
 ```
@@ -376,8 +378,14 @@ Agent platforms may need higher limits because many buyers share a few IPs.
 Callers can also rotate IPv6 addresses or distribute requests across hosts.
 Keep separate limits on expensive operations in your API.
 
-ERC-8409 quotes increase response header sizes. See
-[quote header sizing](configuration.md#erc-8409-quotes).
+All response headers must fit in `proxy_buffer_size`. If the headers on a
+402 response exceed that buffer, nginx returns 502 and the buyer never
+sees the offer.
+
+The example uses 16 KB because multiple x402 offers, Bazaar metadata or
+ERC-8409 quotes can exceed the 4 or 8 KB default. AP2 receipts use a
+separate response header. See
+[quote header sizing](configuration.md#erc-8409-quotes) for examples.
 
 ## Dependencies
 
