@@ -4,7 +4,7 @@
   "title": "x402",
   "status": "supported",
   "role": "Payment rail, carried by HTTP, MCP and A2A.",
-  "subset": "`exact` on EVM through EIP-3009 or Permit2, on Solana, and on NEAR (partial): challenge, verification, settlement and replay binding",
+  "subset": "`exact` on EVM through EIP-3009 or Permit2, on Solana, and on NEAR (partial): challenge, verification, settlement and replay binding; Nano send blocks (experimental)",
   "spec": {
     "revisions": ["v2"],
     "display": "x402 v2",
