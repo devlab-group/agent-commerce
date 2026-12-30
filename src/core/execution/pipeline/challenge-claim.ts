@@ -71,14 +71,14 @@ interface MemoryClaim {
 /**
  * Atomically claim a single-use challenge for `replayKey`.
  *
- * Uses the receipt store's `idempotency_claims` table when available so claims
- * survive restarts and expire cleanly `CHALLENGE_CLAIM_GRACE_MS` past
- * `claim.expiresAt`. Newly reserved claims are marked `completed` immediately
- * and never released: the same `replayKey` is always admitted (so the original
- * payer can still retry after a transient storage error), while no crash or
- * parallel storage error can leave a non-expiring `in_flight` row or clear a
- * claim another request relies on. Falls back to an in-memory map for minimal
- * stores that omit `idempotency_claims`.
+ * Use the store's `idempotency_claims` methods when available. Otherwise,
+ * keep claims in memory. Never release a claim on error. Accept the same
+ * `replayKey` so the original payer can retry after a storage failure.
+ *
+ * Mark new claims `completed` immediately. In SQLite, completed claims survive
+ * restarts and expire `CHALLENGE_CLAIM_GRACE_MS` after `claim.expiresAt`. If a
+ * crash or failed update leaves a row `in_flight`, it still blocks other payers
+ * and the expiry sweep skips it.
  */
 export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGate {
   const { options } = ctx;
@@ -96,7 +96,8 @@ export function createChallengeClaimGate(ctx: PipelineContext): ChallengeClaimGa
       const { store } = options;
       if (hasMethodGroup(store, 'idempotency_claims')) {
         const scope: IdempotencyScope = {
-          deployment: options.deployment ?? '',
+          // `claim.key` identifies the challenge even if the public base URL changes
+          deployment: '',
           endpoint: `${CHALLENGE_CLAIM_ENDPOINT_PREFIX}${provider}`,
           key: claim.key,
         };

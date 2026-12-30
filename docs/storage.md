@@ -25,6 +25,10 @@ across restarts:
   [`protocols.ucp.idempotency.retentionHours`](configuration.md#protocolsucp)
   sets the replay window. A later claim deletes expired rows. Unresolved claims
   never expire.
+- from 2.16.0, MPP claims that stop a second payer from settling the same
+  challenge. Completed claims expire 10 minutes after challenge expiry.
+  A later claim deletes expired rows but skips any left `in_flight` by a
+  crash or failed write.
 - a record of each deprecated store file it imported.
 
 The gateway creates the file at 0600, and any missing directory at 0700, and
@@ -141,6 +145,8 @@ Restoring a backup discards local records written after its snapshot:
   until it expires. That purchase still requires payment.
 - Restoring a backup loses ACP and UCP keys claimed since the snapshot. A
   retry can reach the merchant again with the same derived `Idempotency-Key`.
+- Losing an MPP claim made after the snapshot can let another payer settle
+  the same challenge before it expires.
 - Payment retry keys claimed after the snapshot are lost. A fresh proof with
   such a key follows the normal purchase flow; an exact resend faces the
   spent-proof checks above.

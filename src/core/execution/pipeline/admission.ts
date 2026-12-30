@@ -300,6 +300,13 @@ export function createPaymentAdmission(
         }
         if (claimed === 'conflict') {
           await hold?.finalize('release');
+          // Check whether this payer's earlier payment could still settle
+          const refusal = await refusalFor(
+            { ...verification, rejectionReason: challengeClaim.reason },
+            requirement,
+            request,
+            resource,
+          );
           await safeEmit(
             buildEvent(flow, {
               type: 'payment.rejected',
@@ -307,14 +314,12 @@ export function createPaymentAdmission(
               adapter: request.protocol,
               paymentProvider: provider.name,
               status: 'error',
-              data: { reason: challengeClaim.reason },
+              data: {
+                reason: refusal.code === 'PAYMENT_INVALID' ? challengeClaim.reason : refusal.code,
+              },
             }),
           );
-          throw new CommerceError('PAYMENT_INVALID', challengeClaim.reason, {
-            ...ids,
-            httpStatus: 402,
-            ...retryChallenge(requirement, challengeClaim.reason),
-          });
+          throw refusal;
         }
       }
 
@@ -493,10 +498,10 @@ export function createPaymentAdmission(
     };
   }
 
-  // A spent authorization can fail verification before reaching the replay
-  // reservation. If its key belongs to an unfinished attempt, return 409
-  // without a challenge to avoid prompting another payment. A store without
-  // the lookup keeps the 402 response.
+  // Verification and challenge claims can fail before we reserve the replay key.
+  // If the store finds an unfinished attempt for that key, return 409 without a
+  // challenge so the buyer won't be prompted to pay again. Stores without the
+  // lookup keep the 402 response.
   async function refusalFor(
     verification: PaymentResult,
     requirement: PaymentRequirement,
