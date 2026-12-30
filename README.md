@@ -604,7 +604,9 @@ checks chain evidence and returns:
   `rejected` with reason `not_settled`. Solana reconciliation does not return
   this result: blockhash expiry alone does not prove nonpayment.
 - **unknown**: the evidence is inconclusive. The report includes a reason and,
-  when available, a time to try again. The attempt remains unresolved.
+  when available, a time to try again. The attempt remains unresolved. Ask
+  the buyer to pay again only if you confirm the payment didn't settle. See
+  [Invoices with a pending payment](docs/payment-flow.md#invoices-with-a-pending-payment).
 
 The command builds payment providers as `start` does without starting a
 listener. It does not call a facilitator, broadcast, refund or retry delivery.

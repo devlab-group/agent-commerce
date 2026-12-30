@@ -388,6 +388,31 @@ payments but, with AP2 enabled, can retry pending mandate consume or release
 updates. The [README](../README.md#agent-commerce-reconcile) covers the flags
 and the evidence each chain family needs.
 
+#### Invoices with a pending payment
+
+Count an unresolved payment as pending, even if the invoice looks unpaid.
+The transfer may already have gone through or may still settle. Don't ask
+the buyer to pay again until you know the outcome.
+
+| Status of one attempt to pay a 10 USDC invoice        | Paid | Pending | Still to request |
+| ----------------------------------------------------- | ---: | ------: | ---------------: |
+| `settled`                                             |   10 |       0 |                0 |
+| `reserved`, `settlement-uncertain` or legacy `failed` |    0 |      10 |                0 |
+| `rejected`                                            |    0 |       0 |               10 |
+
+Use the attempt and request IDs from `reconcile` to find the attempt in the
+response to `GET /api/payment-attempts`. The response omits invoice numbers.
+Match the attempt to your invoice using the amount, resource ID and, when
+available, the payer.
+
+If `reconcile` returns `unknown`, keep the amount pending. On Solana, the
+payment may have settled before the blockhash expired. Run `reconcile` again
+later, or check the chain and record the outcome with `resolve`.
+
+To block duplicate payments automatically, enable
+[`idempotency.uniquePurchase`](#one-payment-per-purchase) on the resource
+and use the invoice ID to identify the purchase.
+
 ## Amounts
 
 Canonical amounts are decimal strings in display units, such as `"0.01"`, never
