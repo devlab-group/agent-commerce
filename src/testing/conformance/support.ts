@@ -39,6 +39,8 @@ export interface CaseSpec {
   readonly name: string;
   /** Optional methods the case calls; the case is skipped when the store lacks one */
   readonly uses?: readonly (keyof ReceiptStore)[];
+  /** Skip this case unless the store lists this capability in its descriptor */
+  readonly capability?: string;
   /** Skipped when the factory supplies no `reopen()` */
   readonly needsReopen?: boolean;
   run(env: CaseEnv): Promise<void>;

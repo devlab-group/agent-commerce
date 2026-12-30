@@ -100,6 +100,22 @@ export interface CommerceResource {
       /** If true, reject a missing `id` during x402 retry-key extraction with HTTP 400 */
       readonly required: boolean;
     };
+    /**
+     * Block a second payment for the same purchase across payers and rails.
+     * The store must list `unique-purchases` in its capabilities.
+     */
+    readonly uniquePurchase?: {
+      /**
+       * Required input fields that together identify a purchase. Use dot
+       * notation for nested fields, such as `path.invoiceId`.
+       */
+      readonly fields: readonly string[];
+      /**
+       * Hours after settlement before another payment is allowed (1 to 8760).
+       * Omit to block repeats as long as the store retains the payment.
+       */
+      readonly windowHours?: number;
+    };
   };
 }
 

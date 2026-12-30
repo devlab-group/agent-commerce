@@ -253,6 +253,18 @@ const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    up(db) {
+      // Existing attempts and those made without `uniquePurchase` have a NULL
+      // purchase key, so they can't block a purchase. Version 2.15.x requires
+      // schema v7 at init().
+      db.exec(`
+        ALTER TABLE payment_attempts ADD COLUMN purchase_key TEXT;
+        CREATE INDEX IF NOT EXISTS idx_payment_attempts_purchase_key ON payment_attempts(purchase_key) WHERE purchase_key IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 /** Target schema version: the version of the last migration */

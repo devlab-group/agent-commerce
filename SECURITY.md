@@ -223,4 +223,6 @@ CORS headers at all.
   a failure at this stage prevents settlement.
 - **It does not rate limit anything.** Free resources are an unauthenticated
   proxy to your backend at whatever rate a caller chooses. Rate limiting,
-  quotas and abuse controls belong in your API or your edge.
+  quotas and abuse controls belong in your API or at the edge. See how to
+  [limit requests by IP](docs/security.md#rate-limits-at-a-reverse-proxy)
+  with nginx.

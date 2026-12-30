@@ -637,47 +637,60 @@ describe('single-use MPP challenges across payers', () => {
     }
   });
 
-  it('still refuses a second payer after a gateway restart before challenge expiry', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-commerce-mpp-challenge-'));
-    const dbPath = join(dir, 'receipts.sqlite');
-    try {
-      const firstStore = createSqliteReceiptStore({ path: dbPath });
-      await firstStore.init();
-      const firstGw = await startGateway(firstStore);
-      const challengeHeader = (await invokeHttp(firstGw)).headers['www-authenticate'];
-      const firstCred = await credentialFor(challengeHeader, buyer);
-      const secondCred = await credentialFor(challengeHeader, secondBuyer);
-
-      expect((await invokeHttp(firstGw, { authorization: firstCred })).statusCode).toBe(200);
-      await firstGw.close();
-      await firstStore.close();
-      gateway = undefined;
-
-      const reopened = createSqliteReceiptStore({ path: dbPath });
-      await reopened.init();
-      let secondGw: GatewayInstance | undefined;
+  it.each([
+    ['unchanged', 'http://localhost:8080'],
+    ['changed', 'https://shop.example'],
+  ])(
+    'still refuses a second payer after a restart with publicBaseUrl %s',
+    async (_, publicBaseUrl) => {
+      const dir = mkdtempSync(join(tmpdir(), 'agent-commerce-mpp-challenge-'));
+      const dbPath = join(dir, 'receipts.sqlite');
       try {
-        secondGw = await startGateway(reopened);
-        const refused = await invokeHttp(secondGw, { authorization: secondCred });
-        expect(refused.statusCode).toBe(402);
-        expect(refused.json()).toMatchObject({
-          type: 'https://paymentauth.org/problems/invalid-challenge',
-          code: 'PAYMENT_INVALID',
-          details: { reason: 'challenge_already_used' },
-        });
-        expect(facilitator.settle).toHaveBeenCalledTimes(1);
-      } finally {
-        await secondGw?.close();
+        const firstStore = createSqliteReceiptStore({ path: dbPath });
+        await firstStore.init();
+        const firstGw = await startGateway(firstStore);
+        const challengeHeader = (await invokeHttp(firstGw)).headers['www-authenticate'];
+        const firstCred = await credentialFor(challengeHeader, buyer);
+        const secondCred = await credentialFor(challengeHeader, secondBuyer);
+
+        expect((await invokeHttp(firstGw, { authorization: firstCred })).statusCode).toBe(200);
+        await firstGw.close();
+        await firstStore.close();
         gateway = undefined;
-        await reopened.close();
+
+        const reopened = createSqliteReceiptStore({ path: dbPath });
+        await reopened.init();
+        let secondGw: GatewayInstance | undefined;
+        try {
+          const restarted = config();
+          secondGw = await startGateway(
+            reopened,
+            backend,
+            {},
+            { config: { ...restarted, merchant: { ...restarted.merchant, publicBaseUrl } } },
+          );
+          const refused = await invokeHttp(secondGw, { authorization: secondCred });
+          expect(refused.statusCode).toBe(402);
+          expect(refused.json()).toMatchObject({
+            type: 'https://paymentauth.org/problems/invalid-challenge',
+            code: 'PAYMENT_INVALID',
+            details: { reason: 'challenge_already_used' },
+          });
+          expect(facilitator.settle).toHaveBeenCalledTimes(1);
+        } finally {
+          await secondGw?.close();
+          gateway = undefined;
+          await reopened.close();
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it('refuses a second payer even on a store without idempotency claims', async () => {
-    const gw = await startGateway(createFakeStore());
+    const store = createFakeStore();
+    const gw = await startGateway(store);
     const challengeHeader = (await invokeHttp(gw)).headers['www-authenticate'];
     const firstCred = await credentialFor(challengeHeader, buyer);
     const secondCred = await credentialFor(challengeHeader, secondBuyer);
@@ -689,7 +702,42 @@ describe('single-use MPP challenges across payers', () => {
       code: 'PAYMENT_INVALID',
       details: { reason: 'challenge_already_used' },
     });
+    expect(store.events.findLast(({ type }) => type === 'payment.rejected')?.data).toEqual({
+      reason: 'challenge_already_used',
+    });
     expect(facilitator.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 409 without a challenge when the refused payer has an uncertain settlement', async () => {
+    const store = createFakeStore();
+    store.findPaymentAttemptByReplayKey = async (key) => store.attempts.get(key);
+    const firstGw = await startGateway(store);
+    const challengeHeader = (await invokeHttp(firstGw)).headers['www-authenticate'];
+    const firstCred = await credentialFor(challengeHeader, buyer);
+    const secondCred = await credentialFor(challengeHeader, secondBuyer);
+    facilitator.settle.mockRejectedValueOnce(new Error('socket hang up'));
+    await invokeHttp(firstGw, { authorization: firstCred });
+    expect([...store.attempts.values()].map(({ status }) => status)).toEqual([
+      'settlement-uncertain',
+    ]);
+    await firstGw.close();
+
+    // This store retains attempts across restarts but loses challenge claims.
+    // A second payer can claim the challenge while the first payment is unresolved.
+    const secondGw = await startGateway(store);
+    expect((await invokeHttp(secondGw, { authorization: secondCred })).statusCode).toBe(200);
+    const resent = await invokeHttp(secondGw, { authorization: firstCred });
+
+    expect(resent.statusCode).toBe(409);
+    expect(resent.json()).toMatchObject({
+      code: 'PAYMENT_REPLAYED',
+      details: { attemptStatus: 'settlement-uncertain' },
+    });
+    expect(resent.headers['www-authenticate']).toBeUndefined();
+    expect(store.events.findLast(({ type }) => type === 'payment.rejected')?.data).toEqual({
+      reason: 'PAYMENT_REPLAYED',
+    });
+    expect(facilitator.settle).toHaveBeenCalledTimes(2);
   });
 
   it('does not burn the challenge when an earlier payer fails verification', async () => {
@@ -867,11 +915,10 @@ describe('single-use MPP challenges across payers', () => {
     }
   });
 
-  it('releases the refused second payer AP2 mandate so it remains usable on a fresh challenge', async () => {
+  // Require AP2 on each resource and sign test mandates for the provider to verify
+  async function requireMandates(store: ReceiptStore) {
     const parties = await createParties();
     const nowSec = Math.floor(Date.now() / 1000);
-    const store = createSqliteReceiptStore({ path: ':memory:' });
-    await store.init();
     const ap2 = createAp2AuthorizationProvider({
       config: {
         enabled: true,
@@ -920,7 +967,46 @@ describe('single-use MPP challenges across payers', () => {
         'base64url',
       );
     };
+    return { ap2, gatedConfig, mintFor };
+  }
 
+  it('releases the AP2 mandate when the challenge claim cannot be stored', async () => {
+    const base = createSqliteReceiptStore({ path: ':memory:' });
+    await base.init();
+    const claimIdempotencyKey = vi
+      .fn(base.claimIdempotencyKey)
+      .mockRejectedValueOnce(new Error('disk full'));
+    const { ap2, gatedConfig, mintFor } = await requireMandates(base);
+    try {
+      const gw = await startGateway(
+        { ...base, claimIdempotencyKey },
+        backend,
+        {},
+        { config: gatedConfig, authorizationProviders: [ap2] },
+      );
+      const headers = {
+        authorization: await credentialFor((await invokeHttp(gw)).headers['www-authenticate']),
+        [AUTHORIZATION_HEADER]: await mintFor('checkout_mpp_1'),
+      };
+
+      const failed = await invokeHttp(gw, headers);
+      expect(failed.statusCode).toBe(500);
+      expect(failed.json()).toMatchObject({ code: 'STORAGE_ERROR' });
+      expect(facilitator.settle).not.toHaveBeenCalled();
+
+      // The retry can succeed only if the gateway released the mandate
+      expect((await invokeHttp(gw, headers)).statusCode).toBe(200);
+      expect(facilitator.settle).toHaveBeenCalledTimes(1);
+    } finally {
+      ap2.close();
+      await base.close();
+    }
+  });
+
+  it('releases the refused second payer AP2 mandate so it remains usable on a fresh challenge', async () => {
+    const store = createSqliteReceiptStore({ path: ':memory:' });
+    await store.init();
+    const { ap2, gatedConfig, mintFor } = await requireMandates(store);
     try {
       const gw = await startGateway(
         store,

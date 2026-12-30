@@ -1,8 +1,9 @@
 /**
  * Map MPP payment errors to Problem Details using `draft-httpauth-payment-01`
- * types and generic retry-key conflicts. No optional peers are imported, so
+ * types or `about:blank` for conflicts. No optional peers are imported, so
  * the main HTTP route can use this module.
  */
+import { isRepeatReason } from '../payment-response';
 
 export const MPP_PROBLEM_BASE_URI = 'https://paymentauth.org/problems/';
 
@@ -40,9 +41,9 @@ const REASON_TYPES: ReadonlyMap<string, MppProblemType> = new Map([
   ['payment_identifier_invalid', 'bad-request'],
 ]);
 
-// Use about:blank so clients do not mistake retry-key refusals for invalid
+// Use about:blank so clients don't mistake retry key or purchase conflicts for invalid
 // challenges and pay again. RFC 9457 section 4.2.1 uses the HTTP status phrase as its title.
-const RETRY_KEY_TITLES: ReadonlyMap<number, string> = new Map([
+const REPEAT_TITLES: ReadonlyMap<number, string> = new Map([
   [409, 'Conflict'],
   [422, 'Unprocessable Content'],
 ]);
@@ -53,15 +54,13 @@ export function mppProblem(
   httpStatus: number,
   reason?: string,
 ): { readonly type: string; readonly title: string } {
-  const retryKeyTitle = reason?.startsWith('payment_identifier_')
-    ? RETRY_KEY_TITLES.get(httpStatus)
-    : undefined;
-  if (retryKeyTitle !== undefined) return { type: 'about:blank', title: retryKeyTitle };
+  const repeatTitle = isRepeatReason(reason) ? REPEAT_TITLES.get(httpStatus) : undefined;
+  if (repeatTitle !== undefined) return { type: 'about:blank', title: repeatTitle };
   const problem = problemType(code, httpStatus, reason);
   return { type: `${MPP_PROBLEM_BASE_URI}${problem}`, title: TITLES[problem] };
 }
 
-// Descriptions for MPP, retry-key and x402 facilitator refusal reasons
+// Explain MPP and x402 facilitator errors, retry key conflicts and duplicate payments
 const REASON_DETAILS: ReadonlyMap<string, string> = new Map([
   ['wrong_provider', 'The challenge was issued for another payment method.'],
   ['missing_challenge', 'No challenge is available for this request.'],
@@ -110,6 +109,8 @@ const REASON_DETAILS: ReadonlyMap<string, string> = new Map([
     'payment_identifier_unresolved',
     'The earlier request with this Idempotency-Key may have been charged and has no stored response.',
   ],
+  ['purchase_already_paid', 'This purchase has already been paid.'],
+  ['purchase_payment_pending', 'An earlier payment for this purchase is still pending.'],
 ]);
 
 /** Return a sentence for a known reason, or quote an unknown reason */

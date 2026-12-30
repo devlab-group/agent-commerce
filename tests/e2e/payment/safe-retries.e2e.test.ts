@@ -70,6 +70,8 @@ const STORED = { report: 'ok', call: 1 };
 const FINALITY_BLOCKS = 65;
 
 type Flow = 'upfront' | 'authorization';
+// The `unique` route accepts one payment per city using the authorization flow
+type Route = Flow | 'unique';
 // x402 EIP-3009 or Permit2; MPP EIP-3009
 type Rail = 'x402' | 'permit2' | 'mpp';
 // Use `both` to offer x402 EIP-3009 and MPP on each resource
@@ -108,7 +110,7 @@ interface Gateway {
   readonly rail: Offered;
   readonly url: string;
   readonly store: SqliteReceiptStore;
-  invoke(flow: Flow, headers?: Record<string, string>): Promise<Invocation>;
+  invoke(route: Route, headers?: Record<string, string>): Promise<Invocation>;
   close(): Promise<void>;
 }
 
@@ -122,7 +124,7 @@ interface ReconcileJson {
 
 function rawConfig(dir: string, facilitatorUrl: string, rail: Offered): Record<string, unknown> {
   const names = rail === 'both' ? ['x402', 'mpp'] : [rail === 'mpp' ? 'mpp' : 'x402'];
-  const resource = (flow: Flow) => ({
+  const resource = (flow: Flow, idempotency = {}) => ({
     name: `Report, ${flow} flow`,
     input: {
       type: 'object',
@@ -135,7 +137,7 @@ function rawConfig(dir: string, facilitatorUrl: string, rail: Offered): Record<s
     expose: ['http'],
     payments: names,
     paymentFlow: flow,
-    idempotency: { merchantKey: true, redelivery: { retentionHours: 24 } },
+    idempotency: { merchantKey: true, redelivery: { retentionHours: 24 }, ...idempotency },
   });
   const facilitator = { mode: 'remote', url: facilitatorUrl, auth: { type: 'none' } };
   const domain = { assetName: deployment.assetName, assetVersion: deployment.assetVersion };
@@ -171,6 +173,7 @@ function rawConfig(dir: string, facilitatorUrl: string, rail: Offered): Record<s
     resources: {
       report_upfront: resource('upfront'),
       report_authorization: resource('authorization'),
+      report_unique: resource('authorization', { uniquePurchase: { fields: ['city'] } }),
     },
     payments: {
       ...(names.includes('x402') ? { x402 } : {}),
@@ -224,10 +227,10 @@ async function startGateway(env: Env): Promise<Gateway> {
     rail: env.rail,
     url,
     store,
-    invoke: (flow, headers = {}) =>
+    invoke: (route, headers = {}) =>
       gateway.server.inject({
         method: 'POST',
-        url: `/api/resources/report_${flow}/invoke`,
+        url: `/api/resources/report_${route}/invoke`,
         headers: { 'content-type': 'application/json', ...headers },
         payload: INPUT,
       }),
@@ -242,11 +245,11 @@ const decode = (value: unknown): Record<string, unknown> =>
 // defaults to `KEY`.
 async function paidHeaders(
   gateway: Gateway,
-  flow: Flow,
+  route: Route,
   rail: Offered = gateway.rail,
   mppKey = KEY,
 ): Promise<Record<string, string>> {
-  const unpaid = await gateway.invoke(flow);
+  const unpaid = await gateway.invoke(route);
   expect(unpaid.statusCode).toBe(402);
   if (rail === 'mpp') {
     const challenge = Challenge.deserialize(String(unpaid.headers['www-authenticate']));
@@ -709,6 +712,78 @@ describe('one retry key across rails', () => {
       expect(merchant.keys).toEqual([]);
     },
   );
+});
+
+describe('one payment per purchase', () => {
+  function expectRefused(response: Invocation, reason: string): void {
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'PAYMENT_REPLAYED',
+      retryable: false,
+      details: { reason },
+    });
+    expect(response.headers[PAYMENT_REQUIRED_HEADER]).toBeUndefined();
+    expect(response.headers['www-authenticate']).toBeUndefined();
+  }
+
+  it('charges one of two concurrent payments on different rails, then refuses a third', async () => {
+    const env = await stack('both');
+    const gateway = await startGateway(env);
+    const proofs = [
+      await paidHeaders(gateway, 'unique', 'x402'),
+      await paidHeaders(gateway, 'unique', 'mpp'),
+    ];
+    const before = await balances();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Pause the backend so the second request arrives before the first payment settles
+    merchant.pause = () => released;
+
+    const requests = proofs.map((headers) => gateway.invoke('unique', headers));
+    const refused = await Promise.race(requests);
+    release();
+    const responses = await Promise.all(requests);
+
+    expectRefused(refused, 'purchase_payment_pending');
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+    await expectOneCharge(before, gateway.store);
+    expectRefused(
+      await gateway.invoke('unique', await paidHeaders(gateway, 'unique', 'mpp', 'order-43')),
+      'purchase_already_paid',
+    );
+    expect(merchant.keys).toHaveLength(1);
+    expect(settleCalls(env)).toBe(1);
+    assertBalanceDelta(before, await balances(), ONE_USDC);
+  });
+
+  it('blocks a purchase with an unconfirmed payment until reconcile finds it uncharged', async () => {
+    const env = await stack('both');
+    const first = await startGateway(env);
+    const before = await balances();
+    const headers = await paidHeaders(first, 'unique', 'x402');
+    const held = env.front.hold((path) => path === '/settle', { forward: false });
+    const paying = first.invoke('unique', headers);
+    await held;
+    env.front.drop();
+    expect((await paying).json()).toMatchObject({ details: { settlementUncertain: true } });
+
+    expectRefused(
+      await first.invoke('unique', await paidHeaders(first, 'unique', 'mpp')),
+      'purchase_payment_pending',
+    );
+    await first.close();
+    expect((await reconcileExpired(env)).entries).toEqual([
+      expect.objectContaining({ outcome: 'not-settled', written: true }),
+    ]);
+    const second = await startGateway(env);
+    const paid = await second.invoke('unique', await paidHeaders(second, 'unique', 'mpp'));
+
+    expect(paid.statusCode).toBe(200);
+    await expectOneCharge(before, second.store);
+    expect(settleCalls(env)).toBe(1);
+  });
 });
 
 describe('a restart during settlement', () => {

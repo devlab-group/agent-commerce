@@ -284,6 +284,46 @@ already-paid response without verification, settlement or a new backend call.
 [Security](security.md#buyer-protection) covers what the key protects and how to
 treat it.
 
+## One payment per purchase
+
+Replay protection stops a buyer from spending the same authorization twice.
+Two different authorizations can still pay the same invoice. To prevent a
+second charge, enable [`idempotency.uniquePurchase`](configuration.md#resources)
+and choose the input fields that identify a purchase. This experimental
+setting applies across payers and rails and is off by default.
+
+Without a payment proof, the buyer gets the usual 402 challenge even for a
+paid invoice. Returning 409 at this point would let anyone check which
+invoices are paid. A buyer may therefore sign a payment and get a 409
+without a charge.
+
+After `verify()`, the store checks the purchase and reserves the replay key
+in one transaction. If two payments arrive together, only one can reserve
+the purchase at a time.
+
+| Earlier attempt                      | Next payment                                                 |
+| ------------------------------------ | ------------------------------------------------------------ |
+| `rejected`                           | Allowed because the earlier attempt charged nothing          |
+| `settled`                            | 409 `purchase_already_paid` unless `windowHours` has elapsed |
+| `reserved` or `settlement-uncertain` | 409 `purchase_payment_pending` until the outcome is known    |
+
+Both 409 responses use `PAYMENT_REPLAYED`, set `retryable: false` and omit the
+challenge. Buyers see `details.reason` without the earlier attempt's ID.
+Operators get that ID in the `payment.rejected` event's `data.attemptId`.
+
+If the gateway crashed or settlement is uncertain, run
+[`reconcile`](#reconciliation). If the outcome remains unknown, check the
+payment and record the result with `agent-commerce resolve`. Marking it
+`rejected` allows another payment. Marking it `settled` keeps the block in
+place, subject to `windowHours`.
+
+A settled payment still counts if delivery fails. For example, if the backend
+fails after `upfront` settlement, deliver the purchase or issue a refund
+outside the gateway.
+
+If the resource also has `redelivery` enabled, a matching retry with the
+original key can still retrieve the stored response.
+
 ## Transactions
 
 After `execute()` resolves a resource, core allocates a `transactionId` for the
@@ -347,6 +387,31 @@ so competing resolvers cannot overwrite each other. Later runs skip resolved
 payments but, with AP2 enabled, can retry pending mandate consume or release
 updates. The [README](../README.md#agent-commerce-reconcile) covers the flags
 and the evidence each chain family needs.
+
+#### Invoices with a pending payment
+
+Count an unresolved payment as pending, even if the invoice looks unpaid.
+The transfer may already have gone through or may still settle. Don't ask
+the buyer to pay again until you know the outcome.
+
+| Status of one attempt to pay a 10 USDC invoice        | Paid | Pending | Still to request |
+| ----------------------------------------------------- | ---: | ------: | ---------------: |
+| `settled`                                             |   10 |       0 |                0 |
+| `reserved`, `settlement-uncertain` or legacy `failed` |    0 |      10 |                0 |
+| `rejected`                                            |    0 |       0 |               10 |
+
+Use the attempt and request IDs from `reconcile` to find the attempt in the
+response to `GET /api/payment-attempts`. The response omits invoice numbers.
+Match the attempt to your invoice using the amount, resource ID and, when
+available, the payer.
+
+If `reconcile` returns `unknown`, keep the amount pending. On Solana, the
+payment may have settled before the blockhash expired. Run `reconcile` again
+later, or check the chain and record the outcome with `resolve`.
+
+To block duplicate payments automatically, enable
+[`idempotency.uniquePurchase`](#one-payment-per-purchase) on the resource
+and use the invoice ID to identify the purchase.
 
 ## Amounts
 

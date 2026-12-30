@@ -81,7 +81,7 @@ export interface GatewayConfig {
   };
   readonly storage: { readonly receipts: { readonly driver: 'sqlite'; readonly path: string } };
   readonly protocols: {
-    readonly http: { readonly enabled: boolean };
+    readonly http: HttpProtocolConfig;
     readonly mcp: McpProtocolConfig;
     readonly a2a: A2aProtocolConfig;
     readonly acp: AcpProtocolConfig;
@@ -195,8 +195,17 @@ export interface McpProtocolConfig {
   };
 }
 
+export interface HttpProtocolConfig {
+  readonly enabled: boolean;
+  /**
+   * Enables the experimental `GET /llms.txt` route. The config loader omits
+   * this field when the route is disabled.
+   */
+  readonly llmsTxt?: boolean;
+}
+
 export interface NormalizedProtocols {
-  readonly http: { readonly enabled: boolean };
+  readonly http: HttpProtocolConfig;
   readonly mcp: McpProtocolConfig;
   readonly a2a: A2aProtocolConfig;
   readonly acp: AcpProtocolConfig;

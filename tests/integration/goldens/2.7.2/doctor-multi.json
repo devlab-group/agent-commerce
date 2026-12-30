@@ -108,7 +108,7 @@
     {
       "name": "Storage",
       "status": "PASS",
-      "detail": "sqlite schema v7 writable; receipts=0"
+      "detail": "sqlite schema v8 writable; receipts=0"
     },
     {
       "name": "Transactions",

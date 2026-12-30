@@ -24,6 +24,7 @@ import { PAYMENT_KEY_ENDPOINT_PREFIX } from '../core/domain/store-records';
 import { describeError } from '../core/errors';
 import {
   assertRetrySupport,
+  assertUniquePurchaseSupport,
   createExecutionPipeline,
   createResourceRegistry,
   createStoreEventSink,
@@ -178,6 +179,7 @@ export async function createGateway(options: GatewayOptions): Promise<GatewayIns
   // when no resource enables redelivery; removing the option then leaves no keys in flight.
   for (const resource of resources.list()) {
     assertRetrySupport(resource, options.store, options.config.merchant.publicBaseUrl);
+    assertUniquePurchaseSupport(resource, options.store);
   }
   await recoverPaymentKeys(options.store, logger);
 

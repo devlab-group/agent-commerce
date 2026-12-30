@@ -78,6 +78,13 @@ export async function receiptStoreConformanceCases(
   const missing = (spec: CaseSpec): string | undefined => {
     const absent = (spec.uses ?? []).filter((m) => !implemented(probe.store, m));
     if (absent.length > 0) return `the store does not implement ${absent.join(', ')}`;
+    // Partial test stores may omit the descriptor
+    if (
+      spec.capability !== undefined &&
+      probe.store.descriptor?.capabilities.includes(spec.capability) !== true
+    ) {
+      return `the store does not list the ${spec.capability} capability`;
+    }
     if (spec.needsReopen === true && !canReopen) return 'the factory supplies no reopen()';
     return undefined;
   };

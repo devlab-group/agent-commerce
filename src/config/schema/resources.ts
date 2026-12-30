@@ -8,7 +8,9 @@ import {
   type Pricing,
   RESERVED_INPUT_FIELDS,
 } from '../../core';
+import { MAX_PURCHASE_WINDOW_HOURS } from '../../core/execution/pipeline/purchase';
 import { MAX_REDELIVERY_RETENTION_HOURS } from '../../core/execution/pipeline/retry';
+import { isRecord } from '../../core/is-record';
 import { MPP_PROFILE } from '../../payments/mpp/constants';
 import { requireX402Network, resolveDeploymentMode } from '../../payments/x402/networks';
 import { MCP_TOOL_NAME_PATTERN } from '../../protocols/mcp/constants';
@@ -329,8 +331,12 @@ function normalizeResourceIdempotency(
   if (entry.pricing.type !== 'fixed') {
     throw refuse('idempotency, which requires fixed pricing', path);
   }
-  if (raw.merchantKey === undefined && raw.redelivery === undefined) {
-    throw refuse('idempotency without merchantKey or redelivery', path);
+  if (
+    raw.merchantKey === undefined &&
+    raw.redelivery === undefined &&
+    raw.uniquePurchase === undefined
+  ) {
+    throw refuse('idempotency without merchantKey, redelivery or uniquePurchase', path);
   }
 
   let redelivery: { readonly retentionHours: number; readonly required: boolean } | undefined;
@@ -357,12 +363,55 @@ function normalizeResourceIdempotency(
       required,
     };
   }
+
+  const purchase = raw.uniquePurchase;
+  for (const field of purchase?.fields ?? []) {
+    const type = requiredFieldType(entry.input, field);
+    if (typeof type === 'string' && PURCHASE_FIELD_TYPES.has(type)) continue;
+    throw refuse(
+      `idempotency.uniquePurchase on "${field}", which must be a required input field with one type: ${[...PURCHASE_FIELD_TYPES].join(', ')}`,
+      `${path}.uniquePurchase.fields`,
+    );
+  }
   return {
     ...(raw.merchantKey !== undefined
       ? { merchantKey: toBoolean(raw.merchantKey, `${path}.merchantKey`) }
       : {}),
     ...(redelivery !== undefined ? { redelivery } : {}),
+    ...(purchase !== undefined
+      ? {
+          uniquePurchase: {
+            fields: purchase.fields,
+            ...(purchase.windowHours !== undefined
+              ? {
+                  windowHours: toNumber(
+                    purchase.windowHours,
+                    `${path}.uniquePurchase.windowHours`,
+                    { min: 1, max: MAX_PURCHASE_WINDOW_HOURS },
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
   };
+}
+
+// Require a single type so the same ID can't appear as both `1` and `"1"`
+// and count as two purchases
+const PURCHASE_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'integer', 'number']);
+
+// Return the field's `type` only if every part of its path is declared and required
+function requiredFieldType(input: unknown, field: string): unknown {
+  let node = input;
+  for (const name of field.split('.')) {
+    if (!isRecord(node)) return undefined;
+    const { properties, required } = node;
+    if (!isRecord(properties) || !Object.hasOwn(properties, name)) return undefined;
+    if (!Array.isArray(required) || !required.includes(name)) return undefined;
+    node = properties[name];
+  }
+  return isRecord(node) ? node['type'] : undefined;
 }
 
 // A plain decimal: no currency symbol, thousands separator, sign or exponent.

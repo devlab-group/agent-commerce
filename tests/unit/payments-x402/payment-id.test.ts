@@ -491,6 +491,8 @@ describe('x402ErrorCode', () => {
     ['PAYMENT_REPLAYED', 'payment_identifier_unresolved'],
     ['INPUT_INVALID', 'payment_identifier_required'],
     ['INPUT_INVALID', 'payment_identifier_invalid'],
+    ['PAYMENT_REPLAYED', 'purchase_already_paid'],
+    ['PAYMENT_REPLAYED', 'purchase_payment_pending'],
   ])('answers %s with its reason %s', (code, reason) => {
     expect(x402ErrorCode(code, reason, 'solana:devnet')).toBe(reason);
   });

@@ -18,6 +18,8 @@ import {
   type TransactionStep,
   transactionState,
 } from '../../core';
+import { UNIQUE_PURCHASES_CAPABILITY } from '../../core/execution/pipeline/purchase';
+import { isRecord } from '../../core/is-record';
 import { type CaseSpec, isoAt, rejectsWithCode } from './support';
 
 // Exercise reservation and resolution races with several concurrent callers
@@ -850,6 +852,170 @@ const RECLAIM_CASES: readonly CaseSpec[] = [
   },
 ];
 
+// --- unique purchases -------------------------------------------------------
+
+const uniquePurchase = { key: 'sha256:invoice_1' };
+
+// Check that the error identifies the attempt blocking the new reservation
+async function expectPurchaseHeld(call: Promise<unknown>, holder: PaymentAttempt): Promise<void> {
+  const error = await rejectsWithCode(call, 'PAYMENT_REPLAYED');
+  assert.ok(isRecord(error) && isRecord(error['details']), 'the refusal carries no details');
+  assert.deepEqual(error['details']['purchase'], { attemptId: holder.id, status: holder.status });
+}
+
+const PURCHASE_CASES: readonly CaseSpec[] = [
+  {
+    name: 'a purchase is refused while an attempt that may have charged holds it',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    async run({ store }) {
+      for (const [index, status] of ALL_STATUSES.entries()) {
+        const n = index + 1;
+        const purchase = { uniquePurchase: { key: `sha256:invoice_${n}` } };
+        await store.reservePaymentAttempt(reservation(n, purchase));
+        await moveTo(store, `replay_${n}`, status);
+        // The purchase stays the same even if the authorization, payer and rail change
+        const second = store.reservePaymentAttempt(
+          reservation(n + 10, { ...purchase, provider: 'mpp', payer: '0xother' }),
+        );
+
+        if (status === 'rejected') {
+          assert.equal((await second).status, 'reserved');
+          continue;
+        }
+        await expectPurchaseHeld(second, await attemptFor(store, `replay_${n}`));
+        const attempts = await store.listPaymentAttempts();
+        assert.ok(!attempts.some((attempt) => attempt.replayKey === `replay_${n + 10}`));
+      }
+    },
+  },
+  {
+    name: 'attempts with another purchase key or none do not hold a purchase',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    async run({ store }) {
+      await store.reservePaymentAttempt(reservation(1));
+      await store.reservePaymentAttempt(reservation(2, { uniquePurchase: { key: 'sha256:b' } }));
+      await store.reservePaymentAttempt(reservation(3, { uniquePurchase }));
+      // A reservation without a purchase key skips this check
+      await store.reservePaymentAttempt(reservation(4));
+
+      assert.equal((await store.listPaymentAttempts()).length, 4);
+    },
+  },
+  {
+    name: 'concurrent reservations of one purchase let exactly one win',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    async run({ store }) {
+      const calls = Array.from({ length: RACERS }, (_, i) =>
+        store.reservePaymentAttempt(reservation(i, { uniquePurchase })),
+      );
+
+      const winner = soleWinner(await settle(calls));
+
+      assert.deepEqual(await store.listPaymentAttempts(), [winner]);
+    },
+  },
+  {
+    name: 'settledAfter ignores older settled purchases and never an unresolved one',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    async run({ store, clock }) {
+      const pending = { key: 'sha256:invoice_pending' };
+      await store.reservePaymentAttempt(reservation(1, { uniquePurchase }));
+      await store.reservePaymentAttempt(reservation(2, { uniquePurchase: pending }));
+      clock.advance(1000);
+      await moveTo(store, 'replay_1', 'settled');
+      await moveTo(store, 'replay_2', 'settlement-uncertain');
+      clock.advance(5000);
+
+      await expectPurchaseHeld(
+        store.reservePaymentAttempt(
+          reservation(3, { uniquePurchase: { ...uniquePurchase, settledAfter: isoAt(999) } }),
+        ),
+        await attemptFor(store, 'replay_1'),
+      );
+      await expectPurchaseHeld(
+        store.reservePaymentAttempt(
+          reservation(4, { uniquePurchase: { ...pending, settledAfter: isoAt(6000) } }),
+        ),
+        await attemptFor(store, 'replay_2'),
+      );
+      const next = await store.reservePaymentAttempt(
+        reservation(5, { uniquePurchase: { ...uniquePurchase, settledAfter: isoAt(1000) } }),
+      );
+
+      assert.equal(next.status, 'reserved');
+    },
+  },
+  {
+    name: 'a rejected attempt cannot be reclaimed for a purchase another attempt holds',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    async run({ store }) {
+      // The same replay key can be reclaimed for a different purchase
+      await store.reservePaymentAttempt(reservation(1, { uniquePurchase: { key: 'sha256:b' } }));
+      await moveTo(store, 'replay_1', 'rejected', { rejectionReason: 'backend_failed' });
+      const rejected = await attemptFor(store, 'replay_1');
+      const holder = await store.reservePaymentAttempt(reservation(2, { uniquePurchase }));
+      const reclaim = (n: number) =>
+        store.reservePaymentAttempt(
+          reservation(n, { replayKey: 'replay_1', reclaimRejected: true, uniquePurchase }),
+        );
+
+      await expectPurchaseHeld(reclaim(3), holder);
+      assert.deepEqual(await attemptFor(store, 'replay_1'), rejected);
+
+      // The reclaimed attempt must block another payment for the new purchase
+      await moveTo(store, 'replay_2', 'rejected');
+      const reclaimed = await reclaim(4);
+      await expectPurchaseHeld(
+        store.reservePaymentAttempt(reservation(5, { uniquePurchase })),
+        reclaimed,
+      );
+    },
+  },
+  {
+    name: 'resolving an attempt as rejected frees its purchase, and as settled keeps it',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    uses: ['resolvePaymentAttempt'],
+    async run({ store }) {
+      const journal = journalOf(store);
+      for (const [n, status] of [
+        [1, 'rejected'],
+        [2, 'settled'],
+      ] as const) {
+        const purchase = { uniquePurchase: { key: `sha256:invoice_${n}` } };
+        const attempt = await store.reservePaymentAttempt(reservation(n, purchase));
+        await moveTo(store, `replay_${n}`, 'settlement-uncertain');
+        const resolved = await journal.resolve({
+          attemptId: attempt.id,
+          expectedStatus: 'settlement-uncertain',
+          status,
+          resolution: RESOLUTION,
+        });
+        assert.equal(resolved, true);
+        const second = store.reservePaymentAttempt(reservation(n + 10, purchase));
+
+        if (status === 'rejected') assert.equal((await second).status, 'reserved');
+        else await expectPurchaseHeld(second, await attemptFor(store, `replay_${n}`));
+      }
+    },
+  },
+  {
+    name: 'a purchase stays held after a reopen',
+    capability: UNIQUE_PURCHASES_CAPABILITY,
+    needsReopen: true,
+    async run({ store, reopen }) {
+      await store.reservePaymentAttempt(reservation(1, { uniquePurchase }));
+      await moveTo(store, 'replay_1', 'settled');
+
+      const reopened = await reopen();
+
+      await expectPurchaseHeld(
+        reopened.reservePaymentAttempt(reservation(2, { uniquePurchase })),
+        await attemptFor(reopened, 'replay_1'),
+      );
+    },
+  },
+];
+
 // --- journal ----------------------------------------------------------------
 
 const JOURNAL_CASES: readonly CaseSpec[] = [
@@ -1506,6 +1672,7 @@ export const CORE_CASES: readonly CaseSpec[] = [
   ...ATTEMPT_CASES,
   ...REPLAY_CASES,
   ...RECLAIM_CASES,
+  ...PURCHASE_CASES,
   ...JOURNAL_CASES,
   ...RESOLUTION_CASES,
   ...DURABILITY_CASES,

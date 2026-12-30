@@ -178,7 +178,11 @@ Report the highest level reached. L3 is not a payment: never call it "paid".
   free resource returns the API's response.
 - **L4:** a real testnet payment made by the user with their own funded buyer
   wallet, with a confirmed transaction and matching balance changes. Never
-  handle the buyer's key.
+  handle the buyer's key or run the purchase yourself. Warn the user that
+  the merchant's API may place a real order. The user can set
+  `TEST_BUYER_PRIVATE_KEY` in their own terminal and run
+  `npx --no -- agent-commerce test-purchase premium_report --max-amount 0.05 --env-file .env`.
+  Keep the buyer's key out of the gateway's `.env` file.
 
 For L3, the request body is the resource input:
 

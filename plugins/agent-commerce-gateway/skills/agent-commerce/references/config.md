@@ -87,6 +87,11 @@ resources:
   key without another charge. Enable redelivery only if the merchant accepts
   unencrypted storage.
 
+  For invoices, orders or bookings, suggest `uniquePurchase`. For example,
+  `uniquePurchase: { fields: [invoiceId] }` blocks a second payment for the
+  same invoice even if the payer changes. Each field must be required in
+  `input` and have a single type (`string`, `integer` or `number`).
+
 ## ACP and UCP checkout
 
 ACP and UCP are experimental and off by default. The user's API must handle

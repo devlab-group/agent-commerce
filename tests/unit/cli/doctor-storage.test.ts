@@ -443,9 +443,12 @@ describe('runDoctor: the receipt database is read, never changed', () => {
 
   it('reads the imports a v5 (2.8) database recorded, and leaves it at v5', async () => {
     await seedCurrent({ acpIdempotency: acp });
-    // Recreate the 2.8.0 database by dropping the tables added after schema v5
+    // Recreate the 2.8.0 schema by removing everything added after v5
     const db = new Database(receipts);
     db.exec('DROP TABLE task_records; DROP TABLE authorization_receipts');
+    db.exec(
+      'DROP INDEX idx_payment_attempts_purchase_key; ALTER TABLE payment_attempts DROP COLUMN purchase_key',
+    );
     db.pragma('user_version = 5');
     db.close();
     const [marker] = imports() as { imported_at: string }[];

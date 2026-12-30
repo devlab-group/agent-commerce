@@ -446,6 +446,30 @@ persistence must not fail the commerce flow.
     `expose`. Programs that don't import `./ucp` can still see `ucp` in
     `exposedVia` and `Transaction.protocol` at runtime, even though their
     `ProtocolName` type excludes it.
+- 2.16.0 adds two optional fields to limit a purchase to one payment. Both
+  are experimental and may change in a minor release. Existing 2.15 resources
+  and stores need no changes unless they opt in.
+  - `CommerceResource.idempotency.uniquePurchase` identifies a purchase by a
+    nonempty list of input `fields`. The optional `windowHours` must be an
+    integer from 1 to 8760.
+  - Stores that enforce the rule list `unique-purchases` in
+    `descriptor.capabilities`. SQLite supports it in schema v8. The conformance
+    suite skips the purchase cases for stores that omit this capability.
+  - `createGateway` raises `CONFIG_INVALID` at startup for an empty list, an
+    invalid window or a missing store capability. A pipeline built directly
+    checks these conditions at payment admission, before calling a provider.
+  - The pipeline raises `INPUT_INVALID` if a named field is missing or the
+    purchase data has no canonical JSON digest, even on a request without proof.
+  - `PaymentAttemptReservation.uniquePurchase` contains `key`, a digest of the
+    resource ID, field names and values, and an optional `settledAfter`.
+    The store checks the key atomically with each reservation or reclaim.
+    It ignores `rejected` attempts and those settled at or before `settledAfter`.
+    For any other match, it throws `PAYMENT_REPLAYED` with
+    `details.purchase` set to `{ attemptId, status }`.
+  - The pipeline returns 409 `PAYMENT_REPLAYED` without a challenge.
+    `details.reason` is `purchase_already_paid` for a settled attempt and
+    `purchase_payment_pending` otherwise. The `payment.rejected` event includes
+    the earlier attempt's ID in `data.attemptId`.
 
 ### Protocols and gateway
 
@@ -720,6 +744,10 @@ persistence must not fail the commerce flow.
     usable. The reader stops when a chunk takes the body over twice the cap.
     If an upload crosses the socket byte limit before the request is complete,
     the mount attempts to send a 413 and then closes the connection.
+- 2.16.0 adds the experimental `GatewayConfig.protocols.http.llmsTxt` setting.
+  When enabled, the config loader sets it to `true` and `createGateway` builds
+  the guide once at startup for `GET /llms.txt`. Otherwise, the loader omits
+  the key. In either case, it rejects `/llms.txt` as an adapter `mountPath`.
 
 ### Authorization and AP2
 
@@ -984,9 +1012,9 @@ export function createSqliteReceiptStore(
 ): SqliteReceiptStore;
 ```
 
-`createSqliteReceiptStore` migrates older databases to schema v7. `init()`
-checks that the database is at v7. Version 2.10.x requires schema v6. To
-downgrade below 2.11.0, restore a backup made before migration.
+`createSqliteReceiptStore` migrates older databases to schema v8, and `init()`
+checks for v8. Version 2.15.x requires v7. Before downgrading to a version
+earlier than 2.16.0, restore a backup made before migration.
 
 The store removes the top-level `_payment` and `_authorization` fields from
 pending task input before writing it. Hold `metadata` values under
@@ -1482,7 +1510,8 @@ export interface GatewayConfig {
     readonly receipts: { readonly driver: 'sqlite'; readonly path: string };
   };
   readonly protocols: {
-    readonly http: { readonly enabled: boolean };
+    // Experimental `llmsTxt`; present only when `true`
+    readonly http: { readonly enabled: boolean; readonly llmsTxt?: boolean };
     readonly mcp: {
       readonly enabled: boolean;
       readonly mountPath: string;
@@ -1570,6 +1599,7 @@ unset `adminToken` makes operator routes return 404; an empty
 | `GET /ready`                             | Returns 503 if the store, an adapter, or either provider kind reports `fail`; `warn` remains ready. Results are briefly cached and concurrent probes share one check.                                                                                                                                                                                                                               |
 | `GET /.well-known/agent-commerce`        | Publishes merchant and sanitized adapter, provider, store, and protocol metadata.                                                                                                                                                                                                                                                                                                                   |
 | `GET /api/resources`                     | Lists canonical resources without secrets.                                                                                                                                                                                                                                                                                                                                                          |
+| `GET /llms.txt`                          | This experimental route returns 404 unless `protocols.http.llmsTxt` is `true`. When enabled, it lists resources, prices, payment instructions and discovery links in plain text. It omits backend URLs and headers.                                                                                                                                                                                 |
 | `POST /api/resources/:id/invoke`         | Invokes the HTTP surface. Payment and authorization use their defined headers; an unpaid request returns 402. A delivery relays the backend's status, body and text `Content-Type`; see [security.md](security.md#backend-response-relay).                                                                                                                                                          |
 | `GET /api/receipts?limit=`               | Lists recent receipts behind the operator-token gate; `undelivered=true` filters for failed deliveries.                                                                                                                                                                                                                                                                                             |
 | `GET /api/events?limit=`                 | Lists recent events through the operator-token gate.                                                                                                                                                                                                                                                                                                                                                |

@@ -9,6 +9,7 @@ import { runImportOpenApi } from './commands/import-openapi';
 import { runInit } from './commands/init';
 import { runReconcileCommand } from './commands/reconcile';
 import { runResolveCommand } from './commands/resolve';
+import { BUYER_KEY_VARIABLE, runTestPurchase } from './commands/test-purchase';
 import { formatConfigError, runValidate } from './commands/validate';
 import { runVersion } from './commands/version';
 import { type Io, processIo } from './lib/io';
@@ -29,7 +30,7 @@ export function buildProgram(io: Io = processIo): Command {
   program
     .name('agent-commerce')
     .description(
-      'CLI for the Agent Commerce Gateway: init, import, export, validate, start, doctor, reconcile, backup, demo.',
+      'CLI for the Agent Commerce Gateway: init, import, export, validate, start, doctor, test-purchase, reconcile, backup, demo.',
     )
     // `--version` prints the CLI version only; the `version` subcommand also
     // lists the pinned protocol/SDK versions. Both read `readVersionReport()`,
@@ -121,6 +122,54 @@ export function buildProgram(io: Io = processIo): Command {
         });
         printDoctorReport(report, io, opts.json === true);
         process.exitCode = report.exitCode;
+      },
+    );
+
+  program
+    .command('test-purchase <resourceId>')
+    .description(
+      `Buy one resource from the running gateway and check the payment, response and receipt (experimental). Spends funds from ${BUYER_KEY_VARIABLE} and calls the merchant backend.`,
+    )
+    .requiredOption(
+      '--max-amount <amount>',
+      "highest price to pay, in the token's units, such as 0.05",
+    )
+    .option('--input <json>', 'resource input as a JSON object (default: {})')
+    .option('--network <id>', 'CAIP-2 network to pay on (default: the first payable offer)')
+    .option('--allow-mainnet', 'allow a purchase with real funds', false)
+    .option('--config <path>', `path to ${DEFAULT_CONFIG_FILENAME}`)
+    .option('--env-file <path>', ENV_FILE_HELP)
+    .option(
+      '--gateway <url>',
+      'gateway base URL (default: derived from config, else http://localhost:8080)',
+    )
+    .option('--json', 'emit machine-readable JSON instead of a formatted report', false)
+    .action(
+      async (
+        resourceId: string,
+        opts: {
+          maxAmount: string;
+          input?: string;
+          network?: string;
+          allowMainnet: boolean;
+          config?: string;
+          gateway?: string;
+          json: boolean;
+        },
+      ) => {
+        process.exitCode = await runTestPurchase(
+          {
+            resourceId,
+            maxAmount: opts.maxAmount,
+            ...(opts.input !== undefined ? { input: opts.input } : {}),
+            ...(opts.network !== undefined ? { network: opts.network } : {}),
+            allowMainnet: opts.allowMainnet,
+            ...(opts.config !== undefined ? { configPath: opts.config } : {}),
+            ...(opts.gateway !== undefined ? { gatewayUrl: opts.gateway } : {}),
+            json: opts.json,
+          },
+          io,
+        );
       },
     );
 

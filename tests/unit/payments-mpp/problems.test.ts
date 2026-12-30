@@ -37,7 +37,9 @@ describe('mppProblem', () => {
     'payment_identifier_conflict',
     'payment_identifier_in_flight',
     'payment_identifier_unresolved',
-  ])('answers the retry-key 409 %s with about:blank, not invalid-challenge', (reason) => {
+    'purchase_already_paid',
+    'purchase_payment_pending',
+  ])('answers the repeat 409 %s with about:blank, not invalid-challenge', (reason) => {
     expect(mppProblem('PAYMENT_REPLAYED', 409, reason)).toEqual({
       type: 'about:blank',
       title: 'Conflict',
@@ -85,6 +87,8 @@ describe('mppProblemDetail', () => {
       'The Idempotency-Key belongs to a request with other input or another payer.',
     ],
     ['payment_identifier_in_flight', 'A request with this Idempotency-Key is still in progress.'],
+    ['purchase_already_paid', 'This purchase has already been paid.'],
+    ['purchase_payment_pending', 'An earlier payment for this purchase is still pending.'],
     [
       'payment_identifier_unresolved',
       'The earlier request with this Idempotency-Key may have been charged and has no stored response.',

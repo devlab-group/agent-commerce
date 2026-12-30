@@ -138,6 +138,9 @@ resource requires a mandate, include the same `_authorization`. Refusals with a
 ([mpp.md](mpp.md#idempotency-key)). See
 [retry after a lost response](../payment-flow.md#retry-after-a-lost-response).
 
+A blocked [second payment](../payment-flow.md#one-payment-per-purchase)
+returns a `purchase_*` reason without a challenge or `_meta["x402/error"]`.
+
 For payment-required and error results, `content[0].text` is a JSON copy of
 `structuredContent`; `content[1].text` is a sentence for readers. Unexpected
 exception messages and stack traces are omitted.

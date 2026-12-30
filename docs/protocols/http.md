@@ -6,6 +6,7 @@
 | `GET /ready`                                                     | readiness for the store, adapters and configured providers    |
 | `GET /.well-known/agent-commerce`                                | merchant, protocol and provider discovery                     |
 | `GET /api/resources`                                             | canonical resource list                                       |
+| `GET /llms.txt`                                                  | [guide for AI agents](#llmstxt) when enabled                  |
 | `POST /api/resources/:id/invoke`                                 | invoke; returns 402 when proof is absent                      |
 | `GET /api/receipts`, `GET /api/events`                           | operator audit                                                |
 | `GET /api/payment-attempts`                                      | operator payment ledger; `?uncertain=true` for reconciliation |
@@ -82,3 +83,34 @@ retry challenge. Other outcomes:
   409 without it. Matching exact resends are answered before verification;
   other proofs are verified first. See
   [retry after a lost response](../payment-flow.md#retry-after-a-lost-response).
+- When [`idempotency.uniquePurchase`](../configuration.md#resources)
+  (experimental) blocks a [second payment](../payment-flow.md#one-payment-per-purchase),
+  the gateway returns 409 without a challenge or `Retry-After`. Check
+  `details.reason` for `purchase_already_paid` or `purchase_payment_pending`.
+
+## llms.txt
+
+Set [`protocols.http.llmsTxt`](../configuration.md#protocolshttpllmstxt) to
+`true` to serve a plain-text [llms.txt](https://llmstxt.org/) guide for AI
+agents at `GET /llms.txt`. This experimental route is off by default.
+
+Each entry lists the resource name, price and optional description. Paid
+entries show any required authorization and only the payment methods with
+a registered provider.
+
+The gateway checks `expose` in the following order and uses the first match.
+
+1. `http` links to the resource's invoke URL.
+2. `mcp` links to the MCP server and gives the tool ID.
+3. `a2a` links to the A2A endpoint and gives the skill ID.
+
+The guide skips checkout operations exposed only through ACP or UCP.
+
+For HTTP resources, the guide explains how to call the endpoint and send
+x402 or MPP proofs. Check the 402 challenge for the actual payment terms.
+
+The gateway builds the guide once at startup from the same resources as
+`/api/resources`. It omits backend URLs and headers. All links start with
+`merchant.publicBaseUrl`. The discovery section links to `/api/resources`,
+`/.well-known/agent-commerce` and the discovery documents or endpoints of
+enabled protocols.

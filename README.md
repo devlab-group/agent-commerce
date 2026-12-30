@@ -72,9 +72,9 @@ agent-commerce doctor
 ```
 
 Requires **Node >= 22**. The package includes the `agent-commerce` CLI
-(`init`, `validate`, `start`, `doctor`, `reconcile`, `resolve`, `demo`,
-`import openapi`, `export mcp-registry`, `version`) and a library for embedding
-the gateway.
+(`init`, `validate`, `start`, `doctor`, `test-purchase`, `reconcile`,
+`resolve`, `backup`, `demo`, `import openapi`, `export mcp-registry`, `version`)
+and a library for embedding the gateway.
 The default install excludes optional protocol, payment and authorization
 peers. The OpenAPI parser is a regular dependency because import is part of the
 CLI.
@@ -87,8 +87,8 @@ agent-commerce start --config config.yaml --env-file .env
 Install the optional peers for the features you enable, listed below. Missing
 startup imports stop the gateway with an error naming the package; missing
 Solana, NEAR or CDP peers fail provider health checks or payment requests.
-`start`, `validate`, `doctor`, `reconcile`, `resolve` and `export mcp-registry`
-accept `--env-file <path>` to load environment variables before reading the
+`start`, `validate`, `doctor`, `test-purchase`, `reconcile`, `resolve`, `backup` and
+`export mcp-registry` load variables from `--env-file <path>` before reading the
 config. Variables already set in the environment take precedence. To embed the
 gateway in your own process, use the library:
 
@@ -359,6 +359,9 @@ challenges, [Sharp Labs payment scoring](docs/configuration.md#integrationssharp
 and these interfaces:
 
 - `agent-commerce import openapi`.
+- `agent-commerce test-purchase`.
+- [`GET /llms.txt`](docs/protocols/http.md#llmstxt) and the
+  `protocols.http.llmsTxt` setting that enables it.
 - `agent-commerce export mcp-registry`, `doctor --registry` and the
   `protocols.mcp.registry` keys.
 - `PaymentProvider.reconcile` and the `ReceiptStore` methods and types added
@@ -407,6 +410,11 @@ differ from 2.0; see [Upgrading from 2.0 to 2.x](docs/migration-2.1.md).
   unencrypted in the receipt database. `idempotency.merchantKey` sends a
   derived `Idempotency-Key` to the merchant for paid operations. See
   [Retry after a lost response](docs/payment-flow.md#retry-after-a-lost-response).
+- **One payment per purchase (experimental, disabled by default).** Use
+  `idempotency.uniquePurchase` to identify a purchase by input fields such as
+  `invoiceId`. The gateway blocks a second charge even if the payer or payment
+  rail changes. See
+  [One payment per purchase](docs/payment-flow.md#one-payment-per-purchase).
 - **On-chain settlement in CI.** The end-to-end test asserts the buyer's balance
   falls and the merchant's rises by exactly the price, with a real transaction
   hash in the receipt. A log line saying "payment successful" would not count.
@@ -542,7 +550,7 @@ INFO  AP2                  disabled
 PASS  Payments             x402 v2 (scheme=exact) enabled - LOCAL dev chain (eip155:31337), destination=0x7099…79C8, facilitator=local (in-process), paymentFlow=authorization
 PASS  Payments (offers)    1 offer(s) pass their health checks
 INFO  Payments (MPP)       MPP not configured
-PASS  Storage              sqlite schema v7 writable; receipts=2
+PASS  Storage              sqlite schema v8 writable; receipts=2
 PASS  Transactions         none unresolved
 PASS  Protocol versions    reported by gateway /.well-known/agent-commerce
 
@@ -581,6 +589,54 @@ without echoing arbitrary registry values or request error messages. See
 
 Exits non-zero if anything fails. `--json` for machines.
 
+### `agent-commerce test-purchase`
+
+**This command makes a real purchase.** It pays the merchant and calls their
+API, which may place an order. With `idempotency.uniquePurchase`, a successful
+test can block a later payment for the same purchase.
+
+On a running gateway, choose a fixed-price HTTP resource that doesn't require
+a mandate. This experimental command supports only x402 EIP-3009 on EVM
+networks. It skips Permit2, Solana, NEAR and MPP offers.
+
+Use a separate wallet with a small token balance. Set `TEST_BUYER_PRIVATE_KEY`
+in the buyer's terminal and keep it out of the gateway's environment. The CLI
+signs locally without printing, saving or sending the key. The facilitator
+pays for gas.
+
+```bash
+# TEST_BUYER_PRIVATE_KEY holds the test buyer's key
+npm run agent-commerce -- test-purchase premium_report --max-amount 0.05 --config config.yaml
+```
+
+- `--max-amount` sets the required spending limit in the token's display
+  units. Mainnet purchases also require `--allow-mainnet`.
+- Use `--network` to choose a network. Otherwise, the CLI takes the first
+  eligible offer in your config.
+- `--input` takes a JSON object and defaults to `{}`.
+
+The CLI signs only if the HTTP 402 challenge offers the configured network,
+token, recipient and price. It checks for settlement confirmation from the
+gateway and a 2xx response with a readable body. With `server.adminToken`,
+it also looks for a receipt matching the resource and settled transaction.
+Without the token, it warns and skips the receipt check.
+
+The CLI doesn't read the chain. To verify the transfer, look up the printed
+transaction ID in a block explorer.
+
+Each run can sign a new payment. If the CLI warns of a possible charge,
+use `GET /api/payment-attempts` with `server.adminToken` to check the
+original attempt. Retry only after you confirm the payment didn't settle.
+
+- `settled` means the buyer was charged. `reconcile` skips these attempts.
+- `rejected` means the payment didn't settle.
+- Run `reconcile` for `settlement-uncertain` attempts. For `reserved` attempts
+  in the journal, wait until they're at least 15 minutes old (the default
+  `--min-age`).
+
+Failed checks set exit code 1. Warnings alone leave it at 0. Use `--json`
+for a machine-readable report.
+
 ### `agent-commerce reconcile`
 
 ```bash
@@ -599,7 +655,9 @@ checks chain evidence and returns:
   `rejected` with reason `not_settled`. Solana reconciliation does not return
   this result: blockhash expiry alone does not prove nonpayment.
 - **unknown**: the evidence is inconclusive. The report includes a reason and,
-  when available, a time to try again. The attempt remains unresolved.
+  when available, a time to try again. The attempt remains unresolved. Ask
+  the buyer to pay again only if you confirm the payment didn't settle. See
+  [Invoices with a pending payment](docs/payment-flow.md#invoices-with-a-pending-payment).
 
 The command builds payment providers as `start` does without starting a
 listener. It does not call a facilitator, broadcast, refund or retry delivery.
@@ -723,7 +781,8 @@ reachable by anyone else, know the split:
   that defaults to empty.
 - **There is no rate limiting.** A free resource is an unauthenticated proxy to
   your backend at whatever rate a caller chooses. Quotas and abuse controls
-  belong in your API or your edge.
+  belong in your API or at the edge. See the
+  [nginx rate limit example](docs/security.md#rate-limits-at-a-reverse-proxy).
 
 [SECURITY.md](SECURITY.md) states plainly what this does and does not protect.
 
