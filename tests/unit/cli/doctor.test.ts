@@ -552,6 +552,76 @@ describe('runDoctor: degraded scenarios report the failure', () => {
     ])('says nothing about a choice of rails when %s', async (_label, enabled, resources) => {
       expect(await railsCheck(enabled, resources)).toBeUndefined();
     });
+
+    const mppFlowCheck = async (
+      overrides: Partial<{
+        paymentFlow: 'upfront' | 'authorization';
+        resourcePaymentFlows: Record<string, 'upfront' | 'authorization'>;
+      }> = {},
+    ) => {
+      const report = await runDoctor(
+        { gatewayUrl: GATEWAY },
+        {
+          fetchImpl: healthyFetch({
+            [`${GATEWAY}/.well-known/agent-commerce`]: () => jsonResponse(liveMpp()),
+          }),
+          loadConfig: async () =>
+            makeGatewayConfig({
+              payments: { mpp: { ...MPP_CONFIG, ...overrides } },
+            }),
+          createStore: () => makeFakeReceiptStore(),
+        },
+      );
+      return report.checks.find((c) => c.name === 'Payments (MPP flow)');
+    };
+
+    it('emits no flow warning for default or explicit upfront paymentFlow', async () => {
+      expect(await mppFlowCheck()).toBeUndefined();
+      expect(
+        await mppFlowCheck({
+          paymentFlow: 'upfront',
+          resourcePaymentFlows: { report: 'upfront' },
+        }),
+      ).toBeUndefined();
+    });
+
+    it('warns when payments.mpp.paymentFlow is authorization', async () => {
+      const check = await mppFlowCheck({ paymentFlow: 'authorization' });
+      expect(check).toEqual({
+        name: 'Payments (MPP flow)',
+        status: 'WARN',
+        detail:
+          "payments.mpp.paymentFlow=authorization runs the backend before settlement, which departs from the charge intent's atomicity rule (draft-payment-intent-charge-00). MPP conformance evidence covers paymentFlow=upfront.",
+      });
+    });
+
+    it('warns and names affected resources when resourcePaymentFlows uses authorization', async () => {
+      const check = await mppFlowCheck({
+        paymentFlow: 'upfront',
+        resourcePaymentFlows: {
+          zebra_report: 'authorization',
+          alpha_report: 'authorization',
+          upfront_report: 'upfront',
+        },
+      });
+      expect(check).toEqual({
+        name: 'Payments (MPP flow)',
+        status: 'WARN',
+        detail:
+          "payments.mpp.resourcePaymentFlows (alpha_report, zebra_report) runs the backend before settlement, which departs from the charge intent's atomicity rule (draft-payment-intent-charge-00). MPP conformance evidence covers paymentFlow=upfront.",
+      });
+    });
+
+    it('warns naming both rail and resource settings when both specify authorization', async () => {
+      const check = await mppFlowCheck({
+        paymentFlow: 'authorization',
+        resourcePaymentFlows: { custom_report: 'authorization' },
+      });
+      expect(check?.status).toBe('WARN');
+      expect(check?.detail).toContain(
+        'payments.mpp.paymentFlow=authorization and payments.mpp.resourcePaymentFlows (custom_report)',
+      );
+    });
   });
 
   describe('Deployment mode', () => {
